@@ -33,7 +33,10 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Capture** | HDMI capture cards: watch with low lag, record, instant replay. |
 | **Phone** | Your Android phone over USB: mirror it, send files, grab photos, and a "debloat list" that keeps apps you never use switched off. |
 | **Watch** | Wear OS watch (Galaxy Watch, Pixel Watch…) over Wi-Fi: file manager, screen & battery settings, apps, faces & tiles. |
-| **Android dev** | Install your own APK builds, live logs (logcat) for one app, crash finder, screenshots. |
+| **Android dev → Build & install** | One button to **build, install and open** your Android Studio (Gradle) projects, with errors in red and a "copy the errors" button; install any APK you built; wireless debugging (pair with a code). |
+| **Android dev → Logs & crashes** | Live logcat for one app or the whole phone, crashes highlighted with one-click copy, **crashes and freezes the phone remembers** even when you weren't watching, full bug reports. |
+| **Android dev → App inspector** | Version, SDKs, install dates, RAM; **runtime permissions with on/off switches**; deep links and broadcasts; copy a debug app's databases and settings to the PC. |
+| **Android dev → Device tools** | Developer options in one place: show taps, layout bounds, overdraw, animation speed, dark mode, text and screen size, clean status bar for screenshots, fake battery levels, Doze, port forwarding, screenshots, recording, mirroring. |
 | **Phone Keys** | Your phone as a keyboard + touchpad for the PC (add-on). |
 | **VR Headset** | Meta Quest, Pico and other standalone headsets: sideload apps, mirror, grab clips. |
 | **Repair kit** | For people who fix computers: an ISO library synced to a Ventoy stick, read-only **client diagnostics** you run from the stick, and printable job reports and wipe certificates with your business name. |
@@ -52,6 +55,10 @@ Search (Ctrl+K) finds any setting on any page.
 <p>
   <img src="docs/screenshots/keyboard.png" width="49%" alt="Keyboard page: paint your keys">
   <img src="docs/screenshots/keyboard-keys.png" width="49%" alt="Keyboard page: shortcuts and key changes">
+</p>
+<p>
+  <img src="docs/screenshots/android-dev.png" width="49%" alt="Android dev: App inspector">
+  <img src="docs/screenshots/android-tools.png" width="49%" alt="Android dev: Device tools">
 </p>
 
 ---

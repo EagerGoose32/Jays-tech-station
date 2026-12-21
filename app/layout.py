@@ -8,21 +8,55 @@ import sysutil as su
 DEFAULT = [
     {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "graphics", "display",
                                                  "boot"]},
-    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "wardrive", "safety", "channels"]},
-    {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture"]},
-    {"id": "phonevr", "name": "Phone & VR", "pages": ["phone", "watch", "androiddev", "keys", "quest"]},
+    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "wardrive", "safety",
+                                                     "channels"]},
+    {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
+                                                   "watch", "quest"]},
+    {"id": "androiddev", "name": "Android dev", "pages": ["androiddev", "devlogs", "devapp", "devtools"]},
     {"id": "work", "name": "Work", "pages": ["repairkit"]},
     {"id": "hub", "name": "Tech Station", "pages": ["settings"]},
 ]
+REVISION = 2  # bump when DEFAULT moves pages between categories, and teach _migrate about it
 HOME_OF = {p: g["id"] for g in DEFAULT for p in g["pages"]}  # where a page lives by default
 NEVER_HIDE = {"settings"}  # so you can always get back to un-hide things
 MAX_NAME = 24
 
 
+def _migrate(stored):
+    """Tech Station 3.2 reshuffled the sidebar: Phone, Watch and VR Headset into Devices, Phone Keys into
+    Wireless, and Android dev got its own category. Move pages only if they're still where the old
+    default put them (anything you moved yourself stays put)."""
+    groups = {g.get("id"): g for g in stored if isinstance(g, dict)}
+    old = groups.get("phonevr")
+    if old is None:
+        return stored
+    moves = {"phone": "devices", "watch": "devices", "quest": "devices", "keys": "wireless",
+             "androiddev": "androiddev"}
+    if "androiddev" in old.get("pages", []) and "androiddev" not in groups:
+        dev = {"id": "androiddev", "name": "Android dev", "pages": []}
+        stored.insert(stored.index(old) + 1, dev)
+        groups["androiddev"] = dev
+    for pid, gid in moves.items():
+        if pid in old.get("pages", []) and gid in groups:
+            old["pages"].remove(pid)
+            if gid == "wireless" and "bluetooth" in groups[gid]["pages"]:
+                groups[gid]["pages"].insert(groups[gid]["pages"].index("bluetooth") + 1, pid)
+            else:
+                groups[gid]["pages"].append(pid)
+    if not old["pages"]:
+        stored.remove(old)
+    return stored
+
+
 def load(available):
     """Your categories (list of {id, name, pages}), cleaned up against the pages that exist.
     Pages added in a newer Tech Station go to the category they'd be in by default."""
-    stored = su.conf_get("side_layout") or copy.deepcopy(DEFAULT)
+    stored = su.conf_get("side_layout")
+    if stored and (su.conf_get("side_layout_rev") or 1) < REVISION:
+        stored = _migrate(copy.deepcopy(stored))
+        su.conf_set("side_layout", stored)
+        su.conf_set("side_layout_rev", REVISION)
+    stored = stored or copy.deepcopy(DEFAULT)
     groups, seen = [], set()
     for g in stored:
         if not isinstance(g, dict) or not g.get("id"):
@@ -49,6 +83,7 @@ def hidden():
 
 
 def save(groups, hide=None):
+    su.conf_set("side_layout_rev", REVISION)
     su.conf_set("side_layout", [{"id": g["id"], "name": g["name"], "pages": list(g["pages"])} for g in groups])
     if hide is not None:
         su.conf_set("side_hidden", sorted(set(hide) - NEVER_HIDE))

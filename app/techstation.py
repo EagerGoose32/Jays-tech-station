@@ -6,7 +6,7 @@
   jays-tech-station --page mouse    open on a page (health, drives, repairkit, network, bluetooth,
                            audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
-                           channels, androiddev)
+                           channels, androiddev, devlogs, devapp, devtools)
 """
 import os
 import sys
@@ -30,7 +30,7 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -789,6 +789,9 @@ class App(Gtk.Application):
         from pages.boot import BootPage
         from pages.safety import SafetyPage
         from pages.androiddev import AndroidDevPage
+        from pages.devlogs import DevLogsPage
+        from pages.devapp import DevAppPage
+        from pages.devtools import DevToolsPage
         from pages.channels import ChannelsPage
         from pages.settings import SettingsPage
         made = {"health": lambda: HealthPage(self),
@@ -813,6 +816,9 @@ class App(Gtk.Application):
                 "boot": lambda: BootPage(self),
                 "safety": lambda: SafetyPage(self),
                 "androiddev": lambda: AndroidDevPage(self),
+                "devlogs": lambda: DevLogsPage(self),
+                "devapp": lambda: DevAppPage(self),
+                "devtools": lambda: DevToolsPage(self),
                 "channels": lambda: ChannelsPage(self),
                 "settings": lambda: SettingsPage(self)}
         # add-ons you haven't installed don't get a page (Settings → Add-ons lists them)

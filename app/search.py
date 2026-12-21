@@ -28,8 +28,14 @@ WORDS = {
     "safety": "safe safety vpn public wifi hotel cafe dorm dns hijack firewall ufw evil twin portal login mac address spoofing",
     "channels": "channel channels congestion crowded wifi channel 2.4 5ghz 6ghz hotspot signal walk best spot",
     "boot": "restart reboot windows safe mode bios uefi boot dual boot no networking",
-    "androiddev": "android dev developer logcat logs crash stack trace apk install build debug "
-                  "screenshot screen record force stop clear data uninstall",
+    "androiddev": "android dev developer build gradle gradlew assemble apk install run android studio project "
+                  "wireless debugging pair code wifi adb",
+    "devlogs": "logcat logs crash crashes stack trace anr not responding freeze bug report bugreport android dev",
+    "devapp": "app inspector package version sdk permissions grant revoke deep link intent broadcast clear data "
+              "uninstall force stop databases shared prefs run-as private files ram memory android dev",
+    "devtools": "developer options show taps pointer location layout bounds overdraw gpu rendering animation scale "
+                "dark mode font size text size screen size density dpi demo mode status bar screenshots battery "
+                "doze port forward reverse localhost screenshot screen record mirror scrcpy stay awake android dev",
     "quest": "vr virtual reality meta oculus quest pico sideload headset refresh",
     "repairkit": "repair kit business invoice report client customer job repair house call iso library toolkit diagnostics diag checkup battery health stick kit findings certificate",
 }

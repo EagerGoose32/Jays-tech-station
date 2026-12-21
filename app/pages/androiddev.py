@@ -1,22 +1,20 @@
-"""Android dev corner: install the newest APK you built in one click, watch your app's
-logs live (crashes highlighted, one click to copy the stack trace), screenshots and screen
-recordings, and the usual force-stop / clear-data / uninstall buttons."""
+"""Android dev → Build & install: build your Gradle projects with one button (build, install and
+open on the phone), the newest APKs you built, and connecting phones over Wi-Fi (wireless debugging)."""
+import glob
 import os
-import subprocess
-import threading
+import shutil
 import time
 
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 import adb
 import apkinfo
+import devkit
 import sysutil as su
 import ui
+import watch
 
-SHOTS = os.path.join(su.HOME, "Pictures", "Phone", "Screenshots")
 SKIP = {".git", ".gradle", "node_modules", "intermediates", ".cache", ".idea", "__pycache__", ".venv", "tmp"}
-LEVELS = [("V", "Everything"), ("D", "Debug and up"), ("I", "Info and up"), ("W", "Warnings and errors"),
-          ("E", "Errors only")]
 
 
 def apk_dirs():
@@ -50,23 +48,96 @@ def ago(t):
         f"{int(d // 3600)} h ago" if d < 86400 else time.strftime("%b %d", time.localtime(t))
 
 
+def find_projects(dirs):
+    """Gradle projects (folders with gradlew + settings.gradle) under your folders, newest first."""
+    found = {}
+    for top in dirs + (su.conf_get("dev_projects") or []):
+        top_depth = top.rstrip("/").count("/")
+        for root, ds, fs in os.walk(top):
+            ds[:] = [d for d in ds if d not in SKIP and not d.startswith(".") and d not in ("build", "app")]
+            if root.count("/") - top_depth >= 4:
+                ds[:] = []
+            if "gradlew" in fs and ("settings.gradle" in fs or "settings.gradle.kts" in fs):
+                found[root] = os.path.getmtime(root)
+                ds[:] = []
+    return [p for p, _t in sorted(found.items(), key=lambda x: -x[1])]
+
+
+def java_home():
+    """Gradle needs Java. Use the system's, else Android Studio's own (jbr)."""
+    if shutil.which("java") and not os.environ.get("JAVA_HOME_FORCE"):
+        return None
+    for c in ("~/android-studio/jbr", "/opt/android-studio/jbr", "/snap/android-studio/current/jbr",
+              "/usr/local/android-studio/jbr", "~/.local/share/JetBrains/Toolbox/apps/android-studio/jbr"):
+        c = os.path.expanduser(c)
+        if os.path.isfile(os.path.join(c, "bin", "java")):
+            return c
+    return None
+
+
+def built_apks(project, variant, since):
+    pats = [os.path.join(project, "*", "build", "outputs", "apk", "**", "*.apk")]
+    apks = [p for pat in pats for p in glob.glob(pat, recursive=True)
+            if os.path.getmtime(p) >= since - 2 and f"/{variant}" in p.replace(project, "")]
+    return sorted(apks, key=os.path.getmtime, reverse=True)
+
+
 class AndroidDevPage(ui.Page):
     id = "androiddev"
-    title = "Android dev"
+    title = "Build & install"
     icon = "applications-development"
     poll_ms = 4000
 
     def __init__(self, app):
         super().__init__(app)
-        self.serial = None
-        self.proc = None
-        self.pending = []
-        self.crash = []
-        self.in_crash = False
-        self.header("Android dev", "For the Android apps you build: install the newest build, watch its "
-                                   "logs live, and grab screenshots or recordings.")
-        self.dev_l = ui.label("", "note", wrap=True)
-        self.body.pack_start(self.dev_l, False, False, 0)
+        self.build_proc = None
+        self.build_err = []
+        self.header("Build & install", "Build your Android Studio projects, install them and open them on the "
+                                       "phone in one click, or install any APK you've built.")
+        self.bar = devkit.DeviceBar(self)
+        self.body.pack_start(self.bar.widget, False, False, 0)
+
+        # --- gradle projects
+        box, b = ui.card("Your projects", "Gradle projects found in your folders (the ones with a gradlew).")
+        row = Gtk.Box(spacing=8)
+        self.proj = ui.combo([], su.conf_get("dev_project"), lambda v: su.conf_set("dev_project", v))
+        row.pack_start(self.proj, True, True, 0)
+        self.variant = ui.combo([("debug", "Debug"), ("release", "Release")], su.conf_get("dev_variant", "debug"),
+                                lambda v: su.conf_set("dev_variant", v))
+        row.pack_start(self.variant, False, False, 0)
+        row.pack_start(ui.button("Add a project…", self.add_project), False, False, 0)
+        b.pack_start(row, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.run_btn = ui.button("▶ Build, install & open", lambda: self.build(run=True), "go")
+        row.pack_start(self.run_btn, False, False, 0)
+        row.pack_start(ui.button("Build only", lambda: self.build(run=False)), False, False, 0)
+        row.pack_start(ui.button("Clean", lambda: self.build(task="clean")), False, False, 0)
+        self.stop_btn = ui.button("Stop", self.stop_build)
+        self.stop_btn.set_sensitive(False)
+        row.pack_start(self.stop_btn, False, False, 0)
+        row.pack_start(ui.button("Open folder", lambda: self.proj.get_active_id() and su.run(
+            ["xdg-open", self.proj.get_active_id()], timeout=3)), False, False, 0)
+        self.err_btn = ui.button("Copy the errors", self.copy_errors)
+        self.err_btn.set_sensitive(False)
+        row.pack_end(self.err_btn, False, False, 0)
+        b.pack_start(row, False, False, 0)
+        self.build_l = ui.label("", "dim", "small", wrap=True)
+        b.pack_start(self.build_l, False, False, 0)
+        self.out = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
+                                wrap_mode=Gtk.WrapMode.CHAR)
+        self.out.set_left_margin(8)
+        buf = self.out.get_buffer()
+        buf.create_tag("err", foreground="#ff7b7f")
+        buf.create_tag("warn", foreground="#ffcf6e")
+        buf.create_tag("ok", foreground="#7fe0a0", weight=Pango.Weight.BOLD)
+        buf.create_tag("dim", foreground="#8d8590")
+        sc = Gtk.ScrolledWindow()
+        sc.set_size_request(-1, 220)
+        sc.add(self.out)
+        self.out_sc = sc
+        buf.insert_with_tags_by_name(buf.get_end_iter(), "Gradle's output shows up here.\n", "dim")
+        b.pack_start(sc, False, False, 0)
+        self.body.pack_start(box, False, False, 0)
 
         # --- newest builds
         box, b = ui.card("Newest APKs", "The latest .apk files in your build folders, newest first.")
@@ -80,105 +151,189 @@ class AndroidDevPage(ui.Page):
         b.pack_start(row, False, False, 0)
         self.body.pack_start(box, False, False, 0)
 
-        # --- app controls + logs
-        box, b = ui.card("Your app")
+        # --- wireless debugging
+        box, b = ui.card("Wireless debugging", "Work without the cable. Both need to be on the same Wi-Fi (public "
+                                               "Wi-Fi often blocks this; your own hotspot works).")
         row = Gtk.Box(spacing=8)
-        self.pkg = Gtk.ComboBoxText.new_with_entry()
-        self.pkg.get_child().set_placeholder_text("com.example.app")
-        self.pkg.get_child().set_width_chars(34)
-        last = su.conf_get("dev_pkg", "")
-        if last:
-            self.pkg.get_child().set_text(last)
-        row.pack_start(ui.label("Package"), False, False, 0)
-        row.pack_start(self.pkg, False, False, 0)
-        for text, fn in (("Open", self.launch), ("Force stop", self.force_stop), ("Clear data…", self.clear_data),
-                         ("Uninstall…", self.uninstall)):
-            row.pack_start(ui.button(text, fn), False, False, 0)
-        b.pack_start(row, False, False, 0)
-        row = Gtk.Box(spacing=8)
-        self.log_btn = ui.button("▶ Watch logs", self.toggle_logs, "go")
-        row.pack_start(self.log_btn, False, False, 0)
-        self.level = ui.combo(LEVELS, su.conf_get("dev_level", "D"), lambda v: su.conf_set("dev_level", v))
-        row.pack_start(self.level, False, False, 0)
-        self.find = Gtk.SearchEntry(placeholder_text="Only lines containing…")
-        row.pack_start(self.find, True, True, 0)
-        self.crashes_only = Gtk.CheckButton(label="Crashes only")
-        row.pack_start(self.crashes_only, False, False, 0)
-        row.pack_start(ui.button("Clear", self.clear_view), False, False, 0)
-        row.pack_start(ui.button("Save…", self.save_log), False, False, 0)
-        b.pack_start(row, False, False, 0)
-        self.crash_bar = Gtk.Box(spacing=8)
-        self.crash_l = ui.label("", "bad", wrap=True)
-        self.crash_bar.pack_start(self.crash_l, True, True, 0)
-        self.crash_bar.pack_end(ui.button("Copy the crash", self.copy_crash, "go"), False, False, 0)
-        ui.hideable(self.crash_bar)
-        b.pack_start(self.crash_bar, False, False, 0)
-        self.view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR)
-        self.view.set_left_margin(8)
-        buf = self.view.get_buffer()
-        for tag, fg, extra in (("E", "#ff7b7f", {}), ("W", "#ffcf6e", {}), ("I", "#e9e4ea", {}), ("D", "#a79fab", {}),
-                               ("V", "#7d7580", {}), ("fatal", "#ffffff", {"background": "#7a1f24",
-                                                                         "weight": Pango.Weight.BOLD})):
-            buf.create_tag(tag, foreground=fg, **extra)
-        sc = Gtk.ScrolledWindow()
-        sc.set_size_request(-1, 380)
-        sc.add(self.view)
-        self.view_sc = sc
-        b.pack_start(sc, False, False, 0)
-        self.body.pack_start(box, False, False, 0)
-
-        # --- capture
-        box, b = ui.card("Screen", f"Saved to {SHOTS.replace(su.HOME, '~')}.")
-        row = Gtk.Box(spacing=8)
-        row.pack_start(ui.button("Screenshot", self.screenshot, "go"), False, False, 0)
-        self.rec_btn = ui.button("● Record (up to 3 min)", self.record)
-        row.pack_start(self.rec_btn, False, False, 0)
-        row.pack_start(ui.button("Open folder", lambda: (os.makedirs(SHOTS, exist_ok=True),
-                                                         su.run(["xdg-open", SHOTS], timeout=3))), False, False, 0)
+        row.pack_start(ui.button("Switch this phone to Wi-Fi", self.to_wifi,
+                                 tip="Plugged in by USB now? This moves it to Wi-Fi; then unplug."), False, False, 0)
+        row.pack_start(ui.button("Pair with a code…", self.pair,
+                                 tip="Android 11+: Developer options → Wireless debugging → Pair device with "
+                                     "pairing code"), False, False, 0)
+        row.pack_start(ui.button("Disconnect Wi-Fi devices", lambda: su.background(
+            lambda: su.run(["adb", "disconnect"], timeout=8), lambda r: (self.status("Disconnected."),
+                                                                         self.bar.refresh()))), False, False, 0)
         b.pack_start(row, False, False, 0)
         self.body.pack_start(box, False, False, 0)
-        self.rec = None
         self.fill_apks()
+        self.fill_projects()
 
     # ------------------------------------------------------------ device
     def refresh(self):
-        def work():
-            devs = [d for d in adb.devices() if d["state"] == "device"]
-            return devs
-        su.background(work, self._got_devs)
-
-    def _got_devs(self, devs):
-        if isinstance(devs, Exception) or not devs:
-            self.serial = None
-            self.dev_l.set_text("No phone or headset connected over ADB. Plug in with USB debugging on.")
-            return
-        d = next((x for x in devs if x.get("kind") == "phone"), devs[0])
-        if d["serial"] != self.serial:
-            self.serial = d["serial"]
-            su.background(lambda: adb.packages(self.serial, "-3"), self._got_pkgs)
-        self.dev_l.set_text(f"Using {d.get('maker', '')} {d.get('model', '')} ({'Wi-Fi' if d.get('wifi') else 'USB'})."
-                            + (f" Also connected: {len(devs) - 1} more." if len(devs) > 1 else ""))
-
-    def _got_pkgs(self, pkgs):
-        if isinstance(pkgs, Exception):
-            return
-        cur = self.pkg.get_child().get_text()
-        self.pkg.remove_all()
-        for p in sorted(pkgs or []):
-            self.pkg.append_text(p)
-        self.pkg.get_child().set_text(cur)
+        self.bar.refresh()
 
     def _need(self):
-        if not self.serial:
-            self.status("Connect the phone first.")
-            return False
-        return True
+        return bool(self.bar.need())
 
-    def _package(self):
-        p = self.pkg.get_child().get_text().strip()
-        if not p:
-            self.status("Type or pick the app's package first.")
-        return p
+    @property
+    def serial(self):
+        return self.bar.serial
+
+    # ------------------------------------------------------------ gradle
+    def fill_projects(self):
+        def done(projects):
+            if isinstance(projects, Exception):
+                projects = []
+            cur = self.proj.get_active_id() or su.conf_get("dev_project")
+            self.proj.remove_all()
+            for p in projects:
+                self.proj.append(p, f"{os.path.basename(p)}   ({os.path.dirname(p).replace(su.HOME, '~')})")
+            if cur in projects:
+                self.proj.set_active_id(cur)
+            elif projects:
+                self.proj.set_active(0)
+            self.build_l.set_text("" if projects else "No Gradle projects found. Press 'Add a project…' and pick "
+                                                      "the folder that has gradlew in it.")
+        su.background(lambda: find_projects(apk_dirs()), done)
+
+    def add_project(self):
+        d = Gtk.FileChooserDialog(title="Pick a project folder (the one with gradlew)", transient_for=self.app.win,
+                                  action=Gtk.FileChooserAction.SELECT_FOLDER)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Add", Gtk.ResponseType.OK)
+        path = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
+        d.destroy()
+        if not path:
+            return
+        if not os.path.isfile(os.path.join(path, "gradlew")):
+            return self.status("That folder has no gradlew in it. Pick the project's top folder.")
+        projs = su.conf_get("dev_projects") or []
+        if path not in projs:
+            su.conf_set("dev_projects", projs + [path])
+        su.conf_set("dev_project", path)
+        self.fill_projects()
+
+    def _say(self, line, tag=None):
+        buf = self.out.get_buffer()
+        if tag is None:
+            low = line.lower()
+            tag = "err" if (line.startswith(("e: ", "FAILURE", "* What went wrong")) or "error:" in low
+                            or "BUILD FAILED" in line) else \
+                "warn" if line.startswith("w: ") or "warning:" in low else \
+                "ok" if "BUILD SUCCESSFUL" in line else "dim" if line.startswith(">") else None
+        if tag == "err":
+            self.build_err.append(line)
+            self.err_btn.set_sensitive(True)
+        if tag:
+            buf.insert_with_tags_by_name(buf.get_end_iter(), line + "\n", tag)
+        else:
+            buf.insert(buf.get_end_iter(), line + "\n")
+        if buf.get_line_count() > 3000:
+            buf.delete(buf.get_start_iter(), buf.get_iter_at_line(buf.get_line_count() - 2500))
+        adj = self.out_sc.get_vadjustment()
+        GLib.idle_add(lambda: (adj.set_value(adj.get_upper()), False)[1])
+
+    def build(self, run=False, task=None):
+        proj = self.proj.get_active_id()
+        if not proj:
+            return self.status("Pick a project first (or add one).")
+        if self.build_proc:
+            return self.status("A build is already running.")
+        if run and not self._need():
+            return
+        variant = self.variant.get_active_id() or "debug"
+        task = task or f"assemble{variant.title()}"
+        self.out.get_buffer().set_text("")
+        self.build_err = []
+        self.err_btn.set_sensitive(False)
+        env = dict(os.environ)
+        jh = java_home()
+        if jh:
+            env["JAVA_HOME"] = jh
+        started = time.time()
+        self.build_l.set_text(f"Running gradlew {task} in {proj.replace(su.HOME, '~')} (the first build can take "
+                              "a few minutes while Gradle downloads things)…")
+        self._say(f"$ ./gradlew {task}", "dim")
+
+        def done(rc):
+            self.build_proc = None
+            self.stop_btn.set_sensitive(False)
+            took = int(time.time() - started)
+            if rc != 0:
+                self.build_l.set_text(f"Build failed after {took} s. The red lines say why; 'Copy the errors' "
+                                      "grabs them for a bug report or for Claude.")
+                return self.status("Build failed.")
+            self.build_l.set_text(f"Done in {took} s.")
+            if task == "clean":
+                return self.status("Cleaned.")
+            apks = built_apks(proj, variant, started)
+            if not apks:
+                return self.status("Built, but I couldn't find the new APK.")
+            self.fill_apks()
+            if run:
+                path = apks[0]
+                pkg = None
+                try:
+                    pkg = apkinfo.package_of(path)
+                except Exception:  # noqa: BLE001
+                    pass
+                self.install(path, pkg, True)
+            else:
+                self.status(f"Built {os.path.basename(apks[0])}.")
+        self.build_proc = su.stream(["sh", os.path.join(proj, "gradlew"), "-p", proj, "--console=plain", task],
+                                    self._say, done, env=env)
+        self.stop_btn.set_sensitive(self.build_proc is not None)
+
+    def stop_build(self):
+        if self.build_proc:
+            self.build_proc.terminate()
+            self._say("— stopped —", "warn")
+
+    def copy_errors(self):
+        if self.build_err:
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("\n".join(self.build_err), -1)
+            self.status(f"Copied {len(self.build_err)} error lines.")
+
+    # ------------------------------------------------------------ wireless
+    def to_wifi(self):
+        if not self._need():
+            return
+        self.status("Moving it to Wi-Fi…")
+        su.background(lambda: adb.wireless(self.serial),
+                      lambda r: (self.status(r[1] if isinstance(r, tuple) else str(r)), self.bar.refresh()))
+
+    def pair(self):
+        d = Gtk.Dialog(title="Pair with a code", transient_for=self.app.win, modal=True)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Pair", Gtk.ResponseType.OK)
+        area = d.get_content_area()
+        area.set_border_width(14)
+        area.set_spacing(8)
+        area.pack_start(ui.label("On the phone: Developer options → Wireless debugging → Pair device with pairing "
+                                 "code. Type what it shows:", wrap=True), False, False, 0)
+        hp = Gtk.Entry(placeholder_text="IP address & port, e.g. 192.168.1.20:37123")
+        code = Gtk.Entry(placeholder_text="6-digit code")
+        area.pack_start(hp, False, False, 0)
+        area.pack_start(code, False, False, 0)
+        d.show_all()
+        ok = d.run() == Gtk.ResponseType.OK
+        hostport, c = hp.get_text().strip(), code.get_text().strip()
+        d.destroy()
+        if not ok:
+            return
+        self.status("Pairing…")
+
+        def work():
+            good, msg = watch.pair(hostport, c)
+            if not good:
+                return msg
+            ip = hostport.split(":")[0]
+            for _name, kind, h in watch.mdns_services():
+                if kind == "connect" and h.startswith(ip + ":"):
+                    rc, out, _e = su.run(["adb", "connect", h], timeout=12)
+                    if "connected to" in out:
+                        return f"Paired and connected ({h})."
+            return ("Paired. Now connect: on the phone's Wireless debugging screen, note the IP address & port "
+                    "at the top and press Pair again with that, or wait a few seconds and press Look again.")
+        su.background(work, lambda m: (self.status(str(m)), self.bar.refresh()))
 
     # ------------------------------------------------------------ APKs
     def fill_apks(self):
@@ -227,7 +382,6 @@ class AndroidDevPage(ui.Page):
         if not self._need():
             return
         if pkg:
-            self.pkg.get_child().set_text(pkg)
             su.conf_set("dev_pkg", pkg)
         self.status(f"Installing {os.path.basename(path)}…")
 
@@ -246,176 +400,5 @@ class AndroidDevPage(ui.Page):
 
         def done(r):
             ok, msg = r if isinstance(r, tuple) else (False, str(r))
-            self.status(msg)
-            if ok and open_after and not self.proc:
-                self.toggle_logs()
-        su.background(work, done)
-
-    def _app_cmd(self, args, done_msg, confirm=None):
-        if not self._need():
-            return
-        pkg = self._package()
-        if not pkg:
-            return
-        if confirm and not ui.confirm(self.app.win, confirm[0], confirm[1].format(pkg=pkg), ok=confirm[2], danger=True):
-            return
-        su.conf_set("dev_pkg", pkg)
-        su.background(lambda: su.run(["adb", "-s", self.serial, "shell", *[a.format(pkg=pkg) for a in args]],
-                                     timeout=30),
-                      lambda r: self.status(done_msg.format(pkg=pkg) if isinstance(r, tuple) and r[0] == 0 else
-                                            f"Didn't work: {(r[2] or r[1]).strip()[:140] if isinstance(r, tuple) else r}"))
-
-    def launch(self):
-        self._app_cmd(["monkey", "-p", "{pkg}", "-c", "android.intent.category.LAUNCHER", "1"], "Opened {pkg}.")
-
-    def force_stop(self):
-        self._app_cmd(["am", "force-stop", "{pkg}"], "Stopped {pkg}.")
-
-    def clear_data(self):
-        self._app_cmd(["pm", "clear", "{pkg}"], "Wiped {pkg}'s data (like a fresh install).",
-                      ("Clear this app's data?", "Everything {pkg} has saved on the phone is deleted: logins, "
-                       "settings, local databases.", "Clear data"))
-
-    def uninstall(self):
-        self._app_cmd(["pm", "uninstall", "{pkg}"], "Uninstalled {pkg}.",
-                      ("Uninstall this app?", "{pkg} and all its data are removed from the phone.", "Uninstall"))
-
-    # ------------------------------------------------------------ logs
-    def toggle_logs(self):
-        if self.proc:
-            return self.stop_logs()
-        if not self._need():
-            return
-        pkg = self._package()
-        if not pkg:
-            return
-        su.conf_set("dev_pkg", pkg)
-        rc, out, _ = su.run(["adb", "-s", self.serial, "shell", "pm", "list", "packages", "-U", pkg], timeout=10)
-        uid = None
-        for line in out.splitlines():
-            if line.startswith(f"package:{pkg} ") and "uid:" in line:
-                uid = line.split("uid:")[1].split(",")[0].strip()
-        if not uid:
-            return self.status(f"{pkg} isn't installed on the phone.")
-        lvl = self.level.get_active_id() or "D"
-        cmd = ["adb", "-s", self.serial, "logcat", "-v", "threadtime", f"--uid={uid}", f"*:{lvl}"]
-        try:
-            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                         errors="replace", bufsize=1)
-        except OSError as e:
-            return self.status(str(e))
-        self.log_btn.set_label("■ Stop")
-        self.status(f"Watching {pkg}'s logs (it keeps following the app across restarts).")
-        threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
-        GLib.timeout_add(200, self._flush)
-
-    def _pump(self, proc):
-        for line in proc.stdout:
-            self.pending.append(line.rstrip("\n"))
-        self.pending.append("— logs stopped —")
-
-    def _flush(self):
-        if self.pending:
-            lines, self.pending = self.pending, []
-            buf = self.view.get_buffer()
-            want = self.find.get_text().strip().lower()
-            for line in lines:
-                parts = line.split(None, 6)
-                lvl = parts[4] if len(parts) > 5 and len(parts[4]) == 1 else "I"
-                fatal = "FATAL EXCEPTION" in line or (lvl == "E" and " AndroidRuntime" in line)
-                if fatal:
-                    if "FATAL EXCEPTION" in line:
-                        self.crash = []
-                    self.crash.append(line)
-                    self._crashed()
-                if self.crashes_only.get_active() and not fatal:
-                    continue
-                if want and want not in line.lower():
-                    continue
-                buf.insert_with_tags_by_name(buf.get_end_iter(), line + "\n", "fatal" if fatal else lvl
-                                             if lvl in "EWIDV" else "I")
-            if buf.get_line_count() > 6000:
-                buf.delete(buf.get_start_iter(), buf.get_iter_at_line(buf.get_line_count() - 5000))
-            adj = self.view_sc.get_vadjustment()
-            if adj.get_value() >= adj.get_upper() - adj.get_page_size() - 60:
-                GLib.idle_add(lambda: (adj.set_value(adj.get_upper()), False)[1])
-        if self.proc and self.proc.poll() is not None:
-            self.proc = None
-            self.log_btn.set_label("▶ Watch logs")
-            return False
-        return self.proc is not None
-
-    def _crashed(self):
-        self.crash_l.set_text(f"💥 The app crashed ({time.strftime('%H:%M:%S')}). The stack trace is highlighted.")
-        self.crash_bar.set_visible(True)
-
-    def copy_crash(self):
-        if self.crash:
-            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("\n".join(self.crash), -1)
-            self.status(f"Copied {len(self.crash)} lines: paste them to Claude or into a bug report.")
-
-    def stop_logs(self):
-        if self.proc:
-            self.proc.terminate()
-            self.proc = None
-        self.log_btn.set_label("▶ Watch logs")
-
-    def clear_view(self):
-        self.view.get_buffer().set_text("")
-        self.crash = []
-        self.crash_bar.set_visible(False)
-
-    def save_log(self):
-        buf = self.view.get_buffer()
-        text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
-        folder = os.path.join(su.HOME, "Documents", "Logs")
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, f"{self._package() or 'logcat'}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.txt")
-        with open(path, "w") as f:
-            f.write(text)
-        self.status(f"Saved {path.replace(su.HOME, '~')}")
-
-    def shutdown(self):
-        self.stop_logs()
-
-    # ------------------------------------------------------------ screen
-    def screenshot(self):
-        if not self._need():
-            return
-        os.makedirs(SHOTS, exist_ok=True)
-        path = os.path.join(SHOTS, time.strftime("Screenshot_%Y-%m-%d_%H-%M-%S.png"))
-
-        def work():
-            with open(path, "wb") as f:
-                p = subprocess.run(["adb", "-s", self.serial, "exec-out", "screencap", "-p"], stdout=f,
-                                   stderr=subprocess.PIPE, timeout=20)
-            return p.returncode == 0 and os.path.getsize(path) > 1000
-        su.background(work, lambda ok: self.status(f"Saved {os.path.basename(path)}" if ok is True else
-                                                   "Screenshot failed (is the screen on?)"))
-
-    def record(self):
-        if self.rec:
-            su.run(["adb", "-s", self.serial, "shell", "pkill", "-INT", "screenrecord"], timeout=5)
-            return
-        if not self._need():
-            return
-        os.makedirs(SHOTS, exist_ok=True)
-        path = os.path.join(SHOTS, time.strftime("Recording_%Y-%m-%d_%H-%M-%S.mp4"))
-        self.rec_btn.set_label("■ Stop recording")
-        self.status("Recording the phone's screen… press Stop when you're done.")
-        serial = self.serial
-
-        def work():
-            self.rec = True
-            su.run(["adb", "-s", serial, "shell", "screenrecord", "--time-limit", "180", "/sdcard/techstation_rec.mp4"],
-                   timeout=200)
-            time.sleep(1)
-            rc, _o, _e = su.run(["adb", "-s", serial, "pull", "/sdcard/techstation_rec.mp4", path], timeout=120)
-            su.run(["adb", "-s", serial, "shell", "rm", "-f", "/sdcard/techstation_rec.mp4"], timeout=10)
-            return rc == 0
-
-        def done(ok):
-            self.rec = None
-            self.rec_btn.set_label("● Record (up to 3 min)")
-            self.status(f"Saved {os.path.basename(path)}" if ok is True else "Recording failed.")
+            self.status(msg + (" Its logs are on Logs & crashes." if ok and open_after else ""))
         su.background(work, done)
