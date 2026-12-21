@@ -1,0 +1,965 @@
+#!/usr/bin/python3
+"""Jay's Tech Station: one place for your Linux PC's hardware.
+
+  jays-tech-station                 open the window
+  jays-tech-station --tray          start in the tray (used at login)
+  jays-tech-station --page mouse    open on a page (health, drives, repairkit, network, bluetooth,
+                           audio, display, graphics, power, mouse, controller, keys,
+                           phone, watch, quest, wardrive, capture, backups, boot, safety,
+                           channels, androiddev)
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+try:
+    gi.require_version("XApp", "1.0")
+    from gi.repository import XApp  # Mint's tray icons
+except (ValueError, ImportError):
+    XApp = None
+
+import sysutil as su  # noqa: E402
+import ui  # noqa: E402
+
+VERSION = "3.0.0"
+APP_ID = "io.github.eagergoose32.JaysTechStation"
+import layout  # noqa: E402
+
+ORDER = [pid for g in layout.DEFAULT for pid in g["pages"]]  # build order (and the default sidebar)
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Jay's Tech Station")
+        self.app = app
+        self.set_default_size(1180, 820)
+        self.set_icon_name("applications-system")
+        import platform
+        bar = Gtk.HeaderBar(show_close_button=True, title="Jay's Tech Station", subtitle=platform.node())
+        # Cinnamon's own minimize/maximize/close layout, whatever it's set to
+        settings = Gtk.Settings.get_default()
+        layout = settings.get_property("gtk-decoration-layout") if settings else None
+        if not layout or ":" not in layout or "maximize" not in layout:
+            bar.set_decoration_layout("menu:minimize,maximize,close")
+        gear = Gtk.Button.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON)
+        gear.set_tooltip_text("Settings")
+        gear.connect("clicked", lambda *_: self.show_page("settings"))
+        bar.pack_end(gear)
+        self.set_titlebar(bar)
+        bar.show_all()  # a custom titlebar replaces the desktop's, so it must be shown or there's none
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100)
+        self.side = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.side.connect("row-activated", self._side_activated)
+        nav = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        nav.add(self.side)
+        ui.cls(self.side, "th-side")
+        # search: results replace the menu while you type
+        self.find = Gtk.SearchEntry(placeholder_text="Search (Ctrl+K)")
+        self.find.set_margin_start(10)
+        self.find.set_margin_end(10)
+        self.find.set_margin_top(10)
+        self.find.set_margin_bottom(6)
+        self.find.connect("search-changed", self._find_changed)
+        self.find.connect("activate", self._find_go_first)
+        self.find.connect("stop-search", lambda *_: self.find.set_text(""))
+        self.find.connect("key-press-event", self._find_keys)
+        self.find.connect("focus-in-event", lambda *_: self._find_index(force=True) and False)
+        self.results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
+        self.results.connect("row-activated", lambda _l, r: self._find_open(r))
+        ui.cls(self.results, "th-side")
+        res = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        res.add(self.results)
+        self.side_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=80)
+        self.side_stack.add_named(nav, "nav")
+        self.side_stack.add_named(res, "results")
+        self.side_stack.add_named(self._edit_panel(), "edit")
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side.pack_start(self.find, False, False, 0)
+        side.pack_start(self.side_stack, True, True, 0)
+        self.custom_btn = Gtk.Button(label="✎  Customize sidebar")
+        self.custom_btn.set_relief(Gtk.ReliefStyle.NONE)
+        ui.cls(self.custom_btn, "side-foot")
+        self.custom_btn.connect("clicked", lambda *_: self.set_editing(True))
+        side.pack_end(self.custom_btn, False, False, 0)
+        side.set_size_request(230, -1)
+        ui.cls(side, "th-side")
+        self._index, self._index_t = [], 0
+        self.connect("key-press-event", self._win_keys)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        main.pack_start(self.stack, True, True, 0)
+        self.foot = ui.label("", "foot")
+        main.pack_start(self.foot, False, False, 0)
+        paned = Gtk.Box()
+        paned.pack_start(side, False, False, 0)
+        paned.pack_start(main, True, True, 0)
+        self.add(paned)
+
+        self.pages = {}
+        for p in app.pages:
+            self.pages[p.id] = p
+            self.stack.add_titled(p.widget, p.id, p.title)
+            self.stack.child_set_property(p.widget, "icon-name", p.icon)
+        self._build_side()
+        self.stack.connect("notify::visible-child-name", self._switched)
+        self.connect("delete-event", self._close)
+        self._current = None
+        paned.show_all()
+
+    # ------------------------------------------------------------ search
+    def _win_keys(self, _w, ev):
+        from gi.repository import Gdk
+        if ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval in (Gdk.KEY_k, Gdk.KEY_f, Gdk.KEY_K, Gdk.KEY_F):
+            self.find.grab_focus()
+            self.find.select_region(0, -1)
+            return True
+        return False
+
+    def _find_keys(self, _w, ev):
+        from gi.repository import Gdk
+        if ev.keyval == Gdk.KEY_Down and self.side_stack.get_visible_child_name() == "results":
+            first = self.results.get_row_at_index(0)
+            if first:
+                self.results.select_row(first)
+                first.grab_focus()
+            return True
+        return False
+
+    def _find_index(self, force=False):
+        import time
+        import search
+        if force or time.time() - self._index_t > 8:
+            self._index = search.crawl(self.app.pages)
+            self._index_t = time.time()
+        return False
+
+    def _find_changed(self, *_):
+        import search
+        q = self.find.get_text().strip()
+        if not q:
+            self.side_stack.set_visible_child_name("edit" if self.editing else "nav")
+            return
+        self._find_index()
+        hits = search.search(self._index, self.app.pages, q)
+        for c in self.results.get_children():
+            self.results.remove(c)
+        if not hits:
+            row = Gtk.ListBoxRow(selectable=False, activatable=False)
+            row.add(ui.label(f"Nothing called '{q}'. Try a simpler word.", "dim", "small", wrap=True))
+            self.results.add(row)
+        for e in hits:
+            row = Gtk.ListBoxRow()
+            row.entry = e
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            t = ui.label("", wrap=True)
+            t.set_markup(search.snippet(e["text"], q))
+            t.set_max_width_chars(30)
+            box.pack_start(t, False, False, 0)
+            crumb = ui.label(e["crumb"], "dim", "small", wrap=True)
+            crumb.set_max_width_chars(30)
+            box.pack_start(crumb, False, False, 0)
+            row.add(box)
+            self.results.add(row)
+        self.results.show_all()
+        self.side_stack.set_visible_child_name("results")
+
+    def _find_go_first(self, *_):
+        row = self.results.get_row_at_index(0)
+        if row is not None and hasattr(row, "entry"):
+            self._find_open(row)
+
+    def _find_open(self, row):
+        import search
+        if hasattr(row, "entry"):
+            search.reveal(self, row.entry)
+            self.app.say(f"Found: {row.entry['crumb']} › {row.entry['text'][:60]}" if row.entry["widget"] else
+                     f"Opened {row.entry['text']}")
+
+    # ------------------------------------------------------------ grouped sidebar
+    def _build_side(self):
+        for ch in self.side.get_children():
+            self.side.remove(ch)
+        self.groups = layout.load(list(self.pages))
+        self.hidden_pages = layout.hidden()
+        names = {g["name"]: g["id"] for g in self.groups}
+        self._collapsed = {names.get(c, c) for c in (su.conf_get("side_collapsed", []) or [])}
+        self.side_rows = {}
+        self.side_heads = {}
+        for g in self.groups:
+            if not g["pages"]:
+                continue
+            head = Gtk.ListBoxRow(selectable=False, activatable=True)
+            head.group, head.pid = g["id"], None
+            lab = ui.label("", "side-head")
+            head.add(lab)
+            head.get_style_context().add_class("head")
+            head.show_all()
+            head.set_no_show_all(True)
+            self.side_heads[g["id"]] = (head, lab, g["name"])
+            self.side.add(head)
+            for pid in g["pages"]:
+                row = Gtk.ListBoxRow()
+                row.group, row.pid = g["id"], pid
+                row.add(ui.label(self.pages[pid].title))
+                row.show_all()
+                row.set_no_show_all(True)  # folding / hiding decides whether it shows
+                self.side.add(row)
+                self.side_rows[pid] = row
+        self._apply_collapse()
+        cur = self.stack.get_visible_child_name()
+        if cur in self.side_rows:
+            self.side.select_row(self.side_rows[cur])
+
+    def _apply_collapse(self):
+        cur = self.stack.get_visible_child_name()
+        shown_in = {}
+        for pid, row in self.side_rows.items():
+            vis = (row.group not in self._collapsed and pid not in self.hidden_pages) or pid == cur
+            row.set_visible(vis)
+            if pid not in self.hidden_pages or pid == cur:
+                shown_in[row.group] = True
+        for gid, (head, lab, name) in self.side_heads.items():
+            shut = gid in self._collapsed
+            lab.set_text(("▸  " if shut else "▾  ") + name.upper())
+            head.set_visible(gid in shown_in)
+
+    def fold_all(self, shut):
+        self._collapsed = set(self.side_heads) if shut else set()
+        su.conf_set("side_collapsed", sorted(self._collapsed))
+        self._apply_collapse()
+
+    # ------------------------------------------------------------ sidebar editor (drag & drop)
+    def _edit_panel(self):
+        self.editing = False
+        self._drop = None
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        tip = ui.label("Drag ⠿ to move things. Click a category name to rename it. 👁 hides a page. "
+                       "Right-click for more.", "dim", "small", wrap=True)
+        tip.set_margin_start(12)
+        tip.set_margin_end(10)
+        tip.set_margin_bottom(6)
+        tip.set_max_width_chars(28)
+        box.pack_start(tip, False, False, 0)
+        self.edit_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        ui.cls(self.edit_list, "th-side", "th-edit")
+        self.edit_list.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.MOVE)
+        self.edit_list.drag_dest_add_text_targets()
+        self.edit_list.connect("drag-motion", self._drag_motion)
+        self.edit_list.connect("drag-leave", lambda *_: self._mark_drop(None))
+        self.edit_list.connect("drag-data-received", self._drag_received)
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sc.add(self.edit_list)
+        self.edit_scroll = sc
+        box.pack_start(sc, True, True, 0)
+        btns = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        btns.set_margin_start(10)
+        btns.set_margin_end(10)
+        btns.set_margin_top(8)
+        btns.set_margin_bottom(8)
+        btns.pack_start(ui.button("+ New category", self._edit_new_group), False, False, 0)
+        btns.pack_start(ui.hbox(ui.button("Reset", self._edit_reset, tip="Back to the original sidebar"),
+                                ui.button("Done", lambda: self.set_editing(False), "go"), expand_first=False),
+                        False, False, 0)
+        box.pack_start(btns, False, False, 0)
+        return box
+
+    def set_editing(self, on):
+        self.editing = on
+        if on:
+            self.find.set_text("")
+            self._edit_groups = layout.load(list(self.pages))
+            self._edit_hidden = set(layout.hidden())
+            self._build_edit()
+            self.side_stack.set_visible_child_name("edit")
+            self.custom_btn.hide()
+            self.app.say("Customizing the sidebar: drag ⠿ to move, click a name to rename, Done when you're happy.")
+        else:
+            self._build_side()
+            self.side_stack.set_visible_child_name("nav")
+            self.custom_btn.show()
+            self.app.say("Sidebar saved.")
+            st = self.pages.get("settings")
+            if st is not None and hasattr(st, "refresh"):
+                st.refresh()
+
+    def _edit_save(self):
+        layout.save(self._edit_groups, self._edit_hidden)
+
+    def _build_edit(self, focus_gid=None):
+        adj = self.edit_scroll.get_vadjustment()
+        keep = adj.get_value()
+        for ch in self.edit_list.get_children():
+            self.edit_list.remove(ch)
+        focus = None
+        for g in self._edit_groups:
+            row = Gtk.ListBoxRow(activatable=False, selectable=False)
+            row.kind, row.key = "group", g["id"]
+            ui.cls(row, "edit-head")
+            hb = Gtk.Box(spacing=4)
+            hb.pack_start(self._handle(row, "⠿"), False, False, 0)
+            e = Gtk.Entry(text=g["name"], max_length=layout.MAX_NAME, width_chars=12, hexpand=True)
+            e.set_tooltip_text("Rename this category")
+            e.connect("changed", lambda w, g=g: self._edit_rename(g, w.get_text()))
+            e.connect("activate", lambda w: self.edit_list.grab_focus())
+            hb.pack_start(e, True, True, 0)
+            x = Gtk.Button(label="✕")
+            x.set_relief(Gtk.ReliefStyle.NONE)
+            x.set_tooltip_text("Delete this category (its pages move to the one above)")
+            x.connect("clicked", lambda *_a, gid=g["id"]: self._edit_delete(gid))
+            x.set_sensitive(len(self._edit_groups) > 1)
+            hb.pack_start(x, False, False, 0)
+            row.add(hb)
+            row.connect("button-press-event", self._edit_menu)
+            self.edit_list.add(row)
+            if g["id"] == focus_gid:
+                focus = e
+            if not g["pages"]:
+                ph = Gtk.ListBoxRow(activatable=False, selectable=False)
+                ph.kind, ph.key = "group", g["id"]
+                ph.add(ui.label("    drop pages here", "dim", "small"))
+                self.edit_list.add(ph)
+            for pid in g["pages"]:
+                hid = pid in self._edit_hidden
+                row = Gtk.ListBoxRow(activatable=False, selectable=False)
+                row.kind, row.key = "page", pid
+                pb = Gtk.Box(spacing=6)
+                pb.pack_start(self._handle(row, "⠿   " + self.pages[pid].title, dim=hid), True, True, 0)
+                eye = Gtk.Button(label="🚫" if hid else "👁")
+                eye.set_relief(Gtk.ReliefStyle.NONE)
+                eye.set_tooltip_text("Show this page" if hid else "Hide this page from the sidebar (search still "
+                                                                  "finds it)")
+                eye.set_sensitive(pid not in layout.NEVER_HIDE)
+                eye.connect("clicked", lambda *_a, pid=pid: self._edit_toggle_hide(pid))
+                pb.pack_start(eye, False, False, 0)
+                row.add(pb)
+                row.connect("button-press-event", self._edit_menu)
+                self.edit_list.add(row)
+        self.edit_list.show_all()
+        GLib.idle_add(lambda: (adj.set_value(keep), False)[1])
+        if focus is not None:
+            focus.grab_focus()
+            focus.select_region(0, -1)
+
+    def _handle(self, row, text, dim=False):
+        ev = Gtk.EventBox()
+        lab = ui.label(text, *(("dim",) if dim else ()))
+        ev.add(lab)
+        ev.set_tooltip_text("Drag to move")
+        ev.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.MOVE)
+        ev.drag_source_add_text_targets()
+        ev.connect("drag-begin", lambda w, ctx, r=row: self._drag_begin(r, ctx))
+        ev.connect("drag-data-get", lambda w, ctx, data, info, t, r=row:
+                   data.set_text(f"techstation:{r.kind}:{r.key}", -1))
+        ev.connect("realize", lambda w: w.get_window().set_cursor(Gdk.Cursor.new_from_name(w.get_display(), "grab")))
+        return ev
+
+    def _drag_begin(self, row, ctx):
+        import cairo
+        a = row.get_allocation()
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, a.width), max(1, a.height))
+        cr = cairo.Context(surf)
+        cr.set_source_rgba(0.11, 0.10, 0.13, 0.95)
+        cr.paint()
+        row.draw(cr)
+        Gtk.drag_set_icon_surface(ctx, surf)
+
+    def _drop_at(self, y):
+        row = self.edit_list.get_row_at_y(y)
+        if row is None:
+            rows = self.edit_list.get_children()
+            if not rows:
+                return None
+            return rows[-1], True
+        a = row.get_allocation()
+        return row, y > a.y + a.height / 2
+
+    def _mark_drop(self, target):
+        for r in self.edit_list.get_children():
+            sc = r.get_style_context()
+            sc.remove_class("drop-above")
+            sc.remove_class("drop-below")
+        if target:
+            target[0].get_style_context().add_class("drop-below" if target[1] else "drop-above")
+        self._drop = target
+
+    def _drag_motion(self, _w, ctx, x, y, t):
+        self._mark_drop(self._drop_at(y))
+        Gdk.drag_status(ctx, Gdk.DragAction.MOVE, t)
+        return True
+
+    def _drag_received(self, _w, ctx, x, y, data, info, t):
+        txt = data.get_text() or ""
+        target = self._drop_at(y)
+        self._mark_drop(None)
+        if not txt.startswith("techstation:") or not target:
+            return
+        _p, kind, key = txt.split(":", 2)
+        row, after = target
+        if layout.move(self._edit_groups, kind, key, row.kind, row.key, after):
+            self._edit_save()
+            self._build_edit()
+
+    def _edit_menu(self, row, ev):
+        if ev.button != 3:
+            return False
+        m = Gtk.Menu()
+
+        def item(text, fn, ok=True):
+            it = Gtk.MenuItem(label=text)
+            it.set_sensitive(ok)
+            it.connect("activate", lambda *_: fn())
+            m.append(it)
+
+        def apply(changed):
+            if changed:
+                self._edit_save()
+                self._build_edit()
+        item("Move up", lambda: apply(layout.step(self._edit_groups, row.kind, row.key, -1)))
+        item("Move down", lambda: apply(layout.step(self._edit_groups, row.kind, row.key, +1)))
+        if row.kind == "page":
+            sub = Gtk.Menu()
+            for g in self._edit_groups:
+                it = Gtk.MenuItem(label=g["name"])
+                it.connect("activate", lambda *_a, gid=g["id"]: apply(layout.to_group(self._edit_groups, row.key,
+                                                                                      gid)))
+                sub.append(it)
+            mv = Gtk.MenuItem(label="Move to")
+            mv.set_submenu(sub)
+            m.append(mv)
+            hid = row.key in self._edit_hidden
+            item("Show page" if hid else "Hide page", lambda: self._edit_toggle_hide(row.key),
+                 row.key not in layout.NEVER_HIDE)
+        else:
+            item("Rename", lambda: self._build_edit(focus_gid=row.key))
+            item("Delete category", lambda: self._edit_delete(row.key), len(self._edit_groups) > 1)
+        m.show_all()
+        m.popup_at_pointer(ev)
+        return True
+
+    def _edit_rename(self, g, text):
+        g["name"] = text.strip()[:layout.MAX_NAME] or "Untitled"
+        self._edit_save()
+
+    def _edit_toggle_hide(self, pid):
+        self._edit_hidden ^= {pid}
+        self._edit_save()
+        self._build_edit()
+
+    def _edit_delete(self, gid):
+        if layout.delete_group(self._edit_groups, gid):
+            self._edit_save()
+            self._build_edit()
+
+    def _edit_new_group(self):
+        g = layout.new_group(self._edit_groups)
+        self._edit_save()
+        self._build_edit(focus_gid=g["id"])
+        GLib.idle_add(lambda: (self.edit_scroll.get_vadjustment().set_value(
+            self.edit_scroll.get_vadjustment().get_upper()), False)[1])
+
+    def _edit_reset(self):
+        if ui.confirm(self, "Reset the sidebar?", "Puts every page back in its original category and order, "
+                                                   "shows hidden pages and undoes renamed categories.", "Reset"):
+            layout.reset()
+            self._edit_groups = layout.load(list(self.pages))
+            self._edit_hidden = set()
+            self._build_edit()
+
+    def _side_activated(self, _lb, row):
+        if row.pid is None:  # a group header: fold / unfold it
+            self._collapsed ^= {row.group}
+            su.conf_set("side_collapsed", sorted(self._collapsed))
+            self._apply_collapse()
+        elif self.stack.get_visible_child_name() != row.pid:
+            self.stack.set_visible_child_name(row.pid)
+
+    def _switched(self, *_):
+        name = self.stack.get_visible_child_name()
+        row = self.side_rows.get(name)
+        if row is not None and self.side.get_selected_row() is not row:
+            self.side.select_row(row)
+        self._apply_collapse()
+        if self._current and self._current in self.pages:
+            self.pages[self._current].hidden()
+        self._current = name
+        if name in self.pages and self.get_visible():
+            self.pages[name].shown()
+        su.conf_set("last_page", name)
+
+    def show_page(self, name=None):
+        name = name or su.conf_get("last_page", "health")
+        if name not in self.pages:
+            name = "health"
+        if self.stack.get_visible_child_name() == name:
+            self.pages[name].shown()
+        else:
+            self.stack.set_visible_child_name(name)
+        self.present()
+
+    def _close(self, *_):
+        for p in self.pages.values():
+            p.hidden()
+        if self.app.tray:
+            self.hide()
+            return True
+        self.app.leave()
+        return True
+
+
+class Tray:
+    # ---------------------------------------------------------------- hotspot submenu
+    def _hotspot_menu(self):
+        import hotspot as hs
+        st = hs.status()
+        c = hs.conf()
+        rads = hs.radios()
+        sub = Gtk.Menu()
+
+        def add(menu, text, fn=None, sensitive=True):
+            it = Gtk.MenuItem(label=text)
+            it.set_sensitive(sensitive and fn is not None)
+            if fn:
+                it.connect("activate", lambda *_: fn())
+            menu.append(it)
+            return it
+
+        def check(menu, text, active, fn):
+            it = Gtk.CheckMenuItem(label=text)
+            it.set_active(active)
+            it.connect("toggled", lambda w: fn(w.get_active()))
+            menu.append(it)
+
+        def choice(title, options, cur, key):
+            sm = Gtk.Menu()
+            for val, name in options:
+                add(sm, ("● " if val == cur else "    ") + name, lambda v=val: self._hs_set({key: v}))
+            it = Gtk.MenuItem(label=title)
+            it.set_submenu(sm)
+            sub.append(it)
+
+        if st["on"]:
+            n = len(hs.clients(st["dev"]))
+            band = "5 GHz" if (st.get("freq") or 0) > 4000 else "2.4 GHz"
+            add(sub, f"● On: {st.get('ssid')}", None)
+            add(sub, f"    {st.get('name')} card · ch {st.get('channel', '?')} ({band}) · {n} device"
+                     f"{'s' if n != 1 else ''}", None)
+        else:
+            r = hs.pick_radio(c, rads)
+            add(sub, "○ Off" + (f" (would use the {r['name']} card)" if r else " (no free card)"), None)
+        sub.append(Gtk.SeparatorMenuItem())
+        add(sub, "Stop hotspot" if st["on"] else "Start hotspot", self._hs_toggle)
+        add(sub, "Show QR code to join…", self._hs_qr)
+        if st["on"]:
+            cl = hs.clients(st["dev"])
+            if cl:
+                sm = Gtk.Menu()
+                for d in cl:
+                    sig = f"  {d['signal']} dBm" if d.get("signal") is not None else ""
+                    add(sm, f"{d.get('name') or 'Unnamed device'}  {d.get('ip') or ''}{sig}", self.app.open_hotspot)
+                it = Gtk.MenuItem(label=f"Connected ({len(cl)})")
+                it.set_submenu(sm)
+                sub.append(it)
+        sub.append(Gtk.SeparatorMenuItem())
+        cards = [("auto", "Auto (the free one)")] + [
+            (r["dev"], f"{r['name']} ({'has your internet' if r['internet'] else 'hosting it' if r['conn'] == hs.CON else 'free'})")
+            for r in rads]
+        choice("Card", cards, c["radio"], "radio")
+        choice("Band", [("bg", "2.4 GHz (further)"), ("a", "5 GHz (faster)")], c["band"], "band")
+        r = hs.pick_radio(dict(c), rads)
+        chans = hs.CH24 if c["band"] == "bg" else (r["ch5"] if r else [])
+        sm = Gtk.Menu()
+        add(sm, ("● " if not c["channel"] else "    ") + "Auto", lambda: self._hs_set({"channel": 0}))
+        add(sm, "    Quietest right now", self._hs_quietest)
+        sm.append(Gtk.SeparatorMenuItem())
+        for ch in chans:
+            add(sm, ("● " if c["channel"] == ch else "    ") + f"Channel {ch}", lambda ch=ch: self._hs_set({"channel": ch}))
+        if c["band"] == "a" and not chans:
+            add(sm, "    5 GHz needs your region set (Wi-Fi → Hotspot)", None)
+        it = Gtk.MenuItem(label="Channel")
+        it.set_submenu(sm)
+        sub.append(it)
+        choice("Security", [("wpa2", "WPA2 (everything)"), ("wpa3", "WPA3 (newer devices)")], c["sec"], "sec")
+        check(sub, "Hidden name", c["hidden"], lambda v: self._hs_set({"hidden": v}))
+        check(sub, "Start with Tech Station", c["autostart"], lambda v: self._hs_set({"autostart": v}, restart=False))
+        add(sub, "New password (kicks everyone)…", self._hs_newpw)
+        sub.append(Gtk.SeparatorMenuItem())
+        add(sub, "All hotspot settings…", self.app.open_hotspot)
+        top = Gtk.MenuItem(label=f"Hotspot: {'on' if st['on'] else 'off'}")
+        top.set_submenu(sub)
+        return top
+
+    def _hs_run(self, work, title):
+        def done(res):
+            ok, msg = res if isinstance(res, tuple) else (False, str(res))
+            self.app.say(msg)
+            self.app.notify("jays-tech-station-hotspot", title if ok else "Hotspot problem", msg)
+            panel = getattr(self.app, "hotspot_panel", None)
+            if panel:
+                panel.load_form()
+        su.background(work, done)
+
+    def _hs_toggle(self):
+        import hotspot as hs
+        from pages.hotspot import ensure_firewall
+        if hs.status()["on"]:
+            self._hs_run(hs.stop, "Hotspot stopped")
+        else:
+            self._hs_run(lambda: (ensure_firewall(), hs.start(hs.conf()))[1], "Hotspot on")
+
+    def _hs_set(self, changes, restart=True):
+        import hotspot as hs
+        c = hs.conf()
+        c.update(changes)
+        if "band" in changes:
+            c["channel"] = 0  # channels differ per band
+        hs.save_conf(c)
+        if restart and hs.status()["on"]:
+            self._hs_run(lambda: hs.start(c), "Hotspot restarted with the new setting")
+        else:
+            panel = getattr(self.app, "hotspot_panel", None)
+            if panel:
+                panel.load_form()
+
+    def _hs_quietest(self):
+        import hotspot as hs
+        from pages import channels
+        c = hs.conf()
+
+        def work():
+            rads = hs.radios()
+            dev = next((r["dev"] for r in rads if r["internet"]), None) or next(
+                (r["dev"] for r in rads if not r["state"].startswith(("unmanaged", "unavailable"))), None)
+            if not dev:
+                return False, "Need a card that's on to scan with."
+            nets = channels.scan(dev)
+            best, why = channels.recommend(nets)["5" if c["band"] == "a" else "2.4"] if nets else (None, "")
+            r = hs.pick_radio(c, rads)
+            allowed = hs.CH24 if c["band"] == "bg" else (r["ch5"] if r else [])
+            if not best or best not in allowed:
+                return False, "Couldn't find a better channel this card can use."
+            c["channel"] = best
+            hs.save_conf(c)
+            if hs.status()["on"]:
+                ok, msg = hs.start(c)
+                return ok, f"Moved to channel {best}. " + msg
+            return True, f"Channel {best} saved. {why}"
+        self._hs_run(work, "Hotspot channel")
+
+    def _hs_newpw(self):
+        import hotspot as hs
+        dlg = Gtk.MessageDialog(modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+                                text="Make a new hotspot password?")
+        dlg.format_secondary_text("Everything on the hotspot (phone, watch, Quest…) drops off until you rejoin "
+                                  "with the new QR code.")
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "New password", Gtk.ResponseType.OK)
+        dlg.set_keep_above(True)
+        r = dlg.run()
+        dlg.destroy()
+        if r != Gtk.ResponseType.OK:
+            return
+        pw = hs.new_password()
+
+        def done(res):
+            ok, msg = res if isinstance(res, tuple) else (False, str(res))
+            self.app.say(msg)
+            if ok:
+                self._hs_qr()
+            panel = getattr(self.app, "hotspot_panel", None)
+            if panel:
+                panel.pw.set_text(hs.password() or pw)
+                panel.load_form()
+        su.background(lambda: hs.change_password(hs.conf(), pw), done)
+
+    def _hs_qr(self):
+        from pages.hotspot import qr_window
+        qr_window()
+
+    def __init__(self, app):
+        self.app = app
+        if XApp:
+            self.icon = XApp.StatusIcon()
+            self.icon.set_icon_name("applications-system")
+            self.icon.set_tooltip_text("Tech Station")
+            self.icon.connect("activate", lambda *_: app.toggle())
+            self.icon.set_secondary_menu(self.menu())
+            self.icon.set_primary_menu(None)
+        else:
+            self.icon = Gtk.StatusIcon.new_from_icon_name("applications-system")
+            self.icon.connect("activate", lambda *_: app.toggle())
+            self.icon.connect("popup-menu", lambda i, b, t: self.menu().popup(None, None, None, None, b, t))
+
+    def menu(self):
+        m = Gtk.Menu()
+        m.connect("show", lambda *_: self._rebuild(m))
+        self._rebuild(m)
+        return m
+
+    def _rebuild(self, m):
+        for ch in m.get_children():
+            m.remove(ch)
+
+        def item(text, fn, sensitive=True):
+            it = Gtk.MenuItem(label=text)
+            it.set_sensitive(sensitive)
+            it.connect("activate", lambda *_: fn())
+            m.append(it)
+
+        item("Open Tech Station", lambda: self.app.open_page())
+        m.append(Gtk.SeparatorMenuItem())
+        from pages.power import PROFILES, ppd_get
+        cur = ppd_get()
+        for pid, name, _d in PROFILES:
+            item(("● " if pid == cur else "    ") + name, lambda pid=pid: su.run(["powerprofilesctl", "set", pid]))
+        m.append(Gtk.SeparatorMenuItem())
+        from pages.display import DisplayPage, apply_preset_data
+        presets = dict(DisplayPage.BUILTIN)
+        presets.update(su.conf_get("display_presets", {}) or {})
+        sub = Gtk.Menu()
+        for name, data in presets.items():
+            it = Gtk.MenuItem(label=name)
+            it.connect("activate", lambda *_a, d=data: apply_preset_data(d))
+            sub.append(it)
+        pm = Gtk.MenuItem(label="Display preset")
+        pm.set_submenu(sub)
+        m.append(pm)
+        core = self.app.embeds.get("wifi_core")
+        if core and hasattr(core, "swap_to"):
+            for role, name in (("usb", "Wi-Fi: use the USB adapter"), ("onboard", "Wi-Fi: use built-in")):
+                item(name, lambda role=role: su.background(lambda: core.swap_to(role),
+                                                            lambda r: self.app.say(r[1] if isinstance(r, tuple) else str(r))))
+        m.append(self._hotspot_menu())
+        from pages.graphics import prime_mode
+        item(f"GPU mode: {prime_mode() or '?'}", lambda: self.app.open_page("graphics"))
+        from pages.boot import CHOICES, restart_into
+        sub = Gtk.Menu()
+        for mode, _e, name, _d, _s in CHOICES:
+            it = Gtk.MenuItem(label=name)
+            it.connect("activate", lambda *_a, m=mode: restart_into(self.app.win, m, self.app.say))
+            sub.append(it)
+        rm = Gtk.MenuItem(label="Restart into…")
+        rm.set_submenu(sub)
+        m.append(rm)
+        wp = next((p for p in self.app.pages if getattr(p, "id", "") == "wardrive"), None)
+        if wp is not None and hasattr(wp, "running"):
+            m.append(Gtk.SeparatorMenuItem())
+            item("Wardriving: stop and save" if wp.running() else "Wardriving: start a drive", wp.toggle)
+        m.append(Gtk.SeparatorMenuItem())
+        item("Settings…", lambda: self.app.open_page("settings"))
+        item("Quit Tech Station", self.app.leave)
+        m.show_all()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
+        self.tray = None
+        self.pages = []
+        self.embeds = {}
+
+    def build(self):
+        ui.install_css(0)
+        import embed
+        from pages.bluetooth import BluetoothPage
+        from pages.display import DisplayPage
+        from pages.graphics import GraphicsPage
+        from pages.health import HealthPage
+        from pages.keys import KeysPage
+        from pages.mouse import MousePage
+        from pages.power import PowerPage
+        from pages.drives import DrivesPage
+        from pages.repairkit import RepairKitPage
+        from pages.audio import AudioPage
+        from pages.phone import PhonePage
+        from pages.watch import WatchPage
+        from pages.quest import QuestPage
+        from pages.wardrive import WardrivePage
+        from pages.capture import CapturePage
+        from pages.backups import BackupsPage
+        from pages.boot import BootPage
+        from pages.safety import SafetyPage
+        from pages.androiddev import AndroidDevPage
+        from pages.channels import ChannelsPage
+        from pages.settings import SettingsPage
+        made = {"health": lambda: HealthPage(self),
+                "network": lambda: embed.wifi_page(self),
+                "bluetooth": lambda: BluetoothPage(self),
+                "controller": lambda: embed.ds4_page(self),
+                "mouse": lambda: MousePage(self),
+                "graphics": lambda: GraphicsPage(self),
+                "power": lambda: PowerPage(self),
+                "display": lambda: DisplayPage(self),
+                "keys": lambda: KeysPage(self),
+                "drives": lambda: DrivesPage(self),
+                "repairkit": lambda: RepairKitPage(self),
+                "audio": lambda: AudioPage(self),
+                "phone": lambda: PhonePage(self),
+                "watch": lambda: WatchPage(self),
+                "quest": lambda: QuestPage(self),
+                "wardrive": lambda: WardrivePage(self),
+                "capture": lambda: CapturePage(self),
+                "backups": lambda: BackupsPage(self),
+                "boot": lambda: BootPage(self),
+                "safety": lambda: SafetyPage(self),
+                "androiddev": lambda: AndroidDevPage(self),
+                "channels": lambda: ChannelsPage(self),
+                "settings": lambda: SettingsPage(self)}
+        # add-ons you haven't installed don't get a page (Settings → Add-ons lists them)
+        from pages.keys import installed as keys_installed
+        if not embed.ds4_installed() and not su.FAKE:
+            made.pop("controller")
+        if not keys_installed():
+            made.pop("keys")
+        # network first: Bluetooth reuses Wi-Fi Hub's controller switching
+        built = {}
+        for pid in ["network"] + [p for p in ORDER if p != "network"]:
+            if pid not in made:
+                continue
+            try:
+                built[pid] = made[pid]()
+            except Exception as e:  # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                built[pid] = embed.Embedded(self, pid, pid.title(), "dialog-error",
+                                            lambda e=e, pid=pid: embed.missing_page(pid.title(), "This page",
+                                                                                     f"It crashed while loading: {e}"))
+        self.pages = [built[p] for p in ORDER if p in built]
+        ui.install_css(1)  # ours last, so the embedded apps match
+        self.win = Window(self)
+
+    def do_command_line(self, cl):
+        args = cl.get_arguments()[1:]
+        first = self.win is None
+        if first:
+            self.build()
+        tray_mode = "--tray" in args
+        page = args[args.index("--page") + 1] if "--page" in args and args.index("--page") + 1 < len(args) else None
+        if first:
+            GLib.timeout_add_seconds(60, self._auto_backup)
+            GLib.timeout_add_seconds(10, self._hotspot_autostart)
+        if first and (tray_mode or su.conf_get("tray", True)):
+            self.tray = Tray(self)
+            self.hold()
+        if first and tray_mode:
+            GLib.timeout_add_seconds(6, self._login_tasks)
+            return 0
+        if first and not page and su.conf_get("start_page", "last") != "last":
+            page = su.conf_get("start_page")
+        self.open_page(page)
+        return 0
+
+    def _hotspot_autostart(self):
+        from pages.hotspot import autostart
+        if not su.FAKE:
+            su.background(lambda: autostart(self))
+        return False
+
+    def _auto_backup(self):
+        """Every minute: if the backup drive is plugged in and a backup is due, start one."""
+        bp = next((p for p in self.pages if getattr(p, "id", "") == "backups"), None)
+        try:
+            return bp.auto_tick() if bp and hasattr(bp, "auto_tick") else False
+        except Exception as e:  # noqa: BLE001
+            print("auto backup:", e)
+            return True
+
+    def _login_tasks(self):
+        """At login: reapply things that don't survive a logout."""
+        try:
+            from pages.graphics import reapply_at_login
+            reapply_at_login()
+            name = su.conf_get("login_preset")
+            if name:
+                from pages.display import DisplayPage, apply_preset_data
+                p = dict(DisplayPage.BUILTIN)
+                p.update(su.conf_get("display_presets", {}) or {})
+                if name in p:
+                    apply_preset_data(p[name])
+        except Exception as e:  # noqa: BLE001
+            print("login tasks:", e)
+        return False
+
+    def open_page(self, page=None):
+        self.win.show_page(page)
+
+    def toggle(self):
+        if self.win.get_visible() and self.win.is_active():
+            self.win._close()
+        else:
+            self.open_page()
+
+    def say(self, text):
+        if self.win:
+            self.win.foot.set_text(text)
+
+    def notify(self, nid, title, body):
+        """A desktop notification (shows even when the window is hidden in the tray)."""
+        n_conf = su.conf_get("notify", {}) or {}
+        kind = nid.replace("jays-tech-station-", "")
+        if n_conf.get("all") is False or n_conf.get(kind) is False:
+            return
+        try:
+            n = Gio.Notification.new(title)
+            n.set_body(body)
+            self.send_notification(nid, n)
+        except Exception as e:  # noqa: BLE001
+            print("notify:", e)
+
+    def set_tray(self, on):
+        """Turn the tray icon on/off right now (closing the window then hides it or quits)."""
+        su.conf_set("tray", on)
+        if on and not self.tray:
+            self.tray = Tray(self)
+            self.hold()
+        elif not on and self.tray:
+            try:
+                self.tray.icon.set_visible(False)
+            except Exception:  # noqa: BLE001
+                pass
+            self.tray = None
+            self.release()
+
+    def restart(self):
+        """Start a fresh Tech Station a moment after this one quits."""
+        import shlex
+        import subprocess
+        me = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0].endswith(".py") else \
+            os.path.join(su.HOME, ".local", "share", "jays-tech-station", "app", "techstation.py")
+        subprocess.Popen(["sh", "-c", f"sleep 1.5; exec {shlex.quote(sys.executable)} {shlex.quote(me)}"],
+                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.leave()
+
+    def open_hotspot(self):
+        self.open_page("network")
+        panel = getattr(self, "hotspot_panel", None)
+        if panel and panel.widget.get_parent():
+            panel.widget.get_parent().set_visible_child_name("hotspot")
+
+    def leave(self):
+        for p in self.pages:  # finish a running drive / recording / backup cleanly
+            if hasattr(p, "shutdown"):
+                try:
+                    p.shutdown()
+                except Exception as e:  # noqa: BLE001
+                    print("shutdown", getattr(p, "id", "?"), e)
+        ds4 = self.embeds.get("ds4_win")
+        if ds4 and hasattr(ds4, "flush"):
+            ds4.flush()
+        self.quit()
+
+
+def main():
+    return App().run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

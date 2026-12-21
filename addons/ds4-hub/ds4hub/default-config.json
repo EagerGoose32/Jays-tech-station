@@ -1,0 +1,110 @@
+{
+  "rules": [
+    {
+      "id": "start001",
+      "enabled": true,
+      "trigger": {
+        "type": "connect"
+      },
+      "actions": [
+        {
+          "type": "say",
+          "random": false,
+          "text": "I live in the controller now.",
+          "where": "pad"
+        }
+      ]
+    },
+    {
+      "id": "start002",
+      "enabled": false,
+      "trigger": {
+        "type": "timer",
+        "minutes": 30
+      },
+      "actions": [
+        {
+          "type": "say",
+          "random": true,
+          "text": "",
+          "where": "pad"
+        }
+      ]
+    },
+    {
+      "id": "start003",
+      "enabled": true,
+      "trigger": {
+        "type": "battery",
+        "limit": 20
+      },
+      "actions": [
+        {
+          "type": "light",
+          "color": "#ff0000",
+          "effect": "flash",
+          "last": "secs",
+          "seconds": 5
+        },
+        {
+          "type": "notify",
+          "text": "Controller battery is at {battery}%"
+        }
+      ]
+    },
+    {
+      "id": "start004",
+      "enabled": true,
+      "trigger": {
+        "type": "plugged"
+      },
+      "actions": [
+        {
+          "type": "light",
+          "color": "#00ff40",
+          "effect": "flash",
+          "last": "secs",
+          "seconds": 3
+        }
+      ]
+    },
+    {
+      "id": "start005",
+      "enabled": true,
+      "trigger": {
+        "type": "button",
+        "buttons": [
+          "ps",
+          "triangle"
+        ],
+        "mode": "press"
+      },
+      "actions": [
+        {
+          "type": "say",
+          "random": true,
+          "text": "",
+          "where": "pad"
+        }
+      ]
+    },
+    {
+      "id": "start006",
+      "enabled": true,
+      "trigger": {
+        "type": "button",
+        "buttons": [
+          "ps",
+          "options"
+        ],
+        "mode": "hold",
+        "hold": 1
+      },
+      "actions": [
+        {
+          "type": "off"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Removes Jay's Tech Station. Your settings stay unless you pass --all; your files (reports, captures,
+# the wardriving database) are never touched. Add-ons have their own uninstallers:
+#   addons/wifi-hub/uninstall.sh · addons/ds4-hub/install.sh --remove · addons/phone-keys/receiver/uninstall.sh
+# zram / earlyoom / saved CPU settings: switch them off in the app first if you don't want them.
+set -uo pipefail
+CONF="$HOME/.config/jays-tech-station"
+PARKED="$CONF/parked-autostart"
+pkill -u "$(id -u)" -f 'jays-tech-station/app/techstation\.py' 2>/dev/null || true
+rm -rf "$HOME/.local/share/jays-tech-station/app"   # the wardriving database next to it is kept
+rm -f "$HOME/.local/bin/tech-station" "$HOME/.local/share/applications/jays-tech-station.desktop" \
+      "$HOME/.config/autostart/jays-tech-station.desktop"
+if [[ -f "$PARKED/ds4hub.desktop" ]]; then
+  mv "$PARKED/ds4hub.desktop" "$HOME/.config/autostart/ds4hub.desktop"
+  echo "DS4 Hub's own tray icon will start at login again."
+fi
+if [[ -f /etc/jays-tech-station/windows-safeboot.json ]]; then   # don't leave Windows stuck in Safe Mode
+  sudo /usr/local/libexec/jays-tech-station-helper windows-safeboot-clear || \
+    echo "!! Couldn't take Windows out of Safe Mode. In Windows: msconfig > Boot > untick Safe boot."
+  sudo efibootmgr --delete-bootnext >/dev/null 2>&1 || true
+fi
+sudo rm -f /usr/local/libexec/jays-tech-station-helper \
+           /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy \
+           /etc/udev/rules.d/70-jays-tech-station-mice.rules
+sudo systemctl disable jays-tech-station-restore.service 2>/dev/null || true
+sudo rm -f /etc/systemd/system/jays-tech-station-restore.service /etc/jays-tech-station/power.json
+sudo systemctl daemon-reload
+sudo udevadm control --reload-rules
+[[ "${1:-}" == "--all" ]] && rm -rf "$CONF"
+echo "Jay's Tech Station removed."

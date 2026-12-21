@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+"""Wi-Fi Hub — swap between your USB Wi-Fi adapter and the onboard Wi-Fi on Linux.
+
+  wifi-hub                 open the hub
+  wifi-hub --use usb       swap from a terminal / keybind (or: --use onboard)
+  wifi-hub --status        print what each adapter is doing
+  wifi-hub --watch         background watcher (auto-fallback when the USB adapter is unplugged)
+"""
+import os
+import subprocess
+import sys
+import threading
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import hubcore as core  # noqa: E402
+
+LAUNCHER = os.path.realpath(__file__)
+
+
+# ================================================================ CLI
+def cli_status():
+    cfg = core.load_config()
+    dev = core.detect(cfg)
+    states = core.device_states()
+    print(f"Preferred: {core.ROLE_LABEL[cfg['preferred']]}")
+    for role in core.ROLES:
+        iface = dev[role]
+        if not iface:
+            print(f"\n{core.ROLE_LABEL[role]}: not found")
+            continue
+        st = states.get(iface, {}).get("state", "?")
+        print(f"\n{core.ROLE_LABEL[role]}: {iface} [{core.iface_driver(iface)}] — {st}")
+        link = core.link_info(iface)
+        if link.get("connected"):
+            label, _, _ = core.quality(link.get("signal"))
+            print(f"  {link.get('ssid')}  {link.get('signal')} dBm ({label})  "
+                  f"{link.get('band')} ch{link.get('channel')}  "
+                  f"down {link.get('rx', 0):.0f} / up {link.get('tx', 0):.0f} Mbps")
+    b = core.bt_detect(cfg)
+    print(f"\nBluetooth mode: {core.BT_MODE_LABEL[cfg.get('bt_mode', 'both')]}")
+    for role in core.ROLES:
+        c = b[role]
+        st = "not found" if not c else ("hard-blocked" if c["hard"] else "off" if c["soft"] else "on")
+        print(f"  {core.ROLE_SHORT[role]}: {c['hci'] + ' ' if c else ''}{st}")
+    print(f"\nWatcher: {'running' if core.watcher_running() else 'not running'}")
+
+
+def cli_use(role):
+    if role not in core.ROLES:
+        print("Use: wifi-hub --use usb|onboard")
+        return 2
+    ok, msg = core.swap_to(role, remember=True, progress=lambda m: print("…", m))
+    print(("✅ " if ok else "❌ ") + msg)
+    return 0 if ok else 1
+
+
+if "--watch" in sys.argv:
+    sys.exit(core.watch())
+if "--status" in sys.argv:
+    cli_status()
+    sys.exit(0)
+if "--use" in sys.argv:
+    i = sys.argv.index("--use")
+    sys.exit(cli_use(sys.argv[i + 1] if i + 1 < len(sys.argv) else ""))
+if "--bt" in sys.argv:
+    i = sys.argv.index("--bt")
+    mode = sys.argv[i + 1] if i + 1 < len(sys.argv) else ""
+    if mode not in core.BT_MODES:
+        print("Use: wifi-hub --bt onboard|usb|both")
+        sys.exit(2)
+    core.update_config(bt_mode=mode)
+    ok, msg = core.bt_apply(mode, progress=lambda m: print("…", m))
+    print(("✅ " if ok else "❌ ") + msg)
+    sys.exit(0 if ok else 1)
+if "--apply" in sys.argv:
+    print(core.apply_preference(progress=print)[1])
+    sys.exit(0)
+
+# ================================================================ GUI
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")   # pin these too — Mint also ships GTK4, and an
+gi.require_version("Pango", "1.0")  # unpinned Gdk grabs 4.0 and clashes with Gtk 3
+from gi.repository import Gtk  # noqa: E402  (Gtk first, it pulls in the matching Gdk)
+from gi.repository import Gdk, GLib, Pango  # noqa: E402
+
+CSS = b"""
+frame.card > border { border-radius: 10px; }
+frame.card.active > border { border: 2px solid #e5484d; }
+.big { font-size: 32px; font-weight: 800; }
+.dim { opacity: 0.65; }
+.badge { background-color: #e5484d; color: #ffffff; border-radius: 6px;
+         padding: 1px 8px; font-size: 10px; font-weight: 800; }
+.q-excellent { color: #3fb950; font-weight: 700; }
+.q-good      { color: #56d364; font-weight: 700; }
+.q-okay      { color: #d29922; font-weight: 700; }
+.q-weak      { color: #db6d28; font-weight: 700; }
+.q-rough     { color: #f85149; font-weight: 700; }
+.q-none      { font-weight: 700; opacity: 0.6; }
+.mono { font-family: monospace; }
+"""
+Q_CLASSES = ("q-excellent", "q-good", "q-okay", "q-weak", "q-rough", "q-none")
+
+
+def dim_label(text="", xalign=0):
+    lbl = Gtk.Label(label=text, xalign=xalign)
+    lbl.get_style_context().add_class("dim")
+    return lbl
+
+
+class AdapterCard(Gtk.Frame):
+    FIELDS = ("Network", "Access point", "Band", "Download", "Upload", "Link")
+
+    def __init__(self, role, on_use):
+        super().__init__()
+        self.role = role
+        self.get_style_context().add_class("card")
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(14)
+        self.add(box)
+
+        hdr = Gtk.Box(spacing=8)
+        self.title = Gtk.Label(xalign=0)
+        self.title.set_markup(f"<b><big>{core.ROLE_LABEL[role]}</big></b>")
+        self.badge = Gtk.Label(label="IN USE")
+        self.badge.get_style_context().add_class("badge")
+        self.badge.set_no_show_all(True)
+        hdr.pack_start(self.title, False, False, 0)
+        hdr.pack_end(self.badge, False, False, 0)
+        box.pack_start(hdr, False, False, 0)
+
+        self.sub = dim_label()
+        self.sub.set_ellipsize(Pango.EllipsizeMode.END)
+        box.pack_start(self.sub, False, False, 0)
+
+        self.big = Gtk.Label(label="—", xalign=0)
+        self.big.get_style_context().add_class("big")
+        box.pack_start(self.big, False, False, 4)
+
+        self.qual = Gtk.Label(xalign=0)
+        box.pack_start(self.qual, False, False, 0)
+
+        self.bar = Gtk.LevelBar()
+        self.bar.set_min_value(0)
+        self.bar.set_max_value(1)
+        box.pack_start(self.bar, False, False, 4)
+
+        grid = Gtk.Grid(column_spacing=12, row_spacing=3)
+        self.values = {}
+        for row, name in enumerate(self.FIELDS):
+            grid.attach(dim_label(name), 0, row, 1, 1)
+            val = Gtk.Label(label="—", xalign=0, selectable=True)
+            val.set_ellipsize(Pango.EllipsizeMode.END)
+            grid.attach(val, 1, row, 1, 1)
+            self.values[name] = val
+        box.pack_start(grid, False, False, 4)
+
+        self.btn = Gtk.Button(label="Switch to this")
+        self.btn.connect("clicked", lambda *_: on_use(self.role))
+        box.pack_end(self.btn, False, False, 0)
+
+    def _set_quality(self, text, css):
+        ctx = self.qual.get_style_context()
+        for c in Q_CLASSES:
+            ctx.remove_class(c)
+        ctx.add_class(css)
+        self.qual.set_text(text)
+
+    def _clear(self):
+        self.big.set_text("—")
+        self.bar.set_value(0)
+        for v in self.values.values():
+            v.set_text("—")
+
+    def update(self, iface, st, link, preferred, busy, nm_ok):
+        ctx = self.get_style_context()
+        star = "  ·  ★ default" if preferred else ""
+        if not iface:
+            self.sub.set_text("Not plugged in" + star)
+            self._clear()
+            self._set_quality("Not found", "q-none")
+            self.badge.hide()
+            ctx.remove_class("active")
+            self.btn.set_label("Not found")
+            self.btn.set_sensitive(False)
+            return False
+
+        driver = core.iface_driver(iface)
+        vendor = core.vendor_hint(driver)
+        bus = core.iface_bus(iface).upper() or "?"
+        self.sub.set_text(f"{iface}  ·  {vendor + ' ' if vendor else ''}{driver}  ·  {bus}{star}")
+
+        state = st.get("state", "unknown")
+        connected = state.startswith("connected") and link.get("connected")
+        if connected:
+            sig = link.get("signal")
+            label, css, pct = core.quality(sig)
+            self.big.set_text(f"{sig} dBm" if sig is not None else "?")
+            self._set_quality(f"{label}  ·  {pct}%", css)
+            self.bar.set_value(pct / 100)
+            self.values["Network"].set_text(link.get("ssid") or "?")
+            self.values["Access point"].set_text(link.get("bssid") or "?")
+            ch = link.get("channel")
+            self.values["Band"].set_text(f"{link.get('band', '?')}  ·  ch {ch if ch else '?'}")
+            self.values["Download"].set_text(f"{link['rx']:.0f} Mbps" if "rx" in link else "?")
+            self.values["Upload"].set_text(f"{link['tx']:.0f} Mbps" if "tx" in link else "?")
+            nss = link.get("rx_nss") or link.get("tx_nss")
+            gen = link.get("rx_gen") or link.get("tx_gen") or "?"
+            self.values["Link"].set_text(f"{gen}  ·  {nss} stream{'s' if nss != 1 else ''}" if nss else gen)
+            self.badge.show()
+            ctx.add_class("active")
+            self.btn.set_label("In use")
+            self.btn.set_sensitive(False)
+        else:
+            self._clear()
+            nice = {"unmanaged": "Parked (standby)", "unavailable": "Unavailable",
+                    "disconnected": "Idle — not connected"}
+            key = next((k for k in nice if state.startswith(k)), None)
+            self._set_quality(nice.get(key, state.capitalize()), "q-none")
+            self.badge.hide()
+            ctx.remove_class("active")
+            self.btn.set_label("Switch to this")
+            self.btn.set_sensitive(nm_ok and not busy)
+        return bool(connected)
+
+
+class HubWindow(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Wi-Fi Hub")
+        self.set_default_size(860, 720)
+        self.set_icon_name("network-wireless")
+        self.busy = False
+        self.aps = []
+        self.active_iface = None
+        self.active_ssid = None
+        self.lock_warned = False
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.props.title = "Wi-Fi Hub"
+        self.set_titlebar(hb)
+        self.hb = hb
+        self.spinner = Gtk.Spinner()
+        hb.pack_end(self.spinner)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(outer)
+
+        self.infobar = Gtk.InfoBar(message_type=Gtk.MessageType.WARNING)
+        self.info_label = Gtk.Label(xalign=0)
+        self.info_label.set_line_wrap(True)
+        self.infobar.get_content_area().add(self.info_label)
+        self.infobar.set_no_show_all(True)
+        outer.pack_start(self.infobar, False, False, 0)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        outer.pack_start(scroller, True, True, 0)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_border_width(14)
+        scroller.add(root)
+
+        # --- adapter cards
+        cards = Gtk.Box(spacing=12, homogeneous=True)
+        self.cards = {r: AdapterCard(r, self.on_use) for r in core.ROLES}
+        for r in core.ROLES:
+            cards.pack_start(self.cards[r], True, True, 0)
+        root.pack_start(cards, False, False, 0)
+
+        # --- bluetooth
+        bt_frame = Gtk.Frame()
+        bt_frame.get_style_context().add_class("card")
+        bt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        bt.set_border_width(12)
+        bt_frame.add(bt)
+        tb = Gtk.Label(xalign=0)
+        tb.set_markup("<b>Bluetooth</b>")
+        bt.pack_start(tb, False, False, 0)
+        radios = Gtk.Box(spacing=14)
+        self.bt_radios = {}
+        group = None
+        for mode in core.BT_MODES:
+            rb = Gtk.RadioButton.new_with_label_from_widget(group, core.BT_MODE_LABEL[mode])
+            group = group or rb
+            self.bt_radios[mode] = rb
+            radios.pack_start(rb, False, False, 0)
+        self.bt_radios[core.load_config().get("bt_mode", "both")].set_active(True)
+        for mode, rb in self.bt_radios.items():
+            rb.connect("toggled", self.on_bt_mode, mode)
+        bt.pack_start(radios, False, False, 0)
+        self.bt_rows = {}
+        for role in core.ROLES:
+            lbl = Gtk.Label(xalign=0)
+            lbl.set_line_wrap(True)
+            lbl.set_selectable(True)
+            self.bt_rows[role] = lbl
+            bt.pack_start(lbl, False, False, 0)
+        bt.pack_start(dim_label("Pairings belong to the adapter, not the PC — devices paired on one "
+                                "won't connect through the other until you re-pair them there."),
+                      False, False, 0)
+        root.pack_start(bt_frame, False, False, 0)
+        self._bt_reverting = False
+        self.bt_devices = []
+        self.bt_state = {}
+
+        # --- nearby access points
+        nb_frame = Gtk.Frame()
+        nb_frame.get_style_context().add_class("card")
+        nb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        nb.set_border_width(12)
+        nb_frame.add(nb)
+        top = Gtk.Box(spacing=8)
+        t = Gtk.Label(xalign=0)
+        t.set_markup("<b>Nearby access points</b>")
+        top.pack_start(t, False, False, 0)
+        self.scan_btn = Gtk.Button(label="Scan")
+        self.scan_btn.connect("clicked", lambda *_: self.on_scan())
+        self.only_mine = Gtk.CheckButton(label="Only my network")
+        self.only_mine.set_active(True)
+        self.only_mine.connect("toggled", lambda *_: self.populate_aps())
+        top.pack_end(self.scan_btn, False, False, 0)
+        top.pack_end(self.only_mine, False, False, 0)
+        nb.pack_start(top, False, False, 0)
+        self.ap_list = Gtk.ListBox()
+        self.ap_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        sw = Gtk.ScrolledWindow()
+        sw.set_min_content_height(160)
+        sw.add(self.ap_list)
+        nb.pack_start(sw, True, True, 0)
+        nb.pack_start(dim_label("● = the access point you're on. Move the USB adapter around and watch "
+                                "the dBm number above update live — closer to 0 is better."),
+                      False, False, 0)
+        root.pack_start(nb_frame, False, False, 0)
+
+        # --- settings
+        st_frame = Gtk.Frame()
+        st_frame.get_style_context().add_class("card")
+        st = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        st.set_border_width(12)
+        st_frame.add(st)
+        t2 = Gtk.Label(xalign=0)
+        t2.set_markup("<b>Behaviour</b>")
+        st.pack_start(t2, False, False, 0)
+        cfg = core.load_config()
+        row, self.sw_fallback = self.switch_row(
+            "Fall back to onboard if the USB adapter gets unplugged", cfg["auto_fallback"],
+            lambda s, *_: core.update_config(auto_fallback=s.get_active()))
+        st.pack_start(row, False, False, 0)
+        row, self.sw_return = self.switch_row(
+            "Switch back to the USB adapter when it's plugged in again", cfg["auto_return"],
+            lambda s, *_: core.update_config(auto_return=s.get_active()))
+        st.pack_start(row, False, False, 0)
+        row, self.sw_autostart = self.switch_row(
+            "Run the background watcher at login (needed for the two above)", core.autostart_enabled(),
+            lambda s, *_: core.set_autostart(s.get_active(), LAUNCHER))
+        st.pack_start(row, False, False, 0)
+        wrow = Gtk.Box(spacing=8)
+        self.watch_label = dim_label()
+        self.watch_btn = Gtk.Button(label="Start watcher now")
+        self.watch_btn.connect("clicked", lambda *_: self.start_watcher())
+        wrow.pack_start(self.watch_label, True, True, 0)
+        wrow.pack_end(self.watch_btn, False, False, 0)
+        st.pack_start(wrow, False, False, 0)
+        root.pack_start(st_frame, False, False, 0)
+
+        # --- status line
+        self.status = dim_label("Ready.")
+        self.status.set_line_wrap(True)
+        root.pack_start(self.status, False, False, 0)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.refresh()
+        GLib.timeout_add(1500, self.refresh)
+        GLib.timeout_add(800, self._first_scan)
+
+    # ---------------------------------------------------------- bits
+    @staticmethod
+    def switch_row(text, active, cb):
+        row = Gtk.Box(spacing=10)
+        lbl = Gtk.Label(label=text, xalign=0)
+        lbl.set_line_wrap(True)
+        sw = Gtk.Switch()
+        sw.set_active(active)
+        sw.set_valign(Gtk.Align.CENTER)
+        sw.connect("notify::active", cb)
+        row.pack_start(lbl, True, True, 0)
+        row.pack_end(sw, False, False, 0)
+        return row, sw
+
+    def set_status(self, msg):
+        self.status.set_text(msg)
+        return False
+
+    def show_warning(self, msg):
+        self.info_label.set_text(msg)
+        self.info_label.show()
+        self.infobar.show()
+
+    # ---------------------------------------------------------- live refresh
+    def refresh(self):
+        cfg = core.load_config()
+        dev = core.detect(cfg)
+        states = core.device_states()
+        on = []
+        self.active_iface, self.active_ssid = None, None
+        for role in core.ROLES:
+            iface = dev.get(role)
+            st = states.get(iface, {}) if iface else {}
+            link = core.link_info(iface) if iface else {"connected": False}
+            connected = self.cards[role].update(iface, st, link, cfg["preferred"] == role,
+                                                self.busy, bool(states))
+            if connected:
+                on.append(f"{core.ROLE_LABEL[role]} ({link.get('signal')} dBm)")
+                if self.active_iface is None:
+                    self.active_iface, self.active_ssid = iface, link.get("ssid")
+        self.hb.props.subtitle = ("On " + " + ".join(on)) if on else "Not connected"
+
+        self.refresh_bt(cfg)
+
+        running = core.watcher_running()
+        self.watch_label.set_text("Watcher: running ✓" if running else "Watcher: not running")
+        self.watch_btn.set_visible(not running)
+
+        if not self.lock_warned and dev.get("onboard"):
+            locks = core.config_locks(dev["onboard"])
+            if locks:
+                self.lock_warned = True
+                self.show_warning(f"{locks[0]} locks {dev['onboard']} off permanently, so the hub can't "
+                                  f"swap back to it. Remove it with:  sudo rm {locks[0]} && "
+                                  f"sudo systemctl restart NetworkManager")
+        return True
+
+    # ---------------------------------------------------------- bluetooth
+    def refresh_bt(self, cfg):
+        b = core.bt_detect(cfg)
+        adapters, devices = core.bluez_info()
+        self.bt_state, self.bt_devices = b, devices
+        for role in core.ROLES:
+            c = b[role]
+            lbl = self.bt_rows[role]
+            name = f"<b>{core.ROLE_SHORT[role]} Bluetooth</b>"
+            if not c:
+                lbl.set_markup(f"{name}  ·  <i>not found</i>")
+                continue
+            addr = adapters.get(c["hci"], {}).get("address") or "?"
+            if c["hard"]:
+                state = "<span foreground='#f85149'>hard-blocked</span>"
+            elif c["soft"]:
+                state = "<span foreground='#db6d28'>off</span>"
+            elif adapters.get(c["hci"], {}).get("powered"):
+                state = "<span foreground='#3fb950'>on</span>"
+            else:
+                state = "unblocked, powered off"
+            paired = core.paired_on(c["hci"], devices)
+            if paired:
+                names = ", ".join(GLib.markup_escape_text(d["name"]) + (" 🔗" if d["connected"] else "")
+                                  for d in paired)
+                plist = f"\n    paired: {names}"
+            else:
+                plist = "\n    paired: <i>nothing</i>"
+            lbl.set_markup(f"{name}  ·  {c['hci']}  ·  {addr}  ·  {state}{plist}")
+        self.bt_radios_sensitive(b)
+
+    def bt_radios_sensitive(self, b):
+        self.bt_radios["usb"].set_sensitive(b["usb"] is not None or self.bt_radios["usb"].get_active())
+        self.bt_radios["onboard"].set_sensitive(b["onboard"] is not None or self.bt_radios["onboard"].get_active())
+
+    def on_bt_mode(self, rb, mode):
+        if not rb.get_active() or self._bt_reverting:
+            return
+        prev = core.load_config().get("bt_mode", "both")
+        # warn if this turns off a controller that has things paired to it
+        losing = []
+        for role in core.ROLES:
+            c = self.bt_state.get(role)
+            if c and mode != "both" and role != mode:
+                losing += [d["name"] for d in core.paired_on(c["hci"], self.bt_devices)]
+        if losing:
+            dlg = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
+                                    buttons=Gtk.ButtonsType.OK_CANCEL,
+                                    text=f"Switch to {core.BT_MODE_LABEL[mode]}?")
+            dlg.format_secondary_text(
+                "These are paired to the adapter you're turning off, so they won't connect until "
+                "you re-pair them on the other one:\n\n• " + "\n• ".join(losing))
+            resp = dlg.run()
+            dlg.destroy()
+            if resp != Gtk.ResponseType.OK:
+                self._bt_reverting = True
+                self.bt_radios[prev].set_active(True)
+                self._bt_reverting = False
+                return
+        core.update_config(bt_mode=mode)
+        self.spinner.start()
+        self.set_status(f"Bluetooth → {core.BT_MODE_LABEL[mode]}…")
+
+        def work():
+            ok, msg = core.bt_apply(mode, progress=lambda m: GLib.idle_add(self.set_status, m))
+            GLib.idle_add(self._bt_done, ok, msg)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _bt_done(self, ok, msg):
+        self.spinner.stop()
+        self.set_status(("✅ " if ok else "❌ ") + msg)
+        self.refresh()
+        return False
+
+    # ---------------------------------------------------------- swapping
+    def on_use(self, role):
+        if self.busy:
+            return
+        self.busy = True
+        self.spinner.start()
+        self.set_status(f"Switching to {core.ROLE_LABEL[role]}… (Proton's kill switch may block "
+                        f"traffic for a few seconds while the VPN reconnects)")
+        self.refresh()
+
+        def work():
+            ok, msg = core.swap_to(role, remember=True,
+                                   progress=lambda m: GLib.idle_add(self.set_status, m))
+            GLib.idle_add(self._swap_done, ok, msg)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _swap_done(self, ok, msg):
+        self.busy = False
+        self.spinner.stop()
+        self.set_status(("✅ " if ok else "❌ ") + msg)
+        if not ok and "locked off" in msg:
+            self.show_warning(msg)
+        self.refresh()
+        if ok:
+            GLib.timeout_add(2500, lambda: (self.on_scan(), False)[1])
+        return False
+
+    # ---------------------------------------------------------- scanning
+    def _first_scan(self):
+        self.on_scan(rescan=False)
+        return False
+
+    def on_scan(self, rescan=True):
+        iface = self.active_iface or core.detect().get("usb")
+        if not iface:
+            self.set_status("Nothing to scan with — no adapter is connected.")
+            return
+        self.scan_btn.set_sensitive(False)
+        self.scan_btn.set_label("Scanning…")
+
+        def work():
+            aps, err = core.scan(iface, rescan=rescan)
+            GLib.idle_add(self._scan_done, aps, err, iface)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _scan_done(self, aps, err, iface):
+        self.scan_btn.set_sensitive(True)
+        self.scan_btn.set_label("Scan")
+        if err:
+            self.set_status(f"Scan on {iface} failed: {err}")
+            return False
+        self.aps = aps
+        self.populate_aps()
+        return False
+
+    def populate_aps(self):
+        for child in self.ap_list.get_children():
+            self.ap_list.remove(child)
+        aps = self.aps
+        if self.only_mine.get_active() and self.active_ssid:
+            aps = [a for a in aps if a["ssid"] == self.active_ssid]
+        if not aps:
+            self.ap_list.add(dim_label("  Nothing yet — hit Scan."))
+        for a in aps:
+            mark = "●" if a["in_use"] else " "
+            text = (f"{mark} {core.signal_bars(a['signal'])} {a['signal']:>3}%   "
+                    f"ch {a['chan']:<4} {a['band']:<8} {a['bssid']}   {a['ssid']}")
+            lbl = Gtk.Label(xalign=0)
+            lbl.set_markup(("<b>" if a["in_use"] else "") + GLib.markup_escape_text(text)
+                           + ("</b>" if a["in_use"] else ""))
+            lbl.get_style_context().add_class("mono")
+            lbl.set_margin_start(6)
+            lbl.set_margin_top(2)
+            lbl.set_margin_bottom(2)
+            self.ap_list.add(lbl)
+        self.ap_list.show_all()
+
+    # ---------------------------------------------------------- watcher
+    def start_watcher(self):
+        subprocess.Popen([sys.executable, LAUNCHER, "--watch"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.set_status("Watcher started.")
+        GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
+
+
+def main():
+    win = HubWindow()
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

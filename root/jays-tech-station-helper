@@ -1,0 +1,925 @@
+#!/usr/bin/python3 -I
+"""Tech Station root helper. Runs through pkexec; installed root-owned in /usr/local/libexec.
+
+Only these exact actions are accepted, every argument is checked, nothing is passed
+to a shell:
+  prime nvidia|on-demand|intel     GPU mode (prime-select)
+  cpu-turbo on|off                 intel_pstate turbo
+  cpu-perf MIN MAX                 intel_pstate min/max perf %, 5..100
+  cpu-epp PREF                     energy_performance_preference on every core
+  gpu-pl WATTS                     nvidia-smi power limit
+  persist on|off                   keep CPU settings across reboots
+  restore                          (boot service) put saved CPU settings back
+  zram on|off                      compressed RAM swap
+  earlyoom on|off                  kill the biggest app before a freeze
+  smart DEV                        read drive health (smartctl -j), read-only
+  write-iso DEV SERIAL SIZE ISO [big]          raw-write an image to a USB stick
+  ventoy DEV SERIAL SIZE install|update [big]  Ventoy from /opt/ventoy
+  format DEV SERIAL SIZE FS LABEL SCHEME [big] one partition, exfat|fat32|ntfs|ext4
+  wipe DEV SERIAL SIZE [cert] [big]            zero the whole stick (cert: zeros then ones),
+                                               check random samples read back, then exFAT
+  rescue SRC SERIAL SIZE IMAGE                 copy a failing USB drive to an image with ddrescue
+                                               (read-only on SRC; resumable; IMAGE.map beside it)
+  f3probe DEV SERIAL SIZE [big]                fake-capacity test (erases)
+  wifi-scan IFACE SECONDS          keep listing nearby Wi-Fi (iw scan) until the app stops
+                                   reading; brings a parked card up for it and back down after
+  bt-battery on|off                turn BlueZ's experimental features on/off (headphone battery levels)
+  boot-info                        Windows boot entry, current BootNext, safe-mode state (JSON)
+  boot-windows normal|safe|safe-net|safe-cmd   boot Windows ONCE (next start only), optionally in
+                                   Safe Mode; Linux comes back the start after and clears Safe Mode
+  windows-safeboot-clear           take Windows out of Safe Mode now
+  boot-cancel                      cancel a pending one-time boot
+  firewall on|off                  ufw: block incoming (your own hotspot and Phone Keys over it stay allowed)
+  mouse-access VID:PID…            let the desktop user change these mice's settings (udev rule)
+  wifi-region CC                   set the Wi-Fi country (e.g. US) now and at boot, so hotspots can use 5 GHz
+  timeshift-list                   list system snapshots
+  timeshift-create COMMENT         take a system snapshot now
+Drive actions only ever touch a USB disk whose path, serial and exact size all
+match what the app showed you, that holds no system mount, and (unless 'big' is
+given) is no larger than 512 GB.
+"""
+import glob
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+
+PSTATE = "/sys/devices/system/cpu/intel_pstate"
+SAVE_DIR = "/etc/jays-tech-station"
+SAVE = f"{SAVE_DIR}/power.json"
+EPP = {"default", "performance", "balance_performance", "balance_power", "power"}
+ZRAM_CONF = "/etc/systemd/zram-generator.conf"
+ZRAM_SYSCTL = "/etc/sysctl.d/99-jays-tech-station-zram.conf"
+OOM_DEFAULTS = "/etc/default/earlyoom"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive", "LANG": "C.UTF-8"}
+
+
+def die(msg, code=1):
+    print(msg)
+    sys.exit(code)
+
+
+def run(*cmd, check=True):
+    p = subprocess.run(list(cmd), capture_output=True, text=True, env=ENV)
+    if check and p.returncode != 0:
+        die((p.stderr or p.stdout).strip().splitlines()[-1] if (p.stderr or p.stdout).strip()
+            else f"{cmd[0]} failed ({p.returncode})")
+    return p
+
+
+def write(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(str(value))
+    except OSError as e:
+        die(f"Couldn't write {path}: {e.strerror}")
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def pct(v):
+    if not v.isdigit() or not 5 <= int(v) <= 100:
+        die("Percent must be 5-100")
+    return int(v)
+
+
+def current_cpu():
+    return {"no_turbo": read(f"{PSTATE}/no_turbo"), "min": read(f"{PSTATE}/min_perf_pct"),
+            "max": read(f"{PSTATE}/max_perf_pct"),
+            "epp": read("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")}
+
+
+def resave():
+    if os.path.exists(SAVE):
+        os.makedirs(SAVE_DIR, exist_ok=True)
+        with open(SAVE, "w") as f:
+            json.dump(current_cpu(), f)
+
+
+def set_epp(v):
+    for p in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference"):
+        write(p, v)
+
+
+def apt_install(*pkgs):
+    p = run("apt-get", "install", "-y", "-q", *pkgs, check=False)
+    return p.returncode == 0
+
+
+BIG = 512 * 10**9
+SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/home", "/usr", "/var", "[SWAP]"}
+VENTOY = "/opt/ventoy/Ventoy2Disk.sh"
+
+
+def lsblk(path):
+    p = run("lsblk", "-J", "-b", "-o", "PATH,TYPE,SIZE,SERIAL,TRAN,MOUNTPOINTS,PKNAME", path)
+    return json.loads(p.stdout)["blockdevices"][0]
+
+
+def target(path, serial, size, big):
+    """Re-check the disk is exactly the USB stick the user picked, then unmount it."""
+    if not re.fullmatch(r"/dev/sd[a-z]{1,2}", path) or not size.isdigit():
+        die("That isn't a USB disk path.")
+    d = lsblk(path)
+    if d.get("type") != "disk" or (d.get("tran") or "").lower() != "usb":
+        die("Refused: not a USB disk.")
+    if int(d["size"]) != int(size) or (d.get("serial") or "-") != serial:
+        die("Refused: the drive changed since you picked it. Refresh and try again.")
+    if int(d["size"]) > BIG and not big:
+        die("Refused: big drive is locked.")
+    parts = [d] + (d.get("children") or [])
+    mounts = [m for x in parts for m in (x.get("mountpoints") or []) if m]
+    if any(m in SYSTEM_MOUNTS for m in mounts):
+        die("Refused: the system is running from this drive.")
+    root_src = run("findmnt", "-no", "SOURCE", "/").stdout.strip()
+    if root_src and os.path.basename(path) in run("lsblk", "-no", "PKNAME", root_src, check=False).stdout:
+        die("Refused: the system is running from this drive.")
+    for m in sorted(mounts, key=len, reverse=True):
+        if run("umount", m, check=False).returncode != 0:
+            die(f"Couldn't unmount {m}. Close anything using the drive and try again.")
+    return d
+
+
+QUIET = re.compile(r"No space left on device|records (in|out)$|^\d+ bytes .* copied")
+
+
+def progress_run(cmd, total, stdin=None, cwd=None, stdin_fd=None):
+    """Run a long job, turning its \r progress into 'PROGRESS done total' lines."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         stdin=stdin_fd if stdin_fd is not None else subprocess.PIPE, cwd=cwd, env=ENV, bufsize=0)
+    if stdin_fd is None:
+        if stdin:
+            p.stdin.write(stdin.encode())
+        p.stdin.close()
+    buf = b""
+    while True:
+        ch = p.stdout.read(1)
+        if not ch:
+            break
+        if ch in (b"\r", b"\n"):
+            line = buf.decode("utf-8", "replace").strip()
+            m = re.match(r"^(\d+) bytes", line)
+            if m and total:
+                print(f"PROGRESS {m.group(1)} {total}", flush=True)
+            elif line and not QUIET.search(line):
+                print(line, flush=True)
+            buf = b""
+        else:
+            buf += ch
+    return p.wait()
+
+
+def now_iso():
+    import datetime
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def lsblk_info(path):
+    p = run("lsblk", "-J", "-b", "-d", "-o", "VENDOR,MODEL,SERIAL,SIZE,TRAN,ROTA,REV", path, check=False)
+    try:
+        return json.loads(p.stdout)["blockdevices"][0]
+    except (ValueError, KeyError, IndexError):
+        return {}
+
+
+def fill_pass(path, size, byte):
+    """Overwrite the whole device with one byte value, with dd's progress."""
+    if byte == 0:
+        return progress_run(["dd", "if=/dev/zero", f"of={path}", "bs=4M", "oflag=direct", "status=progress"], size)
+    # 0xFF: a tr process turns /dev/zero into 0xFF bytes and feeds dd
+    zero = open("/dev/zero", "rb")
+    tr = subprocess.Popen(["tr", "\\000", "\\377"], stdin=zero, stdout=subprocess.PIPE, env=ENV)
+    zero.close()
+    try:
+        return progress_run(["dd", f"of={path}", "bs=4M", "iflag=fullblock", "oflag=direct", "status=progress"],
+                            size, stdin_fd=tr.stdout)
+    finally:
+        tr.stdout.close()
+        tr.kill()
+        tr.wait()
+
+
+def verify_fill(path, size, byte, samples=256, chunk=1 << 20):
+    """Read the first and last MiB plus random 1 MiB samples straight from the device (cache dropped
+    first) and count any that don't hold the pattern. Returns (checked, bad)."""
+    import random
+    run("blockdev", "--flushbufs", path, check=False)
+    want = bytes([byte]) * chunk
+    offs = {0, max(0, size - chunk)}
+    rnd = random.SystemRandom()
+    while len(offs) < min(samples + 2, max(2, size // chunk)):
+        offs.add(rnd.randrange(0, max(1, size - chunk)) // 4096 * 4096)
+    bad = 0
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        for o in sorted(offs):
+            os.lseek(fd, o, os.SEEK_SET)
+            n = min(chunk, size - o)
+            got = os.read(fd, n)
+            if got != want[:n]:
+                bad += 1
+    finally:
+        os.close(fd)
+    return len(offs), bad
+
+
+def wipe_record(info, d, passes, checked, bad, started):
+    return {"tool": "Tech Station", "started": started, "finished": now_iso(), "host": os.uname().nodename,
+            "device": {"vendor": (info.get("vendor") or "").strip(), "model": (info.get("model") or "").strip(),
+                       "serial": d.get("serial") or "", "size": int(d["size"]), "bus": (d.get("tran") or "").upper(),
+                       "rotational": bool(info.get("rota")), "firmware": (info.get("rev") or "").strip()},
+            "method": "overwrite", "passes": [{"pattern": n, "byte": f"0x{b:02X}"} for n, b in passes],
+            "verify": {"samples": checked, "sample_bytes": 1 << 20, "mismatched": bad,
+                       "pattern": passes[-1][0]},
+            "result": "verified" if not bad else "FAILED"}
+
+
+def map_summary(mapfile):
+    """Totals per ddrescue status: + rescued, ? non-tried, * non-trimmed, / non-scraped, - bad."""
+    out = {"+": 0, "?": 0, "*": 0, "/": 0, "-": 0}
+    try:
+        with open(mapfile) as f:
+            rows = [l.split() for l in f if l.strip() and not l.startswith("#")]
+    except OSError:
+        return out
+    for r in rows[1:]:
+        if len(r) >= 3 and r[2] in out:
+            out[r[2]] += int(r[1], 0)
+    return out
+
+
+def rescue(src, serial, size, image):
+    """Copy a failing drive to an image file with ddrescue. Reads SRC only; never writes to it."""
+    import pwd
+    import time
+    if not re.fullmatch(r"/dev/sd[a-z]{1,2}", src) or not size.isdigit():
+        die("That isn't a USB disk path.")
+    d = lsblk(src)
+    if d.get("type") != "disk" or (d.get("tran") or "").lower() != "usb":
+        die("Refused: the drive to rescue must be plugged in by USB.")
+    if int(d["size"]) != int(size) or (d.get("serial") or "-") != serial:
+        die("Refused: the drive changed since you picked it. Refresh and try again.")
+    root_src = run("findmnt", "-no", "SOURCE", "/").stdout.strip()
+    if root_src and os.path.basename(src) in run("lsblk", "-no", "PKNAME", root_src, check=False).stdout:
+        die("Refused: the system is running from this drive.")
+    uid, have = owner()
+    if not have:
+        die("Run this from Tech Station.")
+    home = pwd.getpwuid(uid).pw_dir
+    name = os.path.basename(image)
+    folder = os.path.realpath(os.path.dirname(image))
+    if not re.fullmatch(r"[A-Za-z0-9 ._()-]{1,120}\.img", name):
+        die("The image name must end in .img and use plain letters, numbers, spaces, . _ - ( )")
+    if not any(folder == r or folder.startswith(r + "/") for r in (home, "/media", "/mnt", "/run/media")):
+        die("Save the image in your home folder or on a mounted drive.")
+    st = os.stat(folder)
+    if st.st_uid not in (uid, 0) or (st.st_uid == 0 and folder.startswith(home)):
+        die("That folder isn't yours.")
+    on = run("findmnt", "-no", "SOURCE", "-T", folder, check=False).stdout.strip()
+    pk = run("lsblk", "-no", "PKNAME", on, check=False).stdout if on.startswith("/dev/") else ""
+    if on.startswith("/dev/") and (os.path.basename(src) in pk or on == src):
+        die("Refused: the image can't go on the drive you're rescuing.")
+    img, mp = os.path.join(folder, name), os.path.join(folder, name[:-4] + ".map")
+    for f in (img, mp):
+        if os.path.islink(f) or (os.path.exists(f) and (not os.path.isfile(f) or os.stat(f).st_uid != uid)):
+            die(f"{os.path.basename(f)} already exists and isn't one of your rescue files.")
+    have_bytes = os.path.getsize(img) if os.path.exists(img) else 0
+    vfs = os.statvfs(folder)
+    if vfs.f_bavail * vfs.f_frsize + have_bytes < int(size):
+        die(f"Not enough free space there: the image needs {int(size) / 1e9:.1f} GB.")
+    if not shutil_which("ddrescue"):
+        die("ddrescue isn't installed (run Tech Station's install.sh).")
+    for f in (img, mp):
+        fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+        os.fchown(fd, uid, uid)
+        os.close(fd)
+    for m in sorted([m for x in [d] + (d.get("children") or []) for m in (x.get("mountpoints") or []) if m],
+                    key=len, reverse=True):
+        run("umount", m, check=False)  # stop the desktop poking a dying drive; failures are fine
+    total = int(size)
+    stop = f"/run/user/{uid}/jays-tech-station-rescue.stop"  # the app creates it when you press Stop
+    if os.path.lexists(stop):
+        os.unlink(stop)
+    print(("Resuming" if have_bytes else "Starting") + " the rescue. You can stop and continue later.", flush=True)
+    for label, extra in (("Pass 1: grabbing everything that reads easily", ["-n"]),
+                         ("Pass 2: going back for the hard spots (3 retries)", ["-d", "-r3"])):
+        print(label + "…", flush=True)
+        p = subprocess.Popen(["ddrescue", "-q", "--mapfile-interval=5,30", *extra, src, img, mp],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=ENV)
+        last = None
+        while p.poll() is None:
+            time.sleep(3)
+            if os.path.lexists(stop):
+                os.unlink(stop)
+                p.send_signal(2)  # ddrescue saves the map and exits cleanly on Ctrl-C
+                p.wait()
+                die("Stopped. Pick the same image file to carry on where it left off.")
+            m = map_summary(mp)
+            if m != last:
+                print("RESCUE " + json.dumps(m), flush=True)
+                print(f"PROGRESS {m['+']} {total}", flush=True)
+                last = m
+        err = p.stdout.read().decode("utf-8", "replace").strip()
+        if p.returncode != 0:
+            die("ddrescue stopped: " + (err.splitlines()[-1] if err else f"code {p.returncode}"))
+        m = map_summary(mp)
+        print("RESCUE " + json.dumps(m), flush=True)
+        if m["-"] == 0 and m["?"] == 0 and m["*"] == 0 and m["/"] == 0:
+            break
+    m = map_summary(mp)
+    print(f"PROGRESS {m['+']} {total}", flush=True)
+    lost = m["-"] + m["?"] + m["*"] + m["/"]
+    print(f"RESCUE-DONE {json.dumps({'image': img, 'map': mp, 'rescued': m['+'], 'lost': lost, 'total': total})}")
+    print("Everything was copied." if not lost else
+          f"Copied all but {lost / 1e6:.1f} MB. Open the image to pull files off it.")
+
+
+def owner():
+    try:
+        return int(os.environ.get("PKEXEC_UID", "")), True
+    except ValueError:
+        return 0, False
+
+
+def wifi_scan(iface, every):
+    """Passive-listening loop for the wardriving page. Prints each `iw scan` between
+    @@SCAN / @@END lines; exits as soon as the app closes the pipe."""
+    import time
+    if not os.path.isdir(f"/sys/class/net/{iface}/wireless") and not os.path.exists(f"/sys/class/net/{iface}/phy80211"):
+        die(f"{iface} isn't a Wi-Fi card.")
+    flags = read(f"/sys/class/net/{iface}/flags") or "0x0"
+    brought_up = not (int(flags, 16) & 1)
+    if brought_up:
+        run("ip", "link", "set", iface, "up", check=False)
+        time.sleep(1)
+    try:
+        while True:
+            p = run("iw", "dev", iface, "scan", check=False)
+            if p.returncode == 0:
+                sys.stdout.write("@@SCAN\n" + p.stdout + ("" if p.stdout.endswith("\n") else "\n") + "@@END\n")
+            else:
+                err = (p.stderr or p.stdout).strip().splitlines()
+                sys.stdout.write("@@ERR " + (err[-1] if err else f"scan failed ({p.returncode})") + "\n")
+            sys.stdout.flush()
+            time.sleep(every)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        if brought_up:
+            run("ip", "link", "set", iface, "down", check=False)
+        try:
+            sys.stdout = open(os.devnull, "w")
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- Windows one-time boot
+BOOTMGR = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}"
+SAFEBOOT, ALTSHELL, DEFAULT_OBJ, DESCRIPTION = "25000080", "26000081", "23000003", "12000004"
+SAFE_MARK = f"{SAVE_DIR}/windows-safeboot.json"
+
+
+def efi_entries():
+    p = run("efibootmgr", check=False)
+    entries, nxt, cur = {}, None, None
+    for line in p.stdout.splitlines():
+        m = re.match(r"^Boot([0-9A-Fa-f]{4})(\*?)\s+(.+?)(\t|$)", line)
+        if m:
+            entries[m.group(1).upper()] = {"name": m.group(3).strip(), "active": m.group(2) == "*"}
+        elif line.startswith("BootNext:"):
+            nxt = line.split(":", 1)[1].strip().upper()
+        elif line.startswith("BootCurrent:"):
+            cur = line.split(":", 1)[1].strip().upper()
+    return entries, nxt, cur
+
+
+def windows_entry():
+    entries, _n, _c = efi_entries()
+    for num, e in entries.items():
+        if "windows boot manager" in e["name"].lower():
+            return num
+    return None
+
+
+def bcd_file():
+    for base in ("/boot/efi", "/efi", "/boot"):
+        for p in glob.glob(base + "/[Ee][Ff][Ii]/[Mm]icrosoft/[Bb]oot/[Bb][Cc][Dd]"):
+            if os.path.isfile(p):
+                return p
+    return None
+
+
+def bitlocker_present():
+    p = run("lsblk", "-rno", "FSTYPE", check=False)
+    return any(x.strip().lower() == "bitlocker" for x in p.stdout.splitlines())
+
+
+def _bcd_loader(h):
+    """The Windows loader object the boot manager starts by default, and its Elements key."""
+    def child(node, name):
+        try:
+            return h.node_get_child(node, name)
+        except Exception:  # noqa: BLE001
+            return None
+    objs = child(h.root(), "Objects")
+    bm = child(objs, BOOTMGR) if objs else None
+    els = child(bm, "Elements") if bm else None
+    d = child(els, DEFAULT_OBJ) if els else None
+    if not d:
+        return None, None, child
+    guid = h.value_string(h.node_get_value(d, "Element")).strip("\x00").strip()
+    osl = child(objs, guid) or child(objs, guid.lower()) or child(objs, guid.upper())
+    return (child(osl, "Elements") if osl else None), guid, child
+
+
+def bcd_read(path):
+    import hivex
+    h = hivex.Hivex(path)
+    oels, guid, child = _bcd_loader(h)
+    if not oels:
+        return {"error": "Couldn't find the Windows entry in the boot data."}
+    out = {"guid": guid, "safeboot": None, "altshell": False, "name": "Windows"}
+    n = child(oels, SAFEBOOT)
+    if n:
+        out["safeboot"] = int.from_bytes(h.value_value(h.node_get_value(n, "Element"))[1][:8], "little")
+    n = child(oels, ALTSHELL)
+    if n:
+        out["altshell"] = h.value_value(h.node_get_value(n, "Element"))[1][:1] == b"\x01"
+    n = child(oels, DESCRIPTION)
+    if n:
+        out["name"] = h.value_string(h.node_get_value(n, "Element")).strip("\x00") or "Windows"
+    return out
+
+
+def bcd_write(path, mode):
+    """mode: None (normal), 'minimal', 'network', 'cmd'. Exactly what 'bcdedit /set {default} safeboot …' does."""
+    import hivex
+    import shutil
+    import struct
+    os.makedirs(SAVE_DIR, exist_ok=True)
+    backup = f"{SAVE_DIR}/BCD.before-jays-tech-station"
+    shutil.copy2(path, backup)
+    try:
+        h = hivex.Hivex(path, write=True)
+        oels, _g, child = _bcd_loader(h)
+        if not oels:
+            die("Couldn't find the Windows entry in the boot data; nothing changed.")
+
+        def put(name, data):
+            n = child(oels, name) or h.node_add_child(oels, name)
+            h.node_set_value(n, {"key": "Element", "t": 3, "value": data})
+
+        def drop(name):
+            n = child(oels, name)
+            if n:
+                h.node_delete_child(n)
+        if mode is None:
+            drop(SAFEBOOT)
+            drop(ALTSHELL)
+        else:
+            put(SAFEBOOT, struct.pack("<Q", {"minimal": 0, "network": 1, "cmd": 0}[mode]))
+            if mode == "cmd":
+                put(ALTSHELL, b"\x01")
+            else:
+                drop(ALTSHELL)
+        h.commit(None)
+        got = bcd_read(path)
+        want = None if mode is None else {"minimal": 0, "network": 1, "cmd": 0}[mode]
+        if got.get("safeboot") != want or got.get("altshell") != (mode == "cmd"):
+            raise RuntimeError("read-back didn't match")
+    except Exception as e:  # noqa: BLE001
+        shutil.copy2(backup, path)  # put the original back exactly
+        die(f"Couldn't change Windows' boot settings ({e}); put the original back, nothing changed.")
+    run("sync", check=False)
+
+
+def safeboot_clear(quiet=False):
+    path = bcd_file()
+    if path and os.path.exists(SAFE_MARK):
+        bcd_write(path, None)
+    if os.path.exists(SAFE_MARK):
+        os.remove(SAFE_MARK)
+    if not quiet:
+        print("Windows is back to starting normally.")
+
+
+def shutil_which(name):
+    import shutil
+    return shutil.which(name, path=ENV["PATH"])
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        die("Must run through pkexec.")
+    if not argv:
+        die(__doc__)
+    verb, args = argv[0], argv[1:]
+
+    if verb == "prime" and len(args) == 1 and args[0] in ("nvidia", "on-demand", "intel"):
+        run("prime-select", args[0])
+        print(f"GPU mode set to {args[0]}. Log out and back in to use it.")
+
+    elif verb == "cpu-turbo" and args in (["on"], ["off"]):
+        write(f"{PSTATE}/no_turbo", 0 if args[0] == "on" else 1)
+        resave()
+        print(f"Turbo boost {args[0]}.")
+
+    elif verb == "cpu-perf" and len(args) == 2:
+        lo, hi = pct(args[0]), pct(args[1])
+        if lo > hi:
+            die("Minimum can't be above maximum.")
+        # order matters: never let min exceed max in between
+        if lo > int(read(f"{PSTATE}/max_perf_pct") or 100):
+            write(f"{PSTATE}/max_perf_pct", hi)
+            write(f"{PSTATE}/min_perf_pct", lo)
+        else:
+            write(f"{PSTATE}/min_perf_pct", lo)
+            write(f"{PSTATE}/max_perf_pct", hi)
+        resave()
+        print(f"CPU speed range {lo}-{hi}%.")
+
+    elif verb == "cpu-epp" and len(args) == 1 and args[0] in EPP:
+        set_epp(args[0])
+        resave()
+        print(f"Energy preference: {args[0]}.")
+
+    elif verb == "gpu-pl" and len(args) == 1 and args[0].isdigit() and 5 <= int(args[0]) <= 200:
+        run("nvidia-smi", "-pl", args[0])
+        print(f"GPU power limit {args[0]} W.")
+
+    elif verb == "persist" and args in (["on"], ["off"]):
+        if args[0] == "on":
+            os.makedirs(SAVE_DIR, exist_ok=True)
+            with open(SAVE, "w") as f:
+                json.dump(current_cpu(), f)
+            run("systemctl", "enable", "jays-tech-station-restore.service")
+            print("CPU settings will come back after a reboot.")
+        else:
+            if os.path.exists(SAVE):
+                os.remove(SAVE)
+            run("systemctl", "disable", "jays-tech-station-restore.service", check=False)
+            print("CPU settings will reset at reboot.")
+
+    elif verb == "restore" and not args:
+        if os.path.exists(SAFE_MARK):  # we're back in Linux after a one-time Safe Mode trip
+            try:
+                safeboot_clear(quiet=True)
+            except SystemExit:
+                pass
+        try:
+            with open(SAVE) as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            return
+        if s.get("no_turbo") in ("0", "1"):
+            write(f"{PSTATE}/no_turbo", s["no_turbo"])
+        if str(s.get("max", "")).isdigit():
+            write(f"{PSTATE}/max_perf_pct", int(s["max"]))
+        if str(s.get("min", "")).isdigit():
+            write(f"{PSTATE}/min_perf_pct", int(s["min"]))
+        if s.get("epp") in EPP:
+            set_epp(s["epp"])
+
+    elif verb == "zram" and args in (["on"], ["off"]):
+        if args[0] == "on":
+            if apt_install("systemd-zram-generator"):
+                with open(ZRAM_CONF, "w") as f:
+                    f.write("# Tech Station: compressed swap in RAM\n[zram0]\nzram-size = ram / 2\n"
+                            "compression-algorithm = zstd\nswap-priority = 100\n")
+                run("systemctl", "daemon-reload")
+                run("systemctl", "restart", "systemd-zram-setup@zram0.service")
+            elif apt_install("zram-tools"):
+                with open("/etc/default/zramswap", "w") as f:
+                    f.write("# Tech Station\nALGO=zstd\nPERCENT=50\nPRIORITY=100\n")
+                run("systemctl", "restart", "zramswap.service")
+            else:
+                die("Couldn't install zram support. Check that apt works (sudo apt update).")
+            with open(ZRAM_SYSCTL, "w") as f:
+                f.write("# Tech Station: tuned for swap in RAM\nvm.swappiness = 180\nvm.page-cluster = 0\n"
+                        "vm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\n")
+            run("sysctl", "-p", ZRAM_SYSCTL, check=False)
+            print("Compressed RAM swap is on.")
+        else:
+            run("systemctl", "stop", "systemd-zram-setup@zram0.service", check=False)
+            run("systemctl", "stop", "zramswap.service", check=False)
+            run("systemctl", "disable", "zramswap.service", check=False)
+            for p in (ZRAM_CONF, ZRAM_SYSCTL):
+                if os.path.exists(p):
+                    os.remove(p)
+            run("systemctl", "daemon-reload", check=False)
+            run("sysctl", "-w", "vm.swappiness=60", "vm.page-cluster=3", check=False)
+            print("Compressed RAM swap is off.")
+
+    elif verb == "earlyoom" and args in (["on"], ["off"]):
+        if args[0] == "on":
+            if not apt_install("earlyoom"):
+                die("Couldn't install earlyoom. Check that apt works (sudo apt update).")
+            with open(OOM_DEFAULTS, "w") as f:
+                f.write("# Tech Station: act at 5% free RAM (and swap under 10%); never touch the desktop itself\n"
+                        "EARLYOOM_ARGS=\"-r 0 -m 5 -s 10 "
+                        "--avoid '^(Xorg|cinnamon|csd-.*|systemd.*|pipewire.*|wireplumber|sshd|phonekeys.py)$' "
+                        "--prefer '^(Isolated Web Co|Web Content|firefox|chrome|electron|steamwebhelper)$'\"\n")
+            run("systemctl", "enable", "earlyoom.service")
+            run("systemctl", "restart", "earlyoom.service")
+            print("earlyoom is on.")
+        else:
+            run("systemctl", "disable", "--now", "earlyoom.service", check=False)
+            print("earlyoom is off.")
+    elif verb == "smart" and len(args) == 1 and re.fullmatch(r"/dev/(sd[a-z]{1,2}|nvme\d+n\d+)", args[0]):
+        p = run("smartctl", "-j", "-a", args[0], check=False)  # non-zero rc = warnings bitmask
+        try:
+            print(json.dumps(json.loads(p.stdout), separators=(",", ":")))
+        except ValueError:
+            die("No health data from this drive.")
+
+    elif verb in ("write-iso", "ventoy", "format", "wipe", "f3probe") and len(args) >= 3:
+        big = args[-1] == "big"
+        if big:
+            args = args[:-1]
+        path, serial, size = args[0], args[1], args[2]
+        rest = args[3:]
+        if verb == "write-iso":
+            if len(rest) != 1:
+                die("write-iso needs an image file")
+            iso = os.path.realpath(rest[0])
+            if not os.path.isfile(iso) or not iso.lower().endswith((".iso", ".img")):
+                die("That isn't an .iso/.img file.")
+            if os.path.getsize(iso) > int(size):
+                die("The image is bigger than the stick.")
+            target(path, serial, size, big)
+            print(f"Writing {os.path.basename(iso)} to {path}…", flush=True)
+            rc = progress_run(["dd", f"if={iso}", f"of={path}", "bs=4M", "conv=fsync", "oflag=direct",
+                               "status=progress"], os.path.getsize(iso))
+            run("sync", check=False)
+            if rc != 0:
+                die("Writing failed partway. The stick may need formatting before you use it again.")
+            print("Done. The stick is bootable.")
+        elif verb == "ventoy":
+            if rest not in (["install"], ["update"]):
+                die("ventoy install|update")
+            st = os.stat(VENTOY) if os.path.exists(VENTOY) else None
+            if not st or st.st_uid != 0 or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                die("Ventoy isn't installed in /opt/ventoy (run Tech Station's install.sh).")
+            target(path, serial, size, big)
+            flag = "-I" if rest[0] == "install" else "-u"
+            print(("Installing" if flag == "-I" else "Updating") + " Ventoy…", flush=True)
+            rc = progress_run(["sh", VENTOY, flag, path], 0, stdin="y\ny\n", cwd=os.path.dirname(VENTOY))
+            run("sync", check=False)
+            if rc != 0:
+                die("Ventoy reported an error (see above).")
+            print("Ventoy is ready. Copy ISO files onto the stick's 'Ventoy' partition.")
+        elif verb == "format":
+            if len(rest) != 3:
+                die("format FS LABEL SCHEME")
+            fs, label, scheme = rest
+            if fs not in ("exfat", "fat32", "ntfs", "ext4") or scheme not in ("msdos", "gpt") \
+                    or not re.fullmatch(r"[A-Za-z0-9 _-]{0,11}", label):
+                die("Bad format options.")
+            target(path, serial, size, big)
+            print("Formatting…", flush=True)
+            run("wipefs", "-a", path)
+            run("parted", "-s", path, "mklabel", scheme)
+            run("parted", "-s", "-a", "optimal", path, "mkpart", "primary", "1MiB", "100%")
+            if scheme == "msdos":
+                run("sfdisk", "--part-type", path, "1", {"exfat": "7", "ntfs": "7", "fat32": "c", "ext4": "83"}[fs])
+            elif fs != "ext4":
+                run("parted", "-s", path, "set", "1", "msftdata", "on", check=False)
+            run("partprobe", path, check=False)
+            run("udevadm", "settle", check=False)
+            part = path + "1"
+            label = label or "USB"
+            if fs == "exfat":
+                run("mkfs.exfat", "-L", label, part)
+            elif fs == "fat32":
+                run("mkfs.vfat", "-F", "32", "-n", label.upper()[:11], part)
+            elif fs == "ntfs":
+                run("mkfs.ntfs", "-f", "-L", label, part)
+            else:
+                run("mkfs.ext4", "-F", "-L", label, part)
+                uid, have = owner()
+                if have:  # an ext4 stick should belong to you, not root
+                    tmp = "/run/jays-tech-station-mnt"
+                    os.makedirs(tmp, exist_ok=True)
+                    run("mount", part, tmp)
+                    os.chown(tmp, uid, uid)
+                    run("umount", tmp)
+            run("sync", check=False)
+            print(f"Formatted as {fs} '{label}'. Unplug and replug it, or press Refresh.")
+        elif verb == "wipe":
+            if rest not in ([], ["cert"]):
+                die("wipe DEV SERIAL SIZE [cert] [big]")
+            d = target(path, serial, size, big)
+            info = lsblk_info(path)
+            started = now_iso()
+            passes = [("zeros", 0x00)] + ([("ones", 0xFF)] if rest == ["cert"] else [])
+            for i, (name, byte) in enumerate(passes, 1):
+                print(f"Pass {i} of {len(passes)}: writing {name} over every byte. This takes a while…", flush=True)
+                fill_pass(path, int(size), byte)
+            run("sync", check=False)
+            print("Checking the stick really holds the pattern (random samples)…", flush=True)
+            checked, bad = verify_fill(path, int(size), passes[-1][1])
+            print(f"VERIFY {checked} {bad}", flush=True)
+            if bad:
+                print("WIPE-RECORD " + json.dumps(wipe_record(info, d, passes, checked, bad, started)), flush=True)
+                die(f"{bad} of {checked} samples did NOT match. The stick is failing or lying: destroy it.")
+            record = wipe_record(info, d, passes, checked, bad, started)
+            run("parted", "-s", path, "mklabel", "msdos")
+            run("parted", "-s", "-a", "optimal", path, "mkpart", "primary", "1MiB", "100%")
+            run("sfdisk", "--part-type", path, "1", "7")
+            run("partprobe", path, check=False)
+            run("udevadm", "settle", check=False)
+            run("mkfs.exfat", "-L", "USB", path + "1")
+            record["after"] = "formatted exFAT 'USB'"
+            print("WIPE-RECORD " + json.dumps(record), flush=True)
+            print("Wiped, verified, and formatted as exFAT 'USB'.")
+        elif verb == "f3probe":
+            target(path, serial, size, big)
+            print("Testing the real capacity (erases the stick)…", flush=True)
+            rc = progress_run(["f3probe", "--destructive", "--time-ops", path], 0)
+            if rc != 0:
+                die("f3probe failed. Is the f3 package installed?")
+    elif verb == "rescue" and len(args) == 4:
+        rescue(*args)
+    elif verb == "wifi-scan" and len(args) == 2 and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
+            and args[1].isdigit() and 2 <= int(args[1]) <= 60:
+        wifi_scan(args[0], int(args[1]))
+
+    elif verb == "bt-battery" and args in (["on"], ["off"]):
+        conf = "/etc/bluetooth/main.conf"
+        try:
+            with open(conf) as f:
+                lines = f.read().splitlines()
+        except OSError:
+            die("No /etc/bluetooth/main.conf (is BlueZ installed?)")
+        want = "Experimental = " + ("true" if args[0] == "on" else "false")
+        sec, done, gen_at = None, False, None
+        for i, line in enumerate(lines):
+            m = re.match(r"^\s*\[(.+)\]\s*$", line)
+            if m:
+                sec = m.group(1).strip()
+                if sec == "General":
+                    gen_at = i
+                continue
+            if sec == "General" and re.match(r"^\s*#?\s*Experimental\s*=", line):
+                if not done:
+                    lines[i] = want
+                    done = True
+        if not done:
+            if gen_at is None:
+                lines = ["[General]", want, ""] + lines
+            else:
+                lines.insert(gen_at + 1, want)
+        if not os.path.exists(conf + ".jays-tech-station.bak"):
+            run("cp", "-p", conf, conf + ".jays-tech-station.bak", check=False)
+        with open(conf, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        run("systemctl", "restart", "bluetooth")
+        print("Headphone battery reporting is " + args[0] + ". Bluetooth restarted; your headphones reconnect in a few "
+              "seconds." if args[0] == "on" else "Back to normal. Bluetooth restarted.")
+
+    elif verb == "boot-info" and not args:
+        num = windows_entry()
+        entries, nxt, cur = efi_entries()
+        path = bcd_file()
+        info = {"windows_entry": num, "boot_next": nxt, "current": cur, "bcd": path,
+                "bitlocker": bitlocker_present(), "pending_safe": os.path.exists(SAFE_MARK),
+                "entries": {k: v["name"] for k, v in entries.items()}}
+        if path:
+            try:
+                info.update(bcd_read(path))
+            except Exception as e:  # noqa: BLE001
+                info["bcd_error"] = str(e)
+        print(json.dumps(info, separators=(",", ":")))
+
+    elif verb == "boot-windows" and args in (["normal"], ["safe"], ["safe-net"], ["safe-cmd"]):
+        num = windows_entry()
+        if not num:
+            die("No 'Windows Boot Manager' entry in the firmware. Is Windows installed in UEFI mode?")
+        mode = {"normal": None, "safe": "minimal", "safe-net": "network", "safe-cmd": "cmd"}[args[0]]
+        if mode:
+            if bitlocker_present():
+                die("Windows uses BitLocker here, and changing its boot settings from outside could ask for the "
+                    "recovery key. Use normal Windows, then Shift+Restart inside Windows for Safe Mode.")
+            path = bcd_file()
+            if not path:
+                die("Couldn't find Windows' boot data on the EFI partition (is /boot/efi mounted?).")
+            bcd_write(path, mode)
+            with open(SAFE_MARK, "w") as f:
+                json.dump({"mode": mode, "bcd": path}, f)
+            run("systemctl", "enable", "jays-tech-station-restore.service", check=False)
+        elif os.path.exists(SAFE_MARK):
+            safeboot_clear(quiet=True)
+        run("efibootmgr", "--bootnext", num)
+        _e, nxt, _c = efi_entries()
+        if nxt != num:
+            die("The firmware didn't take the one-time boot setting.")
+        print({None: "Next start: Windows (just once).", "minimal": "Next start: Windows Safe Mode, no networking "
+               "(just once).", "network": "Next start: Windows Safe Mode with networking (just once).",
+               "cmd": "Next start: Windows Safe Mode with Command Prompt (just once)."}[mode])
+
+    elif verb == "windows-safeboot-clear" and not args:
+        if not os.path.exists(SAFE_MARK):
+            path = bcd_file()
+            if path and bcd_read(path).get("safeboot") is not None:
+                with open(SAFE_MARK, "w") as f:
+                    json.dump({"mode": "unknown", "bcd": path}, f)
+        safeboot_clear()
+
+    elif verb == "boot-cancel" and not args:
+        run("efibootmgr", "--delete-bootnext", check=False)
+        if os.path.exists(SAFE_MARK):
+            safeboot_clear(quiet=True)
+        print("Cancelled: the next start is normal again.")
+
+    elif verb == "firewall" and args in (["on"], ["off"]):
+        if args[0] == "on":
+            if not shutil_which("ufw") and not apt_install("ufw"):
+                die("Couldn't install ufw. Check that apt works (sudo apt update).")
+            run("ufw", "default", "deny", "incoming")
+            run("ufw", "default", "allow", "outgoing")
+            run("ufw", "allow", "from", "10.42.0.0/16", "to", "any", "port", "47010", "proto", "tcp",
+                "comment", "Tech Station: Phone Keys over your hotspot", check=False)
+            # your own hotspot: hand out addresses (DHCP) and names (DNS), and let its devices out to the internet
+            run("ufw", "allow", "proto", "udp", "from", "0.0.0.0", "port", "68", "to", "any", "port", "67",
+                "comment", "Tech Station hotspot: DHCP", check=False)
+            run("ufw", "allow", "proto", "udp", "from", "10.42.0.0/16", "port", "68", "to", "any", "port", "67",
+                "comment", "Tech Station hotspot: DHCP", check=False)
+            run("ufw", "allow", "from", "10.42.0.0/16", "to", "any", "port", "53",
+                "comment", "Tech Station hotspot: DNS", check=False)
+            run("ufw", "route", "allow", "from", "10.42.0.0/16", "comment", "Tech Station hotspot: internet",
+                check=False)
+            run("ufw", "--force", "enable")
+            print("Firewall is on: nothing can connect in from the network; you can still reach everything. "
+                  "Your hotspot still works.")
+        else:
+            run("ufw", "disable", check=False)
+            print("Firewall is off.")
+
+    elif verb == "mouse-access" and args and all(re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", a) for a in args):
+        rules = "/etc/udev/rules.d/70-jays-tech-station-mice.rules"
+        have = set()
+        if os.path.exists(rules):
+            have = set(re.findall(r'idVendor}=="([0-9a-f]{4})", ATTRS{idProduct}=="([0-9a-f]{4})"', read(rules) or ""))
+        have |= {tuple(a.split(":")) for a in args}
+        lines = ["# Jay's Tech Station: let the logged-in user change these mice's settings (hidraw)"]
+        lines += [f'KERNEL=="hidraw*", ATTRS{{idVendor}}=="{v}", ATTRS{{idProduct}}=="{p}", TAG+="uaccess"'
+                  for v, p in sorted(have)]
+        write(rules, "\n".join(lines) + "\n")
+        run("udevadm", "control", "--reload-rules", check=False)
+        run("udevadm", "trigger", "--subsystem-match=hidraw", check=False)
+        print(f"Mouse access allowed for {len(have)} mouse model(s).")
+
+    elif verb == "wifi-region" and len(args) == 1 and re.fullmatch(r"[A-Z]{2}", args[0]):
+        # Linux won't start a hotspot on 5 GHz until it knows which country's rules apply
+        run("iw", "reg", "set", args[0])
+        os.makedirs("/etc/modprobe.d", exist_ok=True)
+        write("/etc/modprobe.d/jays-tech-station-wifi-region.conf",
+              f"# Tech Station: Wi-Fi rules for your country (lets hotspots use 5 GHz)\noptions cfg80211 ieee80211_regdom={args[0]}\n")
+        print(f"Wi-Fi region set to {args[0]} (now and after reboots).")
+
+    elif verb == "timeshift-list" and not args:
+        p = run("timeshift", "--list", "--scripted", check=False)
+        snaps = []
+        for line in p.stdout.splitlines():
+            m = re.match(r"^\s*\d+\s+>\s+(\S+)\s*([ODWMHB]*)\s*(.*)$", line)
+            if m:
+                snaps.append({"name": m.group(1), "tags": m.group(2), "desc": m.group(3).strip()})
+        info = {}
+        for line in p.stdout.splitlines():
+            m = re.match(r"^(Device|Mode|Status|Path)\s*:\s*(.*)$", line.strip())
+            if m:
+                info[m.group(1).lower()] = m.group(2).strip()
+            m = re.match(r"^(\d+) snapshots?, (.+) free", line.strip())
+            if m:
+                info["free"] = m.group(2)
+        if not snaps and not info:
+            tail = (p.stdout + p.stderr).strip().splitlines()
+            info["error"] = tail[-1] if tail else "Timeshift gave no answer."
+        print(json.dumps({"snapshots": snaps, "info": info}, separators=(",", ":")))
+
+    elif verb == "timeshift-create" and len(args) == 1 and re.fullmatch(r"[A-Za-z0-9 _.,:()-]{0,60}", args[0]):
+        print("Taking a system snapshot. The first one takes a while…", flush=True)
+        p = subprocess.Popen(["timeshift", "--create", "--scripted", "--comments", args[0] or "Tech Station"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
+        for line in p.stdout:
+            if line.strip():
+                print(line.rstrip(), flush=True)
+        if p.wait() != 0:
+            die("Timeshift couldn't take a snapshot (is it set up? Open Timeshift once to pick a drive).")
+        print("Snapshot done.")
+
+    else:
+        die("Not an action I know: " + " ".join(argv))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

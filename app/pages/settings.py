@@ -1,0 +1,436 @@
+"""Settings: startup & tray, sidebar, look, notifications, your data, back up / restore settings,
+the tools Tech Station relies on, and about."""
+import datetime as dt
+import json
+import os
+import platform
+import shutil
+import sys
+
+from gi.repository import Gtk
+
+import layout
+import sysutil as su
+import ui
+
+APP_DIR = os.path.join(su.HOME, ".local", "share", "jays-tech-station", "app")
+AUTOSTART = os.path.join(su.HOME, ".config", "autostart", "jays-tech-station.desktop")
+SRC = os.path.join(su.HOME, "jays-tech-station")  # where the README says to clone it
+SECRETS = {"wigle": "WiGLE API token", "watch_last": "Watch pairing address", "safety_gw": "Router fingerprint "
+           "(Safety check)", "wd_home": "Saved 'I'm here' spot (wardriving)"}
+TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "Phone, watch, Quest"),
+         ("scrcpy", "Mirroring"), ("ddrescue", "Drive rescue"), ("qrencode", "Hotspot QR code"),
+         ("efibootmgr", "Restart into Windows"), ("iw", "Wi-Fi details"), ("nmcli", "Wi-Fi & hotspot"),
+         ("ffmpeg", "Capture"), ("mpv", "Capture preview"), ("rsync", "Backups"), ("ufw", "Firewall"),
+         ("timeshift", "System snapshots")]
+NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems")]
+
+
+def data_places():
+    return [("Settings", su.CONF_PATH), ("Wardriving database", os.path.join(su.HOME, ".local", "share", "jays-tech-station",
+                                                                            "wardrive.db")),
+            ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
+            ("Wipe certificates", su.repair_dir("Wipes")), ("Client diagnostics", su.repair_dir("Diagnostics")),
+            ("Wardriving exports", os.path.join(su.HOME, "Documents", "Wardriving")),
+            ("Captures", os.path.join(su.HOME, "Videos", "Capture")),
+            ("Watch pictures", os.path.join(su.HOME, "Pictures", "Watch")),
+            ("Logs", os.path.join(su.HOME, "Documents", "Logs"))]
+
+
+def du(path):
+    """Space actually used on disk (a half-finished rescue image is mostly holes)."""
+    def used(p):
+        try:
+            return os.stat(p).st_blocks * 512
+        except OSError:
+            return 0
+    if os.path.isfile(path):
+        return used(path)
+    return sum(used(os.path.join(root, f)) for root, _d, files in os.walk(path) for f in files)
+
+
+def autostart_on():
+    try:
+        with open(AUTOSTART) as f:
+            txt = f.read()
+        return "X-GNOME-Autostart-enabled=false" not in txt and "Hidden=true" not in txt
+    except OSError:
+        return False
+
+
+def set_autostart(on):
+    os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
+    with open(AUTOSTART, "w") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Tech Station (tray)\n"
+                f"Exec={os.path.join(APP_DIR, 'techstation.py')} --tray\nIcon=applications-system\n"
+                f"X-GNOME-Autostart-enabled={'true' if on else 'false'}\n")
+
+
+class SettingsPage(ui.Page):
+    id = "settings"
+    title = "Settings"
+    icon = "emblem-system"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.header("Settings", "How Tech Station itself behaves: startup, the sidebar, the look, and your data.")
+        self._loading = False
+        b = self.body
+
+        # ---- startup & tray
+        c, x = ui.card("Startup & tray")
+        self.sw_login = ui.switch(autostart_on(), self._set_login)
+        x.pack_start(ui.setting_row("Start at login", self.sw_login, "Sits in the tray, ready; the window "
+                                                                      "doesn't pop up."), False, False, 0)
+        self.sw_tray = ui.switch(su.conf_get("tray", True), lambda v: self.app.set_tray(v))
+        x.pack_start(ui.setting_row("Keep running in the tray", self.sw_tray,
+                                    "Closing the window hides it instead of quitting, so hotspot, backups and "
+                                    "wardriving keep going."), False, False, 0)
+        self.start_page = ui.combo([("last", "The page you were on last")], su.conf_get("start_page", "last"),
+                                   lambda v: su.conf_set("start_page", v))
+        x.pack_start(ui.setting_row("Open on", self.start_page), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- sidebar
+        c, x = ui.card("Sidebar", "Drag pages and categories into your own order, rename categories, make new "
+                                  "ones and hide pages you never use.")
+        x.pack_start(ui.hbox(ui.button("Customize sidebar…", lambda: self.app.win.set_editing(True), "go"),
+                             ui.button("Fold all", lambda: self.app.win.fold_all(True)),
+                             ui.button("Unfold all", lambda: self.app.win.fold_all(False)),
+                             ui.button("Reset to original", self.reset_side)), False, False, 0)
+        self.side_info = ui.label("", "dim", "small", wrap=True)
+        x.pack_start(self.side_info, False, False, 0)
+        self.sw_compact = ui.switch(su.conf_get("side_compact", False),
+                                    lambda v: (su.conf_set("side_compact", v), ui.install_css(1)))
+        x.pack_start(ui.setting_row("Compact sidebar", self.sw_compact, "Tighter rows, so more fits without "
+                                                                        "scrolling."), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- look
+        c, x = ui.card("Look")
+        sw = Gtk.Box(spacing=8)
+        cur = su.conf_get("accent", "red")
+        first = None
+        self.swatches = {}
+        for key, (name, _main, bright, *_r) in ui.ACCENTS.items():
+            rb = Gtk.RadioButton.new_from_widget(first)
+            rb.set_mode(False)
+            rb.set_tooltip_text(name)
+            ui.cls(rb, "swatch")
+            prov = Gtk.CssProvider()
+            prov.load_from_data(f".swatch {{ background: {bright}; }}".encode())
+            rb.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 5)
+            rb.set_active(key == cur)
+            rb.connect("toggled", lambda w, k=key: w.get_active() and self._accent(k))
+            first = first or rb
+            sw.pack_start(rb, False, False, 0)
+            self.swatches[key] = rb
+        self.accent_name = ui.label(ui.ACCENTS.get(cur, ui.ACCENTS["red"])[0], "dim", "small")
+        sw.pack_start(self.accent_name, False, False, 6)
+        x.pack_start(ui.setting_row("Accent color", sw, "Buttons, switches, the selected page."), False, False, 0)
+        self.size = ui.combo([(k, v[0]) for k, v in ui.SIZES.items()], su.conf_get("text_size", "normal"),
+                             lambda v: (su.conf_set("text_size", v), ui.install_css(1)))
+        x.pack_start(ui.setting_row("Text size", self.size), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- notifications
+        c, x = ui.card("Notifications", "Desktop pop-ups for things that happen while the window is closed.")
+        n = su.conf_get("notify", {}) or {}
+        self.sw_nall = ui.switch(n.get("all", True), lambda v: self._notify("all", v))
+        x.pack_start(ui.setting_row("Show notifications", self.sw_nall), False, False, 0)
+        self.n_sw = {}
+        for k, label in NOTIFY_KINDS:
+            s = ui.switch(n.get(k, True), lambda v, k=k: self._notify(k, v))
+            self.n_sw[k] = s
+            x.pack_start(ui.setting_row("    " + label, s), False, False, 0)
+        x.pack_start(ui.hbox(ui.button("Send a test", lambda: self.app.notify(
+            "jays-tech-station-test", "Tech Station", "Notifications work."))), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- data
+        c, x = ui.card("Your data", "Where Tech Station keeps things. Nothing here is uploaded anywhere.")
+        self.data_grid = Gtk.Grid(column_spacing=16, row_spacing=6)
+        x.pack_start(self.data_grid, False, False, 0)
+        rk = Gtk.FileChooserButton(title="Repair kit folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
+        os.makedirs(su.repair_dir(), exist_ok=True)
+        rk.set_filename(su.repair_dir())
+        rk.connect("file-set", lambda w: (su.conf_set("repair_docs", w.get_filename()), self.refresh()))
+        x.pack_start(ui.setting_row("Repair kit folder", rk, "Where job reports, rescues, wipe certificates and "
+                                                             "client diagnostics go."), False, False, 0)
+        x.pack_start(ui.label("Saved logins and tokens", "b"), False, False, 4)
+        self.secret_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        x.pack_start(self.secret_box, False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- backup / restore
+        c, x = ui.card("Back up & restore settings", "Everything you set in Tech Station is one file. Save a copy "
+                                                     "before a reinstall, or move it to another PC.")
+        self.with_secrets = Gtk.CheckButton(label="Include saved tokens (WiGLE etc.) in the copy")
+        x.pack_start(ui.hbox(ui.button("Save a copy…", self.export, "go"), ui.button("Load a copy…", self.import_),
+                             self.with_secrets), False, False, 0)
+        x.pack_start(ui.hbox(ui.button("Reset all settings…", self.reset_all, "danger"),
+                             ui.label("Your files (reports, captures, the wardriving database) are kept.", "dim",
+                                      "small")), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- add-ons
+        c, x = ui.card("Add-ons", "Extra apps that come with Tech Station. Install them from the Tech Station "
+                                  "folder whenever you like.")
+        self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        x.pack_start(self.addon_box, False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- tools
+        c, x = ui.card("Tools Tech Station uses")
+        self.tools_grid = Gtk.Grid(column_spacing=16, row_spacing=4)
+        x.pack_start(self.tools_grid, False, False, 0)
+        x.pack_start(ui.hbox(ui.button("Run the installer", lambda: self.run_installer(), tip="Opens a terminal: "
+                                                                                    "installs anything missing"),
+                             ui.button("Restart Tech Station", self.app.restart)), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+        # ---- about
+        c, x = ui.card("About")
+        self.about = ui.label("", "dim", wrap=True, sel=True)
+        x.pack_start(self.about, False, False, 0)
+        x.pack_start(ui.hbox(ui.button("Read the README", self.readme),
+                             ui.button("Open settings folder", lambda: su.run(["xdg-open", su.CONF_DIR], timeout=3))),
+                     False, False, 0)
+        b.pack_start(c, False, False, 0)
+
+    # ------------------------------------------------------------ refresh
+    def refresh(self):
+        win = self.app.win
+        if win is not None and hasattr(win, "pages"):
+            cur = su.conf_get("start_page", "last")
+            self._loading = True
+            self.start_page.remove_all()
+            self.start_page.append("last", "The page you were on last")
+            for g in layout.load(list(win.pages)):
+                for pid in g["pages"]:
+                    self.start_page.append(pid, f"{g['name']} › {win.pages[pid].title}")
+            self.start_page.set_active_id(cur if cur else "last") or self.start_page.set_active_id("last")
+            self._loading = False
+            groups = layout.load(list(win.pages))
+            hid = layout.hidden()
+            self.side_info.set_text(f"{len(groups)} categories · {sum(len(g['pages']) for g in groups)} pages"
+                                    + (f" · hidden: {', '.join(win.pages[p].title for p in hid if p in win.pages)}"
+                                       if hid else "") + (" · customized" if layout.is_custom() else " · original"))
+        self.sw_login.set_active(autostart_on())
+        self._fill_secrets()
+        self._fill_addons()
+        self._fill_tools()
+        su.background(lambda: [(n, p, os.path.exists(p), du(p) if os.path.exists(p) else 0)
+                               for n, p in data_places()], self._fill_data)
+        self._about()
+
+    def _fill_data(self, rows):
+        if isinstance(rows, Exception):
+            return
+        for ch in self.data_grid.get_children():
+            self.data_grid.remove(ch)
+        for i, (name, path, ok, size) in enumerate(rows):
+            self.data_grid.attach(ui.label(name, "b"), 0, i, 1, 1)
+            self.data_grid.attach(ui.label(path.replace(su.HOME, "~"), "dim", "small", "mono"), 1, i, 1, 1)
+            self.data_grid.attach(ui.label(su.human(size) if ok else "not yet", "dim", "small"), 2, i, 1, 1)
+            target = path if os.path.isdir(path) else os.path.dirname(path)
+            btn = ui.button("Open", lambda t=target: su.run(["xdg-open", t], timeout=3))
+            btn.set_sensitive(ok)
+            self.data_grid.attach(btn, 3, i, 1, 1)
+        self.data_grid.show_all()
+
+    def _fill_secrets(self):
+        for ch in self.secret_box.get_children():
+            self.secret_box.remove(ch)
+        any_ = False
+        for key, label in SECRETS.items():
+            v = su.conf_get(key)
+            if key == "wigle":
+                v = (v or {}).get("token")
+            if not v:
+                continue
+            any_ = True
+            self.secret_box.pack_start(ui.hbox(ui.label(label), ui.button("Forget", lambda k=key: self.forget(k)),
+                                               expand_first=True), False, False, 0)
+        if not any_:
+            self.secret_box.pack_start(ui.label("Nothing saved.", "dim", "small"), False, False, 0)
+        self.secret_box.show_all()
+
+    def _fill_addons(self):
+        import embed
+        from pages.keys import installed as keys_installed
+        for ch in self.addon_box.get_children():
+            self.addon_box.remove(ch)
+        for key, name, what, ok in (
+                ("wifi-hub", "Wi-Fi Hub", "Swap between built-in Wi-Fi and a USB adapter; signal meters; Bluetooth "
+                                          "radio switch", embed.wifi_installed()),
+                ("ds4-hub", "DS4 Hub", "PlayStation 4 controller: sounds, lights, keybinds, desktop mouse mode",
+                 embed.ds4_installed()),
+                ("phone-keys", "Phone Keys", "Use your Android phone as a keyboard, touchpad and remote",
+                 keys_installed())):
+            row = ui.hbox(ui.label("✔" if ok else "○", "ok" if ok else "dim"),
+                          ui.vbox(ui.label(name, "b"), ui.label(what, "dim", "small", wrap=True), gap=0))
+            if not ok:
+                row.pack_end(ui.button("Install…", lambda k=key: self.run_installer(f"--with {k}")), False, False, 0)
+            self.addon_box.pack_start(row, False, False, 0)
+        self.addon_box.show_all()
+
+    def _fill_tools(self):
+        for ch in self.tools_grid.get_children():
+            self.tools_grid.remove(ch)
+        helper = os.path.exists(su.HELPER)
+        rows = [("Root helper", "Drives, firewall, boot, power", helper)] + \
+            [(cmd, what, bool(shutil.which(cmd)) or bool(su.FAKE)) for cmd, what in TOOLS]
+        for i, (cmd, what, ok) in enumerate(rows):
+            col, row = (i % 2) * 3, i // 2
+            self.tools_grid.attach(ui.label("✔" if ok else "✖", "ok" if ok else "bad"), col, row, 1, 1)
+            self.tools_grid.attach(ui.label(cmd, "b" if ok else "dim"), col + 1, row, 1, 1)
+            self.tools_grid.attach(ui.label(what, "dim", "small"), col + 2, row, 1, 1)
+        self.tools_grid.show_all()
+
+    def _about(self):
+        import techstation
+        osr = {}
+        for line in su.read("/etc/os-release").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                osr[k] = v.strip('"')
+        from gi.repository import Gtk as G
+        self.about.set_text(f"Tech Station {techstation.VERSION} on {platform.node()}\n"
+                            f"{osr.get('PRETTY_NAME', 'Linux')} · kernel {platform.release()}\n"
+                            f"Python {sys.version.split()[0]} · GTK {G.get_major_version()}.{G.get_minor_version()}"
+                            f".{G.get_micro_version()}\nApp files: {APP_DIR.replace(su.HOME, '~')}")
+
+    # ------------------------------------------------------------ actions
+    def _set_login(self, on):
+        try:
+            set_autostart(on)
+            self.status("Tech Station starts at login." if on else "Tech Station won't start at login.")
+        except OSError as e:
+            self.status(f"Couldn't change that: {e}")
+
+    def _accent(self, key):
+        su.conf_set("accent", key)
+        ui.install_css(1)
+        self.accent_name.set_text(ui.ACCENTS[key][0])
+
+    def _notify(self, k, v):
+        n = su.conf_get("notify", {}) or {}
+        n[k] = v
+        su.conf_set("notify", n)
+        for s in self.n_sw.values():
+            s.set_sensitive(n.get("all", True))
+
+    def forget(self, key):
+        if key == "wigle":
+            w = su.conf_get("wigle", {}) or {}
+            w.pop("token", None)
+            su.conf_set("wigle", w)
+        else:
+            su.conf_set(key, None)
+        self.status(f"Forgot: {SECRETS[key]}.")
+        self._fill_secrets()
+
+    def reset_side(self):
+        if ui.confirm(self.app.win, "Reset the sidebar?", "Every page goes back to its original category and "
+                                                         "order, hidden pages come back.", "Reset"):
+            layout.reset()
+            self.app.win._build_side()
+            self.refresh()
+
+    def export(self):
+        fc = Gtk.FileChooserDialog(title="Save a copy of your Tech Station settings", transient_for=self.app.win,
+                                   action=Gtk.FileChooserAction.SAVE)
+        fc.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK)
+        fc.set_do_overwrite_confirmation(True)
+        docs = os.path.join(su.HOME, "Documents")
+        if os.path.isdir(docs):
+            fc.set_current_folder(docs)
+        fc.set_current_name(f"jays-tech-station-settings-{dt.date.today().isoformat()}.json")
+        r = fc.run()
+        path = fc.get_filename()
+        fc.destroy()
+        if r != Gtk.ResponseType.OK or not path:
+            return
+        cfg = dict(su.load_conf())
+        if not self.with_secrets.get_active():
+            for k in SECRETS:
+                if k == "wigle" and isinstance(cfg.get("wigle"), dict):
+                    cfg["wigle"] = {kk: vv for kk, vv in cfg["wigle"].items() if kk != "token"}
+                else:
+                    cfg.pop(k, None)
+        cfg["_tech_hub_settings"] = 1
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(cfg, f, indent=1, sort_keys=True)
+        except OSError as e:
+            return self.status(f"Couldn't save: {e}")
+        self.status(f"Settings saved to {path.replace(su.HOME, '~')}.")
+
+    def import_(self):
+        fc = Gtk.FileChooserDialog(title="Load Tech Station settings", transient_for=self.app.win,
+                                   action=Gtk.FileChooserAction.OPEN)
+        fc.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Load", Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("Settings (.json)")
+        f.add_pattern("*.json")
+        fc.add_filter(f)
+        r = fc.run()
+        path = fc.get_filename()
+        fc.destroy()
+        if r != Gtk.ResponseType.OK or not path:
+            return
+        try:
+            with open(path) as fh:
+                cfg = json.load(fh)
+            if not isinstance(cfg, dict) or not (cfg.get("_tech_hub_settings") or "last_page" in cfg):
+                raise ValueError("that isn't a Tech Station settings file")
+        except (OSError, ValueError) as e:
+            return self.status(f"Couldn't load it: {e}")
+        if not ui.confirm(self.app.win, "Replace your settings?", "Your current Tech Station settings are replaced by "
+                                                                  "the ones in this file (saved tokens you have now "
+                                                                  "are kept if the file has none). Tech Station "
+                                                                  "restarts.", "Load and restart"):
+            return
+        cur = su.load_conf()
+        cfg.pop("_tech_hub_settings", None)
+        for k in SECRETS:
+            if k not in cfg and k in cur:
+                cfg[k] = cur[k]
+        if isinstance(cur.get("wigle"), dict) and cur["wigle"].get("token") and isinstance(cfg.get("wigle"), dict) \
+                and not cfg["wigle"].get("token"):
+            cfg["wigle"]["token"] = cur["wigle"]["token"]
+        su.save_conf(cfg)
+        self.app.restart()
+
+    def reset_all(self):
+        if not ui.confirm(self.app.win, "Reset every Tech Station setting?", "Sidebar, look, hotspot settings, presets, "
+                                                                         "saved tokens… all back to how they were "
+                                                                         "after install. A copy of the old settings "
+                                                                         "is kept next to them. Tech Station restarts.",
+                          "Reset and restart", danger=True):
+            return
+        try:
+            if os.path.exists(su.CONF_PATH):
+                shutil.copy2(su.CONF_PATH, su.CONF_PATH + f".before-reset-{dt.date.today().isoformat()}")
+            su.save_conf({})
+        except OSError as e:
+            return self.status(f"Couldn't reset: {e}")
+        self.app.restart()
+
+    def run_installer(self, extra=""):
+        src = su.conf_get("source_dir") or SRC
+        if not os.path.isfile(os.path.join(src, "install.sh")):
+            return self.status("Couldn't find the Tech Station folder (where install.sh is). Download it again "
+                               "from GitHub, or run install.sh from wherever you put it.")
+        cmd = f"cd {src!r} && bash install.sh {extra}; echo; read -p 'Press Enter to close…' _"
+        for term in (["x-terminal-emulator", "-e", "bash", "-c", cmd], ["gnome-terminal", "--", "bash", "-c", cmd]):
+            if shutil.which(term[0]):
+                import subprocess
+                subprocess.Popen(term, start_new_session=True)
+                return self.status("The installer is running in a terminal.")
+        self.status("No terminal app found. Run: cd ~/Downloads/jays-tech-station && bash install.sh")
+
+    def readme(self):
+        su.run(["xdg-open", "https://github.com/EagerGoose32/jays-tech-station#readme"], timeout=3)

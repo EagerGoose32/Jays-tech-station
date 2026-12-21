@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+# your own settings to pre-fill on install (may hold business details, tokens)
+personal-settings.json
+*.local.json
+# Android build output and signing keys
+addons/phone-keys/android/build/
+addons/phone-keys/android/app/build/
+addons/phone-keys/android/.gradle/
+addons/phone-keys/android/.kotlin/
+addons/phone-keys/android/local.properties
+addons/phone-keys/android/keystore.properties
+*.jks
+*.keystore
+*.apk
+addons/ds4-hub/ds4hub/ds4speak

@@ -1,0 +1,374 @@
+"""Tech Station: look and feel + tiny widget helpers.
+
+Same black/red palette as DS4 Hub so the merged pages look like one app.
+"""
+from gi.repository import Gdk, GLib, Gtk, Pango
+
+CSS = b"""
+window, .page, stack { background-color: #0c0b0d; color: #eeeaec; }
+headerbar { background: #141316; border-bottom: 1px solid #2a272c; box-shadow: none; min-height: 46px; }
+headerbar .title { color: #eeeaec; font-weight: bold; }
+headerbar .subtitle { color: #a79fab; }
+button { background: #221f25; background-image: none; color: #eeeaec; border: 1px solid #35313a;
+  border-radius: 7px; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 5px 12px; }
+button:hover { background: #2d2931; }
+button:checked { background: #c9252d; border-color: #e5484d; color: #ffffff; }
+button:disabled { color: #77717b; background: #18161a; }
+button.go { background: #c9252d; border-color: #e5484d; color: #ffffff; font-weight: bold; }
+button.go:hover { background: #dd333b; }
+button.go:disabled { background: #3a1d20; border-color: #4a2529; color: #a58a8c; }
+button.danger { border-color: #e5484d; color: #ff9a9d; }
+.th-side { background: #100f12; border-right: 1px solid #2a272c; }
+.th-side row { padding: 9px 14px; color: #c9c2cc; border-left: 3px solid transparent; }
+.th-side row:selected { background: #1d1a20; color: #ffffff; border-left-color: #e5484d; }
+.th-side row:hover { background: #18161b; }
+.th-side row.head, .th-side row.head:hover, .th-side row.head:selected { background: transparent; border-left-color: transparent;
+  padding: 14px 14px 4px 14px; }
+.search-hit { background-color: rgba(229, 72, 77, 0.30); border-radius: 8px; }
+.th-side entry { background: #19171c; border: 1px solid #2f2b33; border-radius: 8px; color: #e9e4ea; }
+.side-head { font-size: 78%; font-weight: bold; color: #8a828e; letter-spacing: 1px; }
+.th-side row.head:hover .side-head { color: #e5484d; }
+.card { background: #17151a; border: 1px solid #29262d; border-radius: 10px; padding: 12px 14px; }
+.h1 { font-weight: bold; font-size: 150%; }
+.h { font-weight: bold; font-size: 115%; }
+.b { font-weight: bold; }
+.dim { color: #a79fab; }
+.small { font-size: 88%; }
+.big { font-size: 190%; font-weight: bold; }
+.ok { color: #7ee0a1; }
+.bad { color: #ff7b7f; }
+.warnc { color: #ffcf6e; }
+.mono { font-family: monospace; }
+.foot { background: #141316; border-top: 1px solid #2a272c; padding: 6px 14px; color: #a79fab; font-size: 92%; }
+.warn { background: #3a1d20; color: #ffd9da; padding: 8px 14px; border-radius: 8px; }
+.note { background: #1b1920; color: #cfc8d2; padding: 8px 12px; border-radius: 8px; border-left: 3px solid #e5484d; }
+entry, spinbutton, textview text, textview { background: #100f12; color: #eeeaec; border-color: #35313a;
+  caret-color: #ff5a5f; box-shadow: none; }
+entry { border: 1px solid #35313a; border-radius: 7px; min-height: 30px; padding: 0 9px; }
+spinbutton { border: 1px solid #35313a; border-radius: 7px; }
+spinbutton entry { border: none; }
+spinbutton button { border: none; border-radius: 0; background: transparent; padding: 2px 6px; }
+selection, entry selection { background: #c9252d; color: #ffffff; }
+switch { background: #2a272e; border: 1px solid #3d3843; border-radius: 14px; }
+switch:checked { background: #c9252d; border-color: #e5484d; }
+switch slider { background: #eeeaec; border: none; border-radius: 12px; min-width: 20px; min-height: 20px; }
+scale trough { background: #2a272e; border: none; border-radius: 4px; min-height: 6px; }
+scale highlight { background: #e5484d; border: none; border-radius: 4px; }
+scale slider { background: #eeeaec; border: none; box-shadow: none; }
+scale value { color: #a79fab; }
+levelbar trough { background: #2a272e; border: none; border-radius: 4px; min-height: 8px; }
+levelbar block.filled { background: #e5484d; border-radius: 4px; }
+levelbar block.empty { background: transparent; }
+levelbar.cool block.filled { background: #4fb6c9; }
+levelbar.bat block.filled { background: #5fd38d; }
+levelbar.bat.lowbat block.filled { background: #ff5a5f; }
+menu, popover, .background.csd menu { background: #1c1a1f; color: #eeeaec; }
+menuitem:hover { background: #c9252d; color: #ffffff; }
+combobox button { padding: 4px 10px; }
+dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #0c0b0d; color: #eeeaec; }
+checkbutton check, radiobutton radio { background: #100f12; border: 1px solid #5a5460; color: #ffffff; }
+checkbutton check:checked, radiobutton radio:checked { background: #c9252d; border-color: #e5484d; }
+scrollbar, scrollbar trough { background: transparent; border: none; }
+scrollbar slider { background: #4a454f; }
+tooltip, tooltip.background { background: #1c1a1f; color: #eeeaec; }
+list, list row { background: transparent; color: #eeeaec; }
+list row label, checkbutton label, radiobutton label { color: #eeeaec; }
+treeview.view { background: #100f12; color: #eeeaec; }
+treeview.view:selected { background: #c9252d; }
+infobar { background: transparent; }
+.side-foot { color: #8a828e; font-size: 88%; border-top: 1px solid #2a272c; border-radius: 0; padding: 8px; }
+.side-foot:hover { color: #e5484d; background: #18161b; }
+.th-edit row { padding: 3px 6px 3px 10px; }
+.th-edit row.edit-head { padding-top: 12px; }
+.th-edit row.edit-head entry { font-weight: bold; min-height: 26px; }
+.th-edit row button { padding: 2px 6px; min-height: 0; }
+.th-side row.drop-above { box-shadow: inset 0 3px 0 0 #e5484d; }
+.th-side row.drop-below { box-shadow: inset 0 -3px 0 0 #e5484d; }
+.swatch { border-radius: 14px; min-width: 22px; min-height: 22px; padding: 0; border: 2px solid transparent; }
+.swatch:checked { border-color: #ffffff; }
+"""
+
+# Accent colours: (main, bright, hover, dark bg, dark border, light text)
+ACCENTS = {
+    "red": ("Red", "#c9252d", "#e5484d", "#dd333b", "#3a1d20", "#4a2529", "#ff9a9d"),
+    "purple": ("Purple", "#6a46e0", "#7b5cff", "#7d5df0", "#241c3d", "#30264f", "#c3b4ff"),
+    "cyan": ("Cyan", "#0b8ea6", "#00c2db", "#10a3bd", "#10303a", "#16404c", "#8ee9f5"),
+    "green": ("Green", "#1f8f53", "#33c27a", "#27a362", "#15301f", "#1d4029", "#9eeec0"),
+    "orange": ("Orange", "#c7611a", "#f08a3c", "#db7228", "#3a2514", "#4c3019", "#ffc699"),
+    "pink": ("Pink", "#c2286f", "#ec4c97", "#d63682", "#3a1a2a", "#4c2237", "#ffa6cf"),
+    "blue": ("Blue", "#2459c9", "#4a7ef0", "#3069dd", "#18233d", "#1f2e52", "#a9c3ff"),
+}
+SIZES = {"small": ("Small", "9pt"), "normal": ("Normal", None), "large": ("Large", "11.5pt"),
+         "larger": ("Larger", "13pt")}
+_providers = []
+
+
+def themed_css():
+    import sysutil as su
+    acc = ACCENTS.get(su.conf_get("accent", "red"), ACCENTS["red"])
+    css = CSS.decode()
+    _n, main, bright, hover, dbg, dbd, light = acc
+    r, g, b = (int(bright[i:i + 2], 16) for i in (1, 3, 5))
+    for old, new in (("#c9252d", main), ("#e5484d", bright), ("#dd333b", hover), ("#3a1d20", dbg),
+                     ("#4a2529", dbd), ("#ff9a9d", light), ("#ff5a5f", bright),
+                     ("rgba(229, 72, 77,", f"rgba({r}, {g}, {b},")):
+        css = css.replace(old, new)
+    size = SIZES.get(su.conf_get("text_size", "normal"), SIZES["normal"])[1]
+    if size:
+        css += f"\nwindow, menu, tooltip, dialog {{ font-size: {size}; }}\n"
+    if su.conf_get("side_compact", False):
+        css += "\n.th-side row { padding: 5px 14px; }\n.th-side row.head { padding: 9px 14px 2px 14px; }\n"
+    return css.encode()
+
+
+def install_css(priority_bump=1):
+    """Load the look (again: call it after changing the accent, text size or compact sidebar)."""
+    screen = Gdk.Screen.get_default()
+    for p in _providers:
+        Gtk.StyleContext.remove_provider_for_screen(screen, p)
+    _providers.clear()
+    css = Gtk.CssProvider()
+    css.load_from_data(themed_css())
+    # one notch above the embedded apps' own sheets so everything matches
+    Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + priority_bump)
+    _providers.append(css)
+    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+
+
+def cls(w, *names):
+    for n in names:
+        w.get_style_context().add_class(n)
+    return w
+
+
+def label(text="", *classes, wrap=False, x=0.0, sel=False, markup=False):
+    l = Gtk.Label(xalign=x)
+    if markup:
+        l.set_markup(text)
+    else:
+        l.set_text(text)
+    if wrap:
+        l.set_line_wrap(True)
+        l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        l.set_max_width_chars(80)
+    l.set_selectable(sel)
+    return cls(l, *classes)
+
+
+def button(text, fn, *classes, tip=None):
+    b = Gtk.Button(label=text)
+    b.connect("clicked", lambda *_: fn())
+    if tip:
+        b.set_tooltip_text(tip)
+    return cls(b, *classes)
+
+
+def hbox(*widgets, gap=8, expand_first=False):
+    b = Gtk.Box(spacing=gap)
+    for i, w in enumerate(widgets):
+        b.pack_start(w, expand_first and i == 0, expand_first and i == 0, 0)
+    return b
+
+
+def vbox(*widgets, gap=8):
+    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=gap)
+    for w in widgets:
+        b.pack_start(w, False, False, 0)
+    return b
+
+
+def card(title=None, subtitle=None):
+    """A rounded panel. Returns (frame, body_box)."""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    cls(box, "card")
+    if title:
+        box.pack_start(label(title, "h"), False, False, 0)
+    if subtitle:
+        box.pack_start(label(subtitle, "dim", "small", wrap=True), False, False, 0)
+    return box, box
+
+
+def setting_row(title, widget, hint=None):
+    """Label on the left (with optional hint underneath), control on the right."""
+    left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    left.pack_start(label(title), False, False, 0)
+    if hint:
+        left.pack_start(label(hint, "dim", "small", wrap=True), False, False, 0)
+    row = Gtk.Box(spacing=12)
+    row.pack_start(left, True, True, 0)
+    widget.set_valign(Gtk.Align.CENTER)
+    row.pack_end(widget, False, False, 0)
+    return row
+
+
+def combo(options, active=None, fn=None):
+    """options: list of (id, text)."""
+    c = Gtk.ComboBoxText()
+    for oid, text in options:
+        c.append(str(oid), text)
+    if active is not None:
+        c.set_active_id(str(active))
+    if fn:
+        c.connect("changed", lambda w: w.get_active_id() is not None and fn(w.get_active_id()))
+    no_wheel(c)
+    return c
+
+
+def switch(active, fn=None):
+    s = Gtk.Switch(active=bool(active))
+    if fn:
+        s.connect("notify::active", lambda w, _p: fn(w.get_active()))
+    return s
+
+
+def slider(value, lo, hi, step, fn=None, digits=0, width=220, on_release=False):
+    s = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, lo, hi, step)
+    s.set_value(value)
+    s.set_digits(digits)
+    s.set_size_request(width, -1)
+    s.set_value_pos(Gtk.PositionType.RIGHT)
+    no_wheel(s)
+    if fn:
+        if on_release:
+            s.connect("button-release-event", lambda w, _e: (fn(w.get_value()), False)[1])
+            s.connect("key-release-event", lambda w, _e: (fn(w.get_value()), False)[1])
+        else:
+            s.connect("value-changed", lambda w: fn(w.get_value()))
+    return s
+
+
+def spin(value, lo, hi, step, fn=None, digits=0):
+    s = Gtk.SpinButton.new_with_range(lo, hi, step)
+    s.set_value(value)
+    s.set_digits(digits)
+    no_wheel(s)
+    if fn:
+        s.connect("value-changed", lambda w: fn(w.get_value()))
+    return s
+
+
+def no_wheel(w):
+    """Scrolling the page shouldn't change sliders/combos you happen to pass over."""
+    w.connect("scroll-event", lambda *_: True)
+    return w
+
+
+def level(fraction, cool=False):
+    lb = Gtk.LevelBar(min_value=0, max_value=1)
+    lb.set_value(max(0.0, min(1.0, fraction)))
+    lb.set_size_request(160, -1)
+    for name in ("low", "high", "full"):
+        lb.remove_offset_value(name)
+    if cool:
+        cls(lb, "cool")
+    return lb
+
+
+def hideable(w):
+    """Hidden until set_visible(True), with everything inside it ready to show.
+    (show_all() skips a widget marked no-show-all, so its contents must be shown first.)"""
+    w.show_all()
+    w.set_no_show_all(True)
+    w.hide()
+    return w
+
+
+def scrolled(child):
+    sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+    sc.add(child)
+    return sc
+
+
+def page_box():
+    """Standard page body: padded vertical box inside a scroller."""
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+    body.set_margin_start(22)
+    body.set_margin_end(22)
+    body.set_margin_top(18)
+    body.set_margin_bottom(22)
+    cls(body, "page")
+    return body
+
+
+def confirm(parent, title, text, ok="Do it", danger=False):
+    d = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
+                          buttons=Gtk.ButtonsType.NONE, text=title)
+    d.format_secondary_text(text)
+    d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    b = d.add_button(ok, Gtk.ResponseType.OK)
+    cls(b, "danger" if danger else "go")
+    r = d.run()
+    d.destroy()
+    return r == Gtk.ResponseType.OK
+
+
+def keep_changes(parent, seconds=15):
+    """'Keep this display setup?' with a countdown. Returns True to keep."""
+    d = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
+                          buttons=Gtk.ButtonsType.NONE, text="Keep these display settings?")
+    d.add_button("Revert", Gtk.ResponseType.CANCEL)
+    cls(d.add_button("Keep", Gtk.ResponseType.OK), "go")
+    left = [seconds]
+
+    def tick():
+        left[0] -= 1
+        d.format_secondary_text(f"Going back in {left[0]} seconds if you don't answer.")
+        if left[0] <= 0:
+            d.response(Gtk.ResponseType.CANCEL)
+            return False
+        return True
+    d.format_secondary_text(f"Going back in {seconds} seconds if you don't answer.")
+    src = GLib.timeout_add(1000, tick)
+    r = d.run()
+    GLib.source_remove(src) if left[0] > 0 else None
+    d.destroy()
+    return r == Gtk.ResponseType.OK
+
+
+def fmt_secs(s):
+    s = int(s)
+    if s <= 0:
+        return "Never"
+    if s < 3600:
+        return f"{s // 60} min"
+    h, m = divmod(s // 60, 60)
+    return f"{h} h" + (f" {m} min" if m else "")
+
+
+class Page:
+    """Base for every tab. Subclasses fill self.body and may poll while visible."""
+    id = "page"
+    title = "Page"
+    icon = "applications-system"
+    poll_ms = 0
+
+    def __init__(self, app):
+        self.app = app
+        self.body = page_box()
+        self.widget = scrolled(self.body)
+        self._poll_src = None
+
+    def status(self, text):
+        self.app.say(text)
+
+    def shown(self):
+        self.refresh()
+        if self.poll_ms and not self._poll_src:
+            self._poll_src = GLib.timeout_add(self.poll_ms, self._tick)
+
+    def hidden(self):
+        if self._poll_src:
+            GLib.source_remove(self._poll_src)
+            self._poll_src = None
+
+    def _tick(self):
+        self.refresh()
+        return True
+
+    def refresh(self):
+        pass
+
+    def header(self, title, subtitle=None):
+        self.body.pack_start(label(title, "h1"), False, False, 0)
+        if subtitle:
+            self.body.pack_start(label(subtitle, "dim", wrap=True), False, False, 0)

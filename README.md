@@ -1,0 +1,144 @@
+# Jay's Tech Station
+
+**One friendly app for your Linux PC's hardware.** Drive health, USB sticks, Wi-Fi and your own hotspot, Bluetooth, graphics, power, displays, backups, your Android phone, a Wear OS watch, a VR headset, a gaming mouse, and a repair kit for fixing other people's computers. All in one window, with plain-English explanations instead of terminal commands.
+
+It's made for people who are **new to Linux**: everything a button does is explained right next to it, anything risky asks first, and nothing needs a terminal after the install.
+
+![Wi-Fi hotspot page](docs/screenshots/wifi-hotspot.png)
+
+> Built and used daily on **Linux Mint 22 (Cinnamon)**. It should work on Ubuntu, Zorin, Pop!_OS and other Debian/Ubuntu-based systems. Other distros: the app runs, but the installer can only install packages with `apt`.
+
+---
+
+## What's inside
+
+| Page | What it does |
+|---|---|
+| **Health** | Live CPU / GPU / drive temperatures, fans, memory, the apps using the most RAM. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
+| **Drives** | Every drive with free space and health (SMART). For USB sticks: speed test, **fake-capacity check**, write an ISO, make a **Ventoy** multi-boot stick, format, **wipe with a certificate**, and **rescue a dying drive** (ddrescue, with a live map). |
+| **Backups** | Timeshift system snapshots, plus versioned file backups to any USB drive that run by themselves when you plug it in. |
+| **Power** | Power profile, CPU turbo and speed limits, screen-off / sleep / lid, battery health. |
+| **Graphics** | For laptops with NVIDIA + Intel/AMD: switch GPU mode, run an app on the NVIDIA card, live GPU stats, tearing fixes. |
+| **Display** | Resolution, refresh rate, rotation, brightness, night light, color, and presets. Changes undo themselves after 15 s unless you keep them. |
+| **Restart into…** | Boot Windows **just once** (normal or Safe Mode), or go straight to BIOS/UEFI setup. Next start is Linux again. |
+| **Wi-Fi** | Your connection, and a **Hotspot** tab: share your PC's internet with your phone, watch or console, with a QR code to join. |
+| **Bluetooth** | Paired devices with battery levels, connect/disconnect, pick the built-in or USB adapter. |
+| **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
+| **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
+| **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
+| **Audio** | Output/input devices, per-app volume, and EQ presets (JamesDSP). |
+| **Mouse** | Pointer speed/acceleration for **any** mouse, plus DPI, buttons and lighting for mice that have a **driver** (anyone can add one, see below). |
+| **Controller** | PlayStation 4 controller (DS4 Hub add-on). |
+| **Capture** | HDMI capture cards: watch with low lag, record, instant replay. |
+| **Phone** | Your Android phone over USB: mirror it, send files, grab photos, and a "debloat list" that keeps apps you never use switched off. |
+| **Watch** | Wear OS watch (Galaxy Watch, Pixel Watch…) over Wi-Fi: file manager, screen & battery settings, apps, faces & tiles. |
+| **Android dev** | Install your own APK builds, live logs (logcat) for one app, crash finder, screenshots. |
+| **Phone Keys** | Your phone as a keyboard + touchpad for the PC (add-on). |
+| **VR Headset** | Meta Quest, Pico and other standalone headsets: sideload apps, mirror, grab clips. |
+| **Repair kit** | For people who fix computers: an ISO library synced to a Ventoy stick, read-only **client diagnostics** you run from the stick, and printable job reports and wipe certificates with your business name. |
+| **Settings** | Start at login, tray icon, accent color, text size, notifications, **drag-and-drop sidebar** (reorder pages, rename categories), back up / restore settings, add-ons. |
+
+Search (Ctrl+K) finds any setting on any page.
+
+<p>
+  <img src="docs/screenshots/drives.png" width="49%" alt="Drives page">
+  <img src="docs/screenshots/safety.png" width="49%" alt="Safety check page">
+</p>
+<p>
+  <img src="docs/screenshots/health.png" width="49%" alt="Health page">
+  <img src="docs/screenshots/watch.png" width="49%" alt="Watch page">
+</p>
+
+---
+
+## Install (about 5 minutes)
+
+You need: a PC running Linux Mint, Ubuntu or similar, and an internet connection.
+
+1. **Open a terminal.** On Mint: click the menu and type *Terminal*. (Or press `Ctrl` + `Alt` + `T`.)
+2. **Download Tech Station** by copying this line into the terminal and pressing Enter:
+   ```bash
+   git clone https://github.com/EagerGoose32/jays-tech-station.git ~/jays-tech-station
+   ```
+   No `git`? Run `sudo apt install git` first, or click the green **Code → Download ZIP** button on this page and unzip it into your home folder as `jays-tech-station`.
+3. **Run the installer:**
+   ```bash
+   cd ~/jays-tech-station && bash install.sh
+   ```
+   It asks for **your password** once (that's normal: it installs a few system packages and a small helper for things like formatting USB sticks). It also asks whether you want the add-ons; you can say no and add them later.
+4. That's it. **Jay's Tech Station** is now in your app menu, and its icon sits in the system tray.
+
+### Update
+```bash
+cd ~/jays-tech-station && git pull && bash install.sh
+```
+Your settings are kept.
+
+### Remove
+```bash
+cd ~/jays-tech-station && bash uninstall.sh
+```
+Add `--all` to also delete your settings. Your own files (reports, captures, backups) are never touched.
+
+### Add-ons
+These are separate little apps that plug into Tech Station's pages. Install any time from **Settings → Add-ons**, or:
+
+```bash
+bash install.sh --with wifi-hub      # swap between built-in Wi-Fi and a USB Wi-Fi adapter, live signal meters
+bash install.sh --with ds4-hub       # PlayStation 4 controller: speaker, lights, keybinds, mouse mode
+bash install.sh --with phone-keys    # use your Android phone as a keyboard + touchpad
+```
+
+**Phone Keys** also needs the phone app: grab `PhoneKeys.apk` from the [Releases page](https://github.com/EagerGoose32/jays-tech-station/releases), or build it yourself from `addons/phone-keys/android` with Android Studio.
+
+---
+
+## Is it safe?
+
+- **Anything that erases** (write ISO, format, wipe, fake-stick test) only works on **USB drives**. Your internal drives, and whatever Linux is running from, are refused, twice (in the app and again in the helper). USB drives over 512 GB are locked unless you tick "unlock". You type `ERASE` to confirm. Rescue only ever *reads* the drive it's rescuing.
+- **The root helper** (`/usr/local/libexec/jays-tech-station-helper`) only accepts a fixed list of actions, checks every argument and never runs a shell. You approve each use with your password (remembered for a few minutes).
+- **Restart into Windows** backs up Windows' boot settings before changing them, checks the change, and puts the original back if anything looks wrong. With BitLocker, the Safe Mode options refuse.
+- **Wardriving only listens.** It never joins, probes or attacks anything.
+- **Nothing is uploaded** unless you press an upload button (WiGLE) yourself. No tracking, no accounts.
+
+---
+
+## Add your own mouse
+
+Tech Station has a tiny driver system for gaming mice. A driver is one Python file. If yours isn't supported yet:
+
+* **Simple drivers**: list what the mouse can do (DPI steps, polling rate, lighting, buttons) and write two functions, `read()` and `apply()`. Tech Station builds the settings page for you.
+* **Custom drivers**: bring your own page (see `app/mice/venus/` for a full example with a clickable mouse diagram).
+
+Start here: **[docs/mouse-drivers.md](docs/mouse-drivers.md)**, and the template in [docs/examples/mouse_driver_template.py](docs/examples/mouse_driver_template.py). Drop your file into `~/.config/jays-tech-station/mice/`, press *Look again* on the Mouse page, done. Working driver? Please open a pull request so everyone with that mouse gets it!
+
+Supported so far: **UtechSmart Venus (wired)**.
+
+---
+
+## Trouble?
+
+| Problem | Try this |
+|---|---|
+| No tray icon | Cinnamon/MATE/Xfce show it out of the box. On GNOME, install the "AppIndicator" extension. The app still opens from the menu. |
+| "The Tech Station helper isn't installed" | Run `bash install.sh` again and type your password when asked. |
+| Mouse page says no permission | Press **Allow access**, then unplug the mouse and plug it back in. |
+| Hotspot won't start | You need two Wi-Fi cards (built-in + USB) or a cable for internet: one card can't be on Wi-Fi and host a hotspot at once. For 5 GHz, press **Set my region** once. |
+| Watch / phone over Wi-Fi can't connect | Public Wi-Fi blocks devices from seeing each other. Put them on your own hotspot (Wi-Fi → Hotspot). |
+| Something else | [Open an issue](https://github.com/EagerGoose32/jays-tech-station/issues) with what you clicked and what happened. Screenshots help! |
+
+---
+
+## Contributing
+
+This is a learning-friendly project: small, readable Python + GTK 3, no build step. See **[CONTRIBUTING.md](CONTRIBUTING.md)**. Good first contributions: a mouse driver, a translation of a confusing sentence into plainer English, or a fix for your distro.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The DS4 Hub add-on (`addons/ds4-hub/`) is GPL-3.0, see its own LICENSE.
+
+## Credits
+
+* UtechSmart Venus protocol: based on [Es00bac's MIT-licensed Venus Pro utility](https://github.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility).
+* Map tiles © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Wi-Fi positions: [beaconDB](https://beacondb.net) and [WiGLE](https://wigle.net).
+* [Ventoy](https://www.ventoy.net), [scrcpy](https://github.com/Genymobile/scrcpy), [GNU ddrescue](https://www.gnu.org/software/ddrescue/), [f3](https://github.com/AltraMayor/f3) and the many Linux tools this app puts a friendly face on.

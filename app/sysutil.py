@@ -1,0 +1,247 @@
+"""Tech Station: small system helpers shared by every page.
+
+Everything that touches the machine goes through here, so a test run
+(TECHSTATION_FAKE=<dir>) can feed canned output instead of real hardware.
+"""
+import json
+import os
+import shutil
+import subprocess
+import threading
+
+from gi.repository import GLib
+
+HOME = os.path.expanduser("~")
+CONF_DIR = os.path.join(HOME, ".config", "jays-tech-station")
+CONF_PATH = os.path.join(CONF_DIR, "config.json")
+HELPER = "/usr/local/libexec/jays-tech-station-helper"
+FAKE = os.environ.get("TECHSTATION_FAKE")  # test fixtures dir
+
+
+# ---------------------------------------------------------------- fake mode
+_fake_cmds = None
+
+
+def _fixtures():
+    global _fake_cmds
+    if _fake_cmds is None:
+        try:
+            with open(os.path.join(FAKE, "commands.json")) as f:
+                _fake_cmds = json.load(f)
+        except Exception:
+            _fake_cmds = {}
+    return _fake_cmds
+
+
+# ---------------------------------------------------------------- running things
+def run(cmd, timeout=10, env=None, input=None):
+    """Run a command, never raise. Returns (rc, stdout, stderr)."""
+    if FAKE:
+        key = " ".join(cmd)
+        for k, v in _fixtures().items():
+            if key == k or (k.endswith("*") and key.startswith(k[:-1])):
+                return (0, v, "") if isinstance(v, str) else tuple(v)
+        return 127, "", "fake: no fixture for " + key
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                           env=env, input=input)
+        return p.returncode, p.stdout, p.stderr
+    except FileNotFoundError:
+        return 127, "", f"{cmd[0]} isn't installed"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{cmd[0]} took too long"
+    except Exception as e:  # noqa: BLE001
+        return 1, "", str(e)
+
+
+def repair_dir(*parts):
+    """Where the Repair kit keeps reports, rescues, wipe records and diagnostics (Settings can change it)."""
+    base = os.path.expanduser(conf_get("repair_docs") or os.path.join(HOME, "Documents", "Repair Kit"))
+    return os.path.join(base, *parts)
+
+
+def bus_of(sys_path):
+    """'usb', 'pci', … for a /sys device (e.g. /sys/class/net/wlan0/device)."""
+    if FAKE:
+        return read(sys_path + "/bus_name")
+    p = os.path.realpath(os.path.join(sys_path, "subsystem"))
+    return os.path.basename(p) if os.path.exists(p) else ""
+
+
+def nic_name(dev):
+    """A friendly name for a Wi-Fi card: 'USB adapter' or 'Built-in'."""
+    return "USB adapter" if bus_of(f"/sys/class/net/{dev}/device") == "usb" else "Built-in"
+
+
+def have(prog):
+    return FAKE is not None or shutil.which(prog) is not None
+
+
+def read(path, default=""):
+    if FAKE:
+        p = os.path.join(FAKE, "fs", path.lstrip("/"))
+        try:
+            with open(p) as f:
+                return f.read().strip()
+        except OSError:
+            return default
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def exists(path):
+    if FAKE:
+        return os.path.exists(os.path.join(FAKE, "fs", path.lstrip("/")))
+    return os.path.exists(path)
+
+
+def listdir(path):
+    base = os.path.join(FAKE, "fs", path.lstrip("/")) if FAKE else path
+    try:
+        return sorted(os.listdir(base))
+    except OSError:
+        return []
+
+
+def background(work, done=None):
+    """Run work() in a thread, then done(result) back on the GTK thread."""
+    def go():
+        try:
+            res = work()
+        except Exception as e:  # noqa: BLE001
+            res = e
+        if done:
+            GLib.idle_add(lambda: (done(res), False)[1])
+    threading.Thread(target=go, daemon=True).start()
+
+
+def helper(*args):
+    """Run a root action through the Tech Station helper (asks for your password once,
+    then remembers it for a few minutes). Returns (ok, message)."""
+    if FAKE:
+        return True, "fake: " + " ".join(args)
+    if not os.path.exists(HELPER):
+        return False, ("The Tech Station helper isn't installed. In a terminal: "
+                       "cd ~/Downloads/jays-tech-station && bash install.sh")
+    rc, out, err = run(["pkexec", HELPER, *args], timeout=600)
+    if rc in (126, 127):  # pkexec: dialog dismissed / not authorized
+        return False, "Cancelled (no password given)."
+    msg = (out.strip() or err.strip()).splitlines()
+    return rc == 0, (msg[-1] if msg else ("Done." if rc == 0 else f"Failed ({rc})."))
+
+
+# ---------------------------------------------------------------- settings
+def load_conf():
+    try:
+        with open(CONF_PATH) as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+_conf_lock = threading.RLock()
+
+
+def save_conf(cfg):
+    os.makedirs(CONF_DIR, exist_ok=True)
+    with _conf_lock:  # pages save from background threads too
+        tmp = f"{CONF_PATH}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(cfg, f, indent=2)
+        os.replace(tmp, CONF_PATH)
+
+
+def conf_get(key, default=None):
+    return load_conf().get(key, default)
+
+
+def conf_set(key, value):
+    with _conf_lock:
+        cfg = load_conf()
+        cfg[key] = value
+        save_conf(cfg)
+
+
+# ---------------------------------------------------------------- gsettings
+_settings = {}
+
+
+def gsettings(schema):
+    """Gio.Settings for a schema, or None if it doesn't exist here."""
+    from gi.repository import Gio
+    if schema in _settings:
+        return _settings[schema]
+    src = Gio.SettingsSchemaSource.get_default()
+    s = None
+    if src and src.lookup(schema, True):
+        s = Gio.Settings.new(schema)
+    _settings[schema] = s
+    return s
+
+
+def key_range(settings, key):
+    """('enum', [values]) / ('range', (lo, hi)) / ('type', None) for a gsettings key."""
+    try:
+        r = settings.props.settings_schema.get_key(key).get_range().unpack()
+        return r[0], r[1]
+    except Exception:  # noqa: BLE001
+        return "type", None
+
+
+def stream(cmd, on_line, done=None, env=None):
+    """Run cmd, hand each output line (stdout+stderr, \\r or \\n split) to on_line on the
+    GTK thread, then done(returncode). Returns the Popen so callers can cancel."""
+    import subprocess as sp
+    if FAKE:
+        GLib.idle_add(lambda: (on_line("fake: " + " ".join(cmd)), done and done(0), False)[2])
+        return None
+    try:
+        p = sp.Popen(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, env=env, bufsize=0)
+    except OSError as e:
+        msg = str(e)
+        GLib.idle_add(lambda: (on_line(msg), done and done(127), False)[2])
+        return None
+
+    def pump():
+        buf = b""
+        while True:
+            ch = p.stdout.read(1)
+            if not ch:
+                break
+            if ch in (b"\r", b"\n"):
+                if buf.strip():
+                    line = buf.decode("utf-8", "replace")
+                    GLib.idle_add(lambda l=line: (on_line(l), False)[1])
+                buf = b""
+            else:
+                buf += ch
+        if buf.strip():
+            line = buf.decode("utf-8", "replace")
+            GLib.idle_add(lambda l=line: (on_line(l), False)[1])
+        rc = p.wait()
+        if done:
+            GLib.idle_add(lambda: (done(rc), False)[1])
+    threading.Thread(target=pump, daemon=True).start()
+    return p
+
+
+def helper_stream(args, on_line, done=None):
+    """Like helper(), but streams progress lines (for long jobs like writing an ISO)."""
+    if not os.path.exists(HELPER) and not FAKE:
+        # report on the next loop turn, so the caller has finished setting up its job first
+        msg = ("The Tech Station helper isn't installed. In a terminal: "
+               "cd ~/Downloads/jays-tech-station && bash install.sh")
+        GLib.idle_add(lambda: (on_line(msg), done and done(1), False)[2])
+        return None
+    return stream(["pkexec", HELPER, *args], on_line, done)
+
+
+def human(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1000

@@ -1,0 +1,11 @@
+[Unit]
+Description=Tech Station: restore saved CPU settings, and switch Windows back out of a one-time Safe Mode
+After=power-profiles-daemon.service thermald.service local-fs.target
+RequiresMountsFor=/boot/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/jays-tech-station-helper restore
+
+[Install]
+WantedBy=multi-user.target

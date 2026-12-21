@@ -1,0 +1,42 @@
+# Contributing
+
+Thanks for helping! This project is meant to be friendly for people learning Linux and Python, so small pull requests are very welcome.
+
+## Getting set up
+
+```bash
+git clone https://github.com/EagerGoose32/jays-tech-station.git
+cd jays-tech-station
+bash install.sh            # installs the app from your copy
+```
+
+After changing code, run `bash install.sh --yes` again (it's quick) or start it straight from the folder:
+
+```bash
+python3 app/techstation.py
+```
+
+## How the code is laid out
+
+| Where | What |
+|---|---|
+| `app/techstation.py` | The window, sidebar, tray icon and startup |
+| `app/pages/` | One file per page. Each is a `ui.Page` with `refresh()` (and optionally `poll_ms`) |
+| `app/*.py` | Logic that pages share (drives, Wi-Fi, hotspot, wardriving, adb…) |
+| `app/ui.py` | Colors (CSS) and little widget helpers (`ui.card`, `ui.button`, `ui.switch`…) |
+| `app/sysutil.py` | Running commands (`su.run`), settings (`su.conf_get/conf_set`), the root helper (`su.helper`) |
+| `app/mice/` | Mouse drivers (see docs/mouse-drivers.md) |
+| `root/jays-tech-station-helper` | The only thing that runs as root. Every action is whitelisted and argument-checked |
+| `addons/` | Separate apps the installer can add: Wi-Fi Hub, DS4 Hub (GPL-3.0), Phone Keys |
+
+## Ground rules
+
+* **Plain English in the UI.** Write for someone who's used Linux for a week. Say what a button does and what happens if it goes wrong.
+* **Never risk data without asking.** Destructive actions need a clear confirmation, and must re-check what they're about to touch.
+* **Root stays tiny.** New root actions go in the helper as a fixed verb with validated arguments, never a shell string.
+* **No phoning home.** Nothing gets uploaded unless the user presses a button that says so.
+* Run `python3 -m pyflakes app root/jays-tech-station-helper` before sending a PR.
+
+## Testing without the hardware
+
+Set `TECHSTATION_FAKE=/path/to/fixtures` and the app reads canned command output from `commands.json` in that folder instead of running real commands (see `sysutil.run`). Handy for screenshots and for pages about hardware you don't own.

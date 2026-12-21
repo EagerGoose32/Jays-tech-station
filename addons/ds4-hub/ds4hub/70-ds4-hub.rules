@@ -1,0 +1,5 @@
+# Lets whoever is sitting at the computer use a DualShock 4 (sound, lights, buttons) without root.
+KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="05c4", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="09cc", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0005:054C:05C4.*", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0005:054C:09CC.*", MODE="0660", TAG+="uaccess"
