@@ -9,7 +9,7 @@ DEFAULT = [
     {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "graphics", "display",
                                                  "boot"]},
     {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "wardrive", "safety", "channels"]},
-    {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "controller", "capture"]},
+    {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture"]},
     {"id": "phonevr", "name": "Phone & VR", "pages": ["phone", "watch", "androiddev", "keys", "quest"]},
     {"id": "work", "name": "Work", "pages": ["repairkit"]},
     {"id": "hub", "name": "Tech Station", "pages": ["settings"]},

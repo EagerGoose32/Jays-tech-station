@@ -26,6 +26,8 @@ python3 app/techstation.py
 | `app/ui.py` | Colors (CSS) and little widget helpers (`ui.card`, `ui.button`, `ui.switch`…) |
 | `app/sysutil.py` | Running commands (`su.run`), settings (`su.conf_get/conf_set`), the root helper (`su.helper`) |
 | `app/mice/` | Mouse drivers (see docs/mouse-drivers.md) |
+| `app/keyboards/` | Keyboard lighting (OpenRGB client, drivers), key changes, shortcuts (see docs/keyboards.md) |
+| `app/hiddev.py` | Shared /dev/hidraw helpers for mouse and keyboard drivers |
 | `root/jays-tech-station-helper` | The only thing that runs as root. Every action is whitelisted and argument-checked |
 | `addons/` | Separate apps the installer can add: Wi-Fi Hub, DS4 Hub (GPL-3.0), Phone Keys |
 

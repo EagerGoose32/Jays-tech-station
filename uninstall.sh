@@ -19,9 +19,17 @@ if [[ -f /etc/jays-tech-station/windows-safeboot.json ]]; then   # don't leave W
     echo "!! Couldn't take Windows out of Safe Mode. In Windows: msconfig > Boot > untick Safe boot."
   sudo efibootmgr --delete-bootnext >/dev/null 2>&1 || true
 fi
+PIDF="$HOME/.cache/jays-tech-station/openrgb.pid"   # the OpenRGB Tech Station started (OpenRGB itself stays installed)
+[[ -f "$PIDF" ]] && kill -- -"$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"
 sudo rm -f /usr/local/libexec/jays-tech-station-helper \
            /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy \
-           /etc/udev/rules.d/70-jays-tech-station-mice.rules
+           /etc/udev/rules.d/70-jays-tech-station-mice.rules \
+           /etc/udev/rules.d/70-jays-tech-station-keyboards.rules
+if [[ -f /etc/udev/hwdb.d/70-jays-tech-station-keys.hwdb ]]; then   # key changes made on the Keyboard page
+  sudo rm -f /etc/udev/hwdb.d/70-jays-tech-station-keys.hwdb /etc/jays-tech-station/keymaps.json
+  sudo systemd-hwdb update && sudo udevadm trigger --subsystem-match=input --action=change || true
+  echo "Your keys are back to normal."
+fi
 sudo systemctl disable jays-tech-station-restore.service 2>/dev/null || true
 sudo rm -f /etc/systemd/system/jays-tech-station-restore.service /etc/jays-tech-station/power.json
 sudo systemctl daemon-reload

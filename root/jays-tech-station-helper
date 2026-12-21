@@ -31,6 +31,11 @@ to a shell:
   boot-cancel                      cancel a pending one-time boot
   firewall on|off                  ufw: block incoming (your own hotspot and Phone Keys over it stay allowed)
   mouse-access VID:PID…            let the desktop user change these mice's settings (udev rule)
+  hid-access VID:PID…              same for keyboards (hidraw + USB nodes, so OpenRGB can light them)
+  key-remap set KBD SC=KEY…        change what keys do on one keyboard (system key database, hwdb)
+  key-remap clear KBD              put that keyboard's keys back to normal
+                                   KBD is bBBBB:VVVV:PPPP (bus:vendor:product) or atkbd (built-in)
+  key-scan /dev/input/eventN SECS  wait for ONE key press on that keyboard and print its scancode
   wifi-region CC                   set the Wi-Fi country (e.g. US) now and at boot, so hotspots can use 5 GHz
   timeshift-list                   list system snapshots
   timeshift-create COMMENT         take a system snapshot now
@@ -877,6 +882,89 @@ def main(argv):
         run("udevadm", "control", "--reload-rules", check=False)
         run("udevadm", "trigger", "--subsystem-match=hidraw", check=False)
         print(f"Mouse access allowed for {len(have)} mouse model(s).")
+
+    elif verb == "hid-access" and args and all(re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", a) for a in args):
+        rules = "/etc/udev/rules.d/70-jays-tech-station-keyboards.rules"
+        have = set()
+        if os.path.exists(rules):
+            have = set(re.findall(r'KERNEL=="hidraw\*", ATTRS\{idVendor\}=="([0-9a-f]{4})", '
+                                  r'ATTRS\{idProduct\}=="([0-9a-f]{4})"', read(rules) or ""))
+        have |= {tuple(a.split(":")) for a in args}
+        os.makedirs("/etc/udev/rules.d", exist_ok=True)
+        lines = ["# Jay's Tech Station: let the logged-in user light these keyboards (hidraw + USB)"]
+        for v, p in sorted(have):
+            lines.append(f'KERNEL=="hidraw*", ATTRS{{idVendor}}=="{v}", ATTRS{{idProduct}}=="{p}", TAG+="uaccess"')
+            lines.append(f'SUBSYSTEM=="usb", ATTR{{idVendor}}=="{v}", ATTR{{idProduct}}=="{p}", TAG+="uaccess"')
+        write(rules, "\n".join(lines) + "\n")
+        run("udevadm", "control", "--reload-rules", check=False)
+        run("udevadm", "trigger", "--subsystem-match=hidraw", check=False)
+        run("udevadm", "trigger", "--subsystem-match=usb", check=False)
+        print(f"Lighting access allowed for {len(have)} keyboard model(s).")
+
+    elif verb == "key-remap" and len(args) >= 2 and args[0] in ("set", "clear") \
+            and re.fullmatch(r"b[0-9a-f]{4}:[0-9a-f]{4}:[0-9a-f]{4}|atkbd", args[1]) \
+            and (args[0] == "clear" and len(args) == 2 or args[0] == "set" and 3 <= len(args) <= 130) \
+            and all(re.fullmatch(r"[0-9a-f]{1,8}=[a-z0-9_]{1,24}", a) for a in args[2:]):
+        keymaps = f"{SAVE_DIR}/keymaps.json"
+        try:
+            cur = json.loads(read(keymaps) or "{}")
+        except ValueError:
+            cur = {}
+        if args[0] == "set":
+            cur[args[1]] = dict(a.split("=", 1) for a in args[2:])
+        else:
+            cur.pop(args[1], None)
+        out = ["# Jay's Tech Station: key changes (made on its Keyboard page). Delete this file to undo them all.",
+               ""]
+        for kbd, keys in sorted(cur.items()):
+            if kbd == "atkbd":
+                out.append("evdev:atkbd:*")
+            else:
+                b, v, p = kbd[1:].split(":")
+                out.append(f"evdev:input:b{b.upper()}v{v.upper()}p{p.upper()}*")
+            out += [f" KEYBOARD_KEY_{sc}={key}" for sc, key in sorted(keys.items())] + [""]
+        os.makedirs(SAVE_DIR, exist_ok=True)
+        write(keymaps, json.dumps(cur, indent=1) + "\n")
+        os.chmod(keymaps, 0o644)
+        hwdb = "/etc/udev/hwdb.d/70-jays-tech-station-keys.hwdb"
+        os.makedirs("/etc/udev/hwdb.d", exist_ok=True)
+        if cur:
+            write(hwdb, "\n".join(out))
+        elif os.path.exists(hwdb):
+            os.remove(hwdb)
+        run("systemd-hwdb", "update")
+        run("udevadm", "trigger", "--subsystem-match=input", "--action=change", check=False)
+        n = len(cur.get(args[1], {}))
+        print(f"Saved: {n} key change(s) on that keyboard. They work now and after restarts." if n
+              else "That keyboard's keys are back to normal.")
+
+    elif verb == "key-scan" and len(args) == 2 and re.fullmatch(r"/dev/input/event\d{1,3}", args[0]) \
+            and args[1].isdigit() and 1 <= int(args[1]) <= 15:
+        # read-only, one key press, then stop: prints the scancode the key database needs
+        import select
+        import struct
+        import time
+        size = struct.calcsize("llHHi")
+        try:
+            fd = os.open(args[0], os.O_RDONLY | os.O_NONBLOCK)
+        except OSError as e:
+            die(f"Couldn't open that keyboard ({e.strerror}). Unplugged? Press Look again.")
+        scan, end = None, time.time() + int(args[1])
+        try:
+            while time.time() < end:
+                if not select.select([fd], [], [], max(0.0, end - time.time()))[0]:
+                    continue
+                data = os.read(fd, size * 64)
+                for i in range(0, len(data) - size + 1, size):
+                    _s, _u, typ, code, val = struct.unpack("llHHi", data[i:i + size])
+                    if typ == 4 and code == 4:          # EV_MSC / MSC_SCAN comes just before the key
+                        scan = val & 0xFFFFFFFF
+                    elif typ == 1 and val == 1 and scan is not None:  # EV_KEY, pressed
+                        print(f"SCAN={scan:x} KEY={code}")
+                        return
+        finally:
+            os.close(fd)
+        die("No key press seen in time. Try again.")
 
     elif verb == "wifi-region" and len(args) == 1 and re.fullmatch(r"[A-Z]{2}", args[0]):
         # Linux won't start a hotspot on 5 GHz until it knows which country's rules apply

@@ -4,7 +4,7 @@
   jays-tech-station                 open the window
   jays-tech-station --tray          start in the tray (used at login)
   jays-tech-station --page mouse    open on a page (health, drives, repairkit, network, bluetooth,
-                           audio, display, graphics, power, mouse, controller, keys,
+                           audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
                            channels, androiddev)
 """
@@ -30,7 +30,7 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -775,6 +775,7 @@ class App(Gtk.Application):
         from pages.health import HealthPage
         from pages.keys import KeysPage
         from pages.mouse import MousePage
+        from pages.keyboard import KeyboardPage
         from pages.power import PowerPage
         from pages.drives import DrivesPage
         from pages.repairkit import RepairKitPage
@@ -795,6 +796,7 @@ class App(Gtk.Application):
                 "bluetooth": lambda: BluetoothPage(self),
                 "controller": lambda: embed.ds4_page(self),
                 "mouse": lambda: MousePage(self),
+                "keyboard": lambda: KeyboardPage(self),
                 "graphics": lambda: GraphicsPage(self),
                 "power": lambda: PowerPage(self),
                 "display": lambda: DisplayPage(self),
@@ -874,6 +876,11 @@ class App(Gtk.Application):
 
     def _login_tasks(self):
         """At login: reapply things that don't survive a logout."""
+        try:
+            import keyboards
+            keyboards.restore_at_login()  # lighting + the Scroll Lock trick (runs in its own thread)
+        except Exception as e:  # noqa: BLE001
+            print("login tasks (keyboard):", e)
         try:
             from pages.graphics import reapply_at_login
             reapply_at_login()

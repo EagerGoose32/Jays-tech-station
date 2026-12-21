@@ -28,6 +28,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
 | **Audio** | Output/input devices, per-app volume, and EQ presets (JamesDSP). |
 | **Mouse** | Pointer speed/acceleration for **any** mouse, plus DPI, buttons and lighting for mice that have a **driver** (anyone can add one, see below). |
+| **Keyboard** | RGB lighting for hundreds of keyboards (through OpenRGB, set up for you) with effects and a **paint-your-keys** editor, **shortcuts that run stuff** (open an app, type text, run a command), **change or switch off any key** (works everywhere, even in games), Caps Lock fixes, typing speed. |
 | **Controller** | PlayStation 4 controller (DS4 Hub add-on). |
 | **Capture** | HDMI capture cards: watch with low lag, record, instant replay. |
 | **Phone** | Your Android phone over USB: mirror it, send files, grab photos, and a "debloat list" that keeps apps you never use switched off. |
@@ -47,6 +48,10 @@ Search (Ctrl+K) finds any setting on any page.
 <p>
   <img src="docs/screenshots/health.png" width="49%" alt="Health page">
   <img src="docs/screenshots/watch.png" width="49%" alt="Watch page">
+</p>
+<p>
+  <img src="docs/screenshots/keyboard.png" width="49%" alt="Keyboard page: paint your keys">
+  <img src="docs/screenshots/keyboard-keys.png" width="49%" alt="Keyboard page: shortcuts and key changes">
 </p>
 
 ---
@@ -98,14 +103,17 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Anything that erases** (write ISO, format, wipe, fake-stick test) only works on **USB drives**. Your internal drives, and whatever Linux is running from, are refused, twice (in the app and again in the helper). USB drives over 512 GB are locked unless you tick "unlock". You type `ERASE` to confirm. Rescue only ever *reads* the drive it's rescuing.
 - **The root helper** (`/usr/local/libexec/jays-tech-station-helper`) only accepts a fixed list of actions, checks every argument and never runs a shell. You approve each use with your password (remembered for a few minutes).
 - **Restart into Windows** backs up Windows' boot settings before changing them, checks the change, and puts the original back if anything looks wrong. With BitLocker, the Safe Mode options refuse.
+- **OpenRGB** (keyboard lighting) only runs for this PC. If your OpenRGB can't be limited to this PC, Tech Station won't start it unless the firewall is on.
 - **Wardriving only listens.** It never joins, probes or attacks anything.
 - **Nothing is uploaded** unless you press an upload button (WiGLE) yourself. No tracking, no accounts.
 
 ---
 
-## Add your own mouse
+## Add your own mouse or keyboard
 
-Tech Station has a tiny driver system for gaming mice. A driver is one Python file. If yours isn't supported yet:
+**Keyboards:** most RGB keyboards just work through OpenRGB (the Keyboard page installs and runs it for you). For the rest there's a keyboard driver system just like the mouse one: see **[docs/keyboards.md](docs/keyboards.md)** and [docs/examples/keyboard_driver_template.py](docs/examples/keyboard_driver_template.py); drop your file into `~/.config/jays-tech-station/keyboards/`.
+
+**Mice:** Tech Station has a tiny driver system for gaming mice. A driver is one Python file. If yours isn't supported yet:
 
 * **Simple drivers**: list what the mouse can do (DPI steps, polling rate, lighting, buttons) and write two functions, `read()` and `apply()`. Tech Station builds the settings page for you.
 * **Custom drivers**: bring your own page (see `app/mice/venus/` for a full example with a clickable mouse diagram).
@@ -122,6 +130,7 @@ Supported so far: **UtechSmart Venus (wired)**.
 |---|---|
 | No tray icon | Cinnamon/MATE/Xfce show it out of the box. On GNOME, install the "AppIndicator" extension. The app still opens from the menu. |
 | "The Tech Station helper isn't installed" | Run `bash install.sh` again and type your password when asked. |
+| RGB keyboard not showing up | Keyboard page: **Allow lighting access** next to it, unplug/replug, **Start it in the background**, **Look again**. Cheap rainbow board stays dark? Flip the **Scroll Lock** trick. More in [docs/keyboards.md](docs/keyboards.md). |
 | Mouse page says no permission | Press **Allow access**, then unplug the mouse and plug it back in. |
 | Hotspot won't start | You need two Wi-Fi cards (built-in + USB) or a cable for internet: one card can't be on Wi-Fi and host a hotspot at once. For 5 GHz, press **Set my region** once. |
 | Watch / phone over Wi-Fi can't connect | Public Wi-Fi blocks devices from seeing each other. Put them on your own hotspot (Wi-Fi → Hotspot). |

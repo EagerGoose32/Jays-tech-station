@@ -65,6 +65,8 @@ command -v efibootmgr >/dev/null || NEED+=(efibootmgr)        # restart into Win
 /usr/bin/python3 -c 'import hivex' 2>/dev/null || NEED+=(python3-hivex)   # Windows Safe Mode switch
 command -v ddrescue >/dev/null || NEED+=(gddrescue)           # rescue a dying drive
 command -v qrencode >/dev/null || NEED+=(qrencode)            # hotspot QR code
+command -v xdotool >/dev/null || NEED+=(xdotool)              # keyboard shortcuts that type text
+command -v xset >/dev/null || NEED+=(x11-xserver-utils)       # Scroll Lock backlight trick
 if ((${#NEED[@]})); then
   if command -v apt-get >/dev/null; then
     echo "     Installing: ${NEED[*]}"
