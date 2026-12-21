@@ -7,7 +7,7 @@
                            audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
                            channels, androiddev, devlogs, devapp, devtools,
-                           jobs, customers, repairkit, transfer)
+                           jobs, customers, repairkit, transfer, netwatch, sniffer)
 """
 import os
 import sys
@@ -31,7 +31,7 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -798,6 +798,8 @@ class App(Gtk.Application):
         from pages.devtools import DevToolsPage
         from pages.channels import ChannelsPage
         from pages.settings import SettingsPage
+        from pages.netwatch import NetWatchPage
+        from pages.sniffer import SnifferPage
         made = {"health": lambda: HealthPage(self),
                 "network": lambda: embed.wifi_page(self),
                 "bluetooth": lambda: BluetoothPage(self),
@@ -827,6 +829,8 @@ class App(Gtk.Application):
                 "devapp": lambda: DevAppPage(self),
                 "devtools": lambda: DevToolsPage(self),
                 "channels": lambda: ChannelsPage(self),
+                "netwatch": lambda: NetWatchPage(self),
+                "sniffer": lambda: SnifferPage(self),
                 "settings": lambda: SettingsPage(self)}
         # add-ons you haven't installed don't get a page (Settings → Add-ons lists them)
         from pages.keys import installed as keys_installed

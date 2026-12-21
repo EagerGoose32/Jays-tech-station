@@ -67,6 +67,8 @@ command -v ddrescue >/dev/null || NEED+=(gddrescue)           # rescue a dying d
 command -v qrencode >/dev/null || NEED+=(qrencode)            # hotspot QR code
 command -v xdotool >/dev/null || NEED+=(xdotool)              # keyboard shortcuts that type text
 command -v xset >/dev/null || NEED+=(x11-xserver-utils)       # Scroll Lock backlight trick
+command -v tcpdump >/dev/null || NEED+=(tcpdump)              # save .pcap captures for Wireshark
+command -v fping >/dev/null || NEED+=(fping)                  # fast "who is on my network" scan
 if ((${#NEED[@]})); then
   if command -v apt-get >/dev/null; then
     echo "     Installing: ${NEED[*]}"
@@ -85,6 +87,8 @@ say "2/6  Root helper and permissions (asks for your password)"
 sudo install -d -o root -g root -m 755 /usr/local/libexec
 sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-helper" "$HELPER" \
   || { echo "     ✗ Couldn't install the root helper (wrong password?). Run this again."; exit 1; }
+sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-netmon" /usr/local/libexec/jays-tech-station-netmon \
+  || echo "     (couldn't install the network engine; the sniffer and Network watch won't work)"
 sudo install -o root -g root -m 644 "$HERE/root/io.github.eagergoose32.jaystechstation.policy" \
   /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy
 sudo install -o root -g root -m 644 "$HERE/root/jays-tech-station-restore.service" /etc/systemd/system/jays-tech-station-restore.service

@@ -22,6 +22,7 @@ fi
 PIDF="$HOME/.cache/jays-tech-station/openrgb.pid"   # the OpenRGB Tech Station started (OpenRGB itself stays installed)
 [[ -f "$PIDF" ]] && kill -- -"$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"
 sudo rm -f /usr/local/libexec/jays-tech-station-helper \
+           /usr/local/libexec/jays-tech-station-netmon \
            /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy \
            /etc/udev/rules.d/70-jays-tech-station-mice.rules \
            /etc/udev/rules.d/70-jays-tech-station-keyboards.rules
@@ -33,6 +34,7 @@ fi
 sudo systemctl disable jays-tech-station-restore.service 2>/dev/null || true
 sudo rm -f /etc/systemd/system/jays-tech-station-restore.service /etc/jays-tech-station/power.json
 sudo systemctl daemon-reload
+sudo rm -rf /run/jays-tech-station
 sudo udevadm control --reload-rules
 [[ "${1:-}" == "--all" ]] && rm -rf "$CONF"
 echo "Jay's Tech Station removed."

@@ -37,6 +37,13 @@ to a shell:
                                    KBD is bBBBB:VVVV:PPPP (bus:vendor:product) or atkbd (built-in)
   key-scan /dev/input/eventN SECS  wait for ONE key press on that keyboard and print its scancode
   wifi-region CC                   set the Wi-Fi country (e.g. US) now and at boot, so hotspots can use 5 GHz
+  net-sniff IFACE [FILTER…]         live packet summary on IFACE (read-only). Filter words: host IP,
+                                   port N, tcp, udp, icmp, dns, arp
+  net-capture IFACE FILE SECS [F…] save a .pcap of IFACE for Wireshark (read-only)
+  net-watch IFACE SELFIP GW        measure/limit chosen devices on your OWN LAN (reads the control
+                                   file); ARP man-in-the-middle, local subnet only, heals on exit
+  net-set IP watch|pause|throttle [KBPS]   manage one device (writes the control file)
+  net-clear                        stop managing every device
   timeshift-list                   list system snapshots
   timeshift-create COMMENT         take a system snapshot now
 Drive actions only ever touch a USB disk whose path, serial and exact size all
@@ -53,12 +60,23 @@ import sys
 
 PSTATE = "/sys/devices/system/cpu/intel_pstate"
 SAVE_DIR = "/etc/jays-tech-station"
+NETMON = "/usr/local/libexec/jays-tech-station-netmon"
+RUN_DIR = "/run/jays-tech-station"
 SAVE = f"{SAVE_DIR}/power.json"
 EPP = {"default", "performance", "balance_performance", "balance_power", "power"}
 ZRAM_CONF = "/etc/systemd/zram-generator.conf"
 ZRAM_SYSCTL = "/etc/sysctl.d/99-jays-tech-station-zram.conf"
 OOM_DEFAULTS = "/etc/default/earlyoom"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive", "LANG": "C.UTF-8"}
+
+
+def valid_ip(s):
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(s)
+    except ValueError:
+        return False
+    return a.version == 4 and (a.is_private or a.is_link_local)
 
 
 def die(msg, code=1):
@@ -973,6 +991,50 @@ def main(argv):
         write("/etc/modprobe.d/jays-tech-station-wifi-region.conf",
               f"# Tech Station: Wi-Fi rules for your country (lets hotspots use 5 GHz)\noptions cfg80211 ieee80211_regdom={args[0]}\n")
         print(f"Wi-Fi region set to {args[0]} (now and after reboots).")
+
+    elif verb == "net-sniff" and args and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
+            and all(re.fullmatch(r"[A-Za-z0-9_.:-]{1,40}", a) for a in args[1:]):
+        os.execv(NETMON, [NETMON, "sniff", *args])
+
+    elif verb == "net-capture" and len(args) >= 3 and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
+            and args[2].isdigit() and 1 <= int(args[2]) <= 600 \
+            and all(re.fullmatch(r"[A-Za-z0-9_.:-]{1,40}", a) for a in args[3:]):
+        path = os.path.abspath(args[1])
+        if not path.endswith(".pcap") or ".." in args[1]:
+            die("The capture file must be a .pcap path with no '..'.")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.execv(NETMON, [NETMON, "capture", args[0], path, args[2], *args[3:]])
+
+    elif verb == "net-watch" and len(args) == 3 and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
+            and all(valid_ip(a) for a in args[1:]):
+        os.makedirs(RUN_DIR, exist_ok=True)
+        os.chmod(RUN_DIR, 0o700)
+        ctl = os.path.join(RUN_DIR, "netwatch.json")
+        if not os.path.exists(ctl):
+            write(ctl, "{}")
+        os.execv(NETMON, [NETMON, "watch", args[0], args[1], args[2], ctl])
+
+    elif verb == "net-set" and len(args) >= 2 and valid_ip(args[0]) \
+            and args[1] in ("watch", "pause", "throttle") \
+            and (len(args) == 2 or (len(args) == 3 and args[2].isdigit() and 8 <= int(args[2]) <= 100000)):
+        os.makedirs(RUN_DIR, exist_ok=True)
+        os.chmod(RUN_DIR, 0o700)
+        ctl = os.path.join(RUN_DIR, "netwatch.json")
+        try:
+            cur = json.loads(read(ctl) or "{}")
+        except ValueError:
+            cur = {}
+        if len(cur) >= 64 and args[0] not in cur:
+            die("That's a lot of devices at once; manage fewer.")
+        cur[args[0]] = {"mode": args[1], "kbps": int(args[2]) if len(args) == 3 else 0}
+        write(ctl, json.dumps(cur))
+        os.chmod(ctl, 0o600)
+        print(f"{args[0]}: {args[1]}.")
+
+    elif verb == "net-clear" and not args:
+        ctl = os.path.join(RUN_DIR, "netwatch.json")
+        write(ctl, "{}")
+        print("Not managing any devices.")
 
     elif verb == "timeshift-list" and not args:
         p = run("timeshift", "--list", "--scripted", check=False)

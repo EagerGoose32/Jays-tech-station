@@ -23,6 +23,8 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Restart into…** | Boot Windows **just once** (normal or Safe Mode), or go straight to BIOS/UEFI setup. Next start is Linux again. |
 | **Wi-Fi** | Your connection, and a **Hotspot** tab: share your PC's internet with your phone, watch or console, with a QR code to join. |
 | **Bluetooth** | Paired devices with battery levels, connect/disconnect, pick the built-in or USB adapter. |
+| **Network watch** | Who's on your Wi‑Fi (IP, MAC, maker, name), how much data each device is using live, and — on a network you own — **pause or slow a device that's hogging the connection**. Locked behind a "this is my network" confirmation; refuses on public/guest Wi‑Fi. |
+| **Packet sniffer** | A live summary of the traffic this PC can see (top talkers, protocols, DNS names), and **save a .pcap for Wireshark**. Read‑only. |
 | **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
 | **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
 | **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
@@ -66,6 +68,9 @@ Search (Ctrl+K) finds any setting on any page.
 <p>
   <img src="docs/screenshots/jobs.png" width="49%" alt="Repair kit: job with before/after and house-call rules">
   <img src="docs/screenshots/job-report.png" width="49%" alt="Printed job report with before &amp; after">
+</p>
+<p>
+  <img src="docs/screenshots/network-watch.png" width="98%" alt="Network watch: per-device bandwidth, pause and slow">
 </p>
 
 More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
@@ -119,6 +124,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Anything that erases** (write ISO, format, wipe, fake-stick test) only works on **USB drives**. Your internal drives, and whatever Linux is running from, are refused, twice (in the app and again in the helper). USB drives over 512 GB are locked unless you tick "unlock". You type `ERASE` to confirm. Rescue only ever *reads* the drive it's rescuing.
 - **The root helper** (`/usr/local/libexec/jays-tech-station-helper`) only accepts a fixed list of actions, checks every argument and never runs a shell. You approve each use with your password (remembered for a few minutes).
 - **Restart into Windows** backs up Windows' boot settings before changing them, checks the change, and puts the original back if anything looks wrong. With BitLocker, the Safe Mode options refuse.
+- **Network watch** pausing/measuring is locked to networks you confirm you own (remembered by the router's MAC) and refuses on public/guest Wi‑Fi. It redirects traffic through this PC (ARP) only for the devices you pick, only on the local subnet, never the router or this PC, and puts everyone's ARP back when you stop. The **sniffer** only watches; it sends nothing. Doing either to a network you don't control is snooping and usually illegal.
 - **OpenRGB** (keyboard lighting) only runs for this PC. If your OpenRGB can't be limited to this PC, Tech Station won't start it unless the firewall is on.
 - **Wardriving only listens.** It never joins, probes or attacks anything.
 - **Nothing is uploaded** unless you press an upload button (WiGLE) yourself. No tracking, no accounts.

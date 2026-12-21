@@ -16,6 +16,8 @@ WORDS = {
     "display": "monitor screen resolution refresh rate hz brightness night light tv hdmi scaling rotate",
     "network": "wifi wi-fi usb adapter dongle hotspot internet onboard built-in wlan swap access point ap tether share internet qr code password ssid devices connected clients",
     "bluetooth": "pair pairing headphones bt bluez devices",
+    "netwatch": "network watch who is on my wifi devices lan scan bandwidth data usage hog kick off pause block throttle slow down limit arp device list freeloader mac address router my network parental controls netcut",
+    "sniffer": "packet sniffer capture pcap wireshark tcpdump dns names traffic protocols top talkers monitor network analyze",
     "wardrive": "wigle wardriving war driving gadgets airpods earbuds buds airtag tracker trackers map gps scan "
                 "networks bluetooth devices nearby location find me 6ghz",
     "audio": "sound volume speaker speakers mic microphone jamesdsp eq equalizer headphones output input",
