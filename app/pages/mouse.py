@@ -8,7 +8,7 @@ import mice
 import sysutil as su
 import ui
 
-DOCS_URL = "https://github.com/EagerGoose32/jays-tech-station/blob/main/docs/mouse-drivers.md"
+DOCS_URL = "https://github.com/EagerGoose32/Jays-tech-station/blob/main/docs/mouse-drivers.md"
 SCHEMAS = ("org.cinnamon.desktop.peripherals.mouse", "org.gnome.desktop.peripherals.mouse")
 
 

@@ -5,7 +5,7 @@ Thanks for helping! This project is meant to be friendly for people learning Lin
 ## Getting set up
 
 ```bash
-git clone https://github.com/EagerGoose32/jays-tech-station.git
+git clone https://github.com/EagerGoose32/Jays-tech-station.git
 cd jays-tech-station
 bash install.sh            # installs the app from your copy
 ```

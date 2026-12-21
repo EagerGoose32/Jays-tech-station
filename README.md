@@ -58,7 +58,7 @@ You need: a PC running Linux Mint, Ubuntu or similar, and an internet connection
 1. **Open a terminal.** On Mint: click the menu and type *Terminal*. (Or press `Ctrl` + `Alt` + `T`.)
 2. **Download Tech Station** by copying this line into the terminal and pressing Enter:
    ```bash
-   git clone https://github.com/EagerGoose32/jays-tech-station.git ~/jays-tech-station
+   git clone https://github.com/EagerGoose32/Jays-tech-station.git ~/jays-tech-station
    ```
    No `git`? Run `sudo apt install git` first, or click the green **Code → Download ZIP** button on this page and unzip it into your home folder as `jays-tech-station`.
 3. **Run the installer:**
@@ -89,7 +89,7 @@ bash install.sh --with ds4-hub       # PlayStation 4 controller: speaker, lights
 bash install.sh --with phone-keys    # use your Android phone as a keyboard + touchpad
 ```
 
-**Phone Keys** also needs the phone app: grab `PhoneKeys.apk` from the [Releases page](https://github.com/EagerGoose32/jays-tech-station/releases), or build it yourself from `addons/phone-keys/android` with Android Studio.
+**Phone Keys** also needs the phone app: grab `PhoneKeys.apk` from the [Releases page](https://github.com/EagerGoose32/Jays-tech-station/releases), or build it yourself from `addons/phone-keys/android` with Android Studio.
 
 ---
 
@@ -125,7 +125,7 @@ Supported so far: **UtechSmart Venus (wired)**.
 | Mouse page says no permission | Press **Allow access**, then unplug the mouse and plug it back in. |
 | Hotspot won't start | You need two Wi-Fi cards (built-in + USB) or a cable for internet: one card can't be on Wi-Fi and host a hotspot at once. For 5 GHz, press **Set my region** once. |
 | Watch / phone over Wi-Fi can't connect | Public Wi-Fi blocks devices from seeing each other. Put them on your own hotspot (Wi-Fi → Hotspot). |
-| Something else | [Open an issue](https://github.com/EagerGoose32/jays-tech-station/issues) with what you clicked and what happened. Screenshots help! |
+| Something else | [Open an issue](https://github.com/EagerGoose32/Jays-tech-station/issues) with what you clicked and what happened. Screenshots help! |
 
 ---
 

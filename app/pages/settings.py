@@ -433,4 +433,4 @@ class SettingsPage(ui.Page):
         self.status("No terminal app found. Run: cd ~/Downloads/jays-tech-station && bash install.sh")
 
     def readme(self):
-        su.run(["xdg-open", "https://github.com/EagerGoose32/jays-tech-station#readme"], timeout=3)
+        su.run(["xdg-open", "https://github.com/EagerGoose32/Jays-tech-station#readme"], timeout=3)

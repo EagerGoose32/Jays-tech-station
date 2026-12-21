@@ -2,7 +2,7 @@
 
 Your Android phone as a keyboard, touchpad and media remote for your Linux PC.
 
-- **The phone app** (Android 8+): `PhoneKeys.apk` from the [Releases page](https://github.com/EagerGoose32/jays-tech-station/releases), or build it from `android/` (see the end of this page).
+- **The phone app** (Android 8+): `PhoneKeys.apk` from the [Releases page](https://github.com/EagerGoose32/Jays-tech-station/releases), or build it from `android/` (see the end of this page).
 - **`receiver/`**: the PC side, a small background service that turns the phone's input into real keystrokes and mouse movement.
 
 ## Install on the PC
