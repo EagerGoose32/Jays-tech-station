@@ -13,10 +13,10 @@ DEFAULT = [
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
                                                    "watch", "quest"]},
     {"id": "androiddev", "name": "Android dev", "pages": ["androiddev", "devlogs", "devapp", "devtools"]},
-    {"id": "work", "name": "Work", "pages": ["repairkit"]},
+    {"id": "work", "name": "Repair kit", "pages": ["jobs", "customers", "repairkit", "transfer"]},
     {"id": "hub", "name": "Tech Station", "pages": ["settings"]},
 ]
-REVISION = 2  # bump when DEFAULT moves pages between categories, and teach _migrate about it
+REVISION = 3  # bump when DEFAULT moves pages between categories, and teach _migrate about it
 HOME_OF = {p: g["id"] for g in DEFAULT for p in g["pages"]}  # where a page lives by default
 NEVER_HIDE = {"settings"}  # so you can always get back to un-hide things
 MAX_NAME = 24
@@ -27,6 +27,12 @@ def _migrate(stored):
     Wireless, and Android dev got its own category. Move pages only if they're still where the old
     default put them (anything you moved yourself stays put)."""
     groups = {g.get("id"): g for g in stored if isinstance(g, dict)}
+    work = groups.get("work")
+    if work is not None and "jobs" not in work.get("pages", []):  # 3.3: the Repair kit grew into a category
+        work["pages"] = ["jobs", "customers"] + [p for p in work["pages"] if p not in ("jobs", "customers")] \
+            + ["transfer"]
+        if work.get("name") == "Work":
+            work["name"] = "Repair kit"
     old = groups.get("phonevr")
     if old is None:
         return stored

@@ -9,5 +9,5 @@ PC that won't boot Windows:
   Boot a live Linux from this Ventoy stick (Linux Mint / SystemRescue), open this folder
   in a terminal and run:   bash station-diag.sh
 
-The report lands in the "reports" folder next to this file (date_make-model.json + .txt).
-Back home, plug the stick in and open Jay's Tech Station > Repair kit > Client diagnostics > "Use in job report".
+The report lands in the "reports" folder next to this file (date_time_make-model.json + .txt).
+Back home, plug the stick in and open Jay's Tech Station > Toolkit stick > "Attach to a job…" (run it at check-in AND when you finish for a before/after).

@@ -37,7 +37,10 @@ WORDS = {
                 "dark mode font size text size screen size density dpi demo mode status bar screenshots battery "
                 "doze port forward reverse localhost screenshot screen record mirror scrcpy stay awake android dev",
     "quest": "vr virtual reality meta oculus quest pico sideload headset refresh",
-    "repairkit": "repair kit business invoice report client customer job repair house call iso library toolkit diagnostics diag checkup battery health stick kit findings certificate",
+    "repairkit": "toolkit stick ventoy iso library update download checksum sha256 mint ubuntu systemrescue diagnostics diag checkup client pc bitlocker kit",
+    "jobs": "jobs job board ticket repair check in check-in claim ticket drop off photos condition quote estimate invoice receipt report bill price list house call fee waived paid unpaid zelle venmo cash guarantee warranty comeback bitlocker recovery key before after business terms",
+    "customers": "customers customer clients client contacts phone email address history",
+    "transfer": "data transfer migrate migration copy files old pc new pc user folder documents pictures desktop bookmarks verify checksum manifest",
 }
 
 

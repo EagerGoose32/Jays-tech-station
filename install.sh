@@ -147,8 +147,13 @@ for extra in sys.argv[3:]:
     if extra and os.path.isfile(extra):
         try:
             for k, v in json.load(open(extra)).items():
-                if k not in cfg and not k.startswith("_"):
+                if k.startswith("_"):
+                    continue
+                if k not in cfg:
                     cfg[k] = v
+                elif isinstance(v, dict) and isinstance(cfg[k], dict):  # new sub-settings in a newer version
+                    for kk, vv in v.items():
+                        cfg[k].setdefault(kk, vv)
             print(f"     pre-filled settings from {os.path.basename(extra)}")
         except ValueError as e:
             print(f"     skipped {extra}: {e}")

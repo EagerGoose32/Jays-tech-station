@@ -34,7 +34,7 @@ def gb(n):
 
 
 def main():
-    r = {"tool": "station-diag", "version": 1, "source": "linux-live",
+    r = {"tool": "station-diag", "version": 2, "source": "linux-live",
          "when": datetime.datetime.now().isoformat(timespec="seconds"), "findings": []}
     dmi = "/sys/class/dmi/id/"
     r["machine"] = {"maker": rd(dmi + "sys_vendor"), "model": rd(dmi + "product_name") or rd(dmi + "board_name"),
@@ -98,6 +98,17 @@ def main():
                 r["findings"].append(f"{disk['model'] or disk['name']} is a spinning hard drive: an SSD upgrade "
                                      "would make this PC feel several times faster.")
         r["disks"].append(disk)
+    # BitLocker: a live Linux can't read these, and neither can a new Windows without the recovery key
+    r["bitlocker"] = []
+    for d in blk.get("blockdevices", []):
+        for p in d.get("children") or []:
+            if (p.get("fstype") or "").lower() == "bitlocker":
+                r["bitlocker"].append({"drive": "/dev/" + p["name"], "protection": "On", "locked": True,
+                                       "size_gb": gb(int(p.get("size") or 0))})
+    if r["bitlocker"]:
+        r["findings"].insert(0, f"BitLocker is ON ({', '.join(v['drive'] for v in r['bitlocker'])}). Get the "
+                                "recovery key (aka.ms/myrecoverykey, or the customer's printout) BEFORE replacing "
+                                "drives, resetting the BIOS/TPM or reinstalling.")
     # battery
     for b in glob.glob("/sys/class/power_supply/BAT*"):
         full = rd(b + "/energy_full") or rd(b + "/charge_full")
@@ -133,7 +144,7 @@ def main():
         print(f"(The stick is read-only here, so the report goes to {out}: copy it to the stick's "
               "reports folder before you leave.)")
     name = re.sub(r"[^A-Za-z0-9-]+", "-", f"{r['machine']['maker']}-{r['machine']['model']}").strip("-") or socket.gethostname()
-    base = os.path.join(out, f"{datetime.date.today().isoformat()}_{name}")
+    base = os.path.join(out, f"{datetime.datetime.now().strftime('%Y-%m-%d_%H%M')}_{name}")
     with open(base + ".json", "w") as f:
         json.dump(r, f, indent=1)
     with open(base + ".txt", "w") as f:
@@ -143,6 +154,7 @@ def main():
             f.write(f"Drive: {d['model']} {d['size_gb']} GB {d['kind']} {json.dumps(d.get('smart', {}))}\n")
         if r.get("battery"):
             f.write(f"Battery health: {r['battery']['health_pct']}%\n")
+        f.write("BitLocker: " + (", ".join(v["drive"] for v in r["bitlocker"]) or "none found") + "\n")
         f.write("\nFindings:\n" + "\n".join(" - " + x for x in r["findings"] or ["Nothing alarming."]) + "\n")
     print("\n".join(open(base + ".txt").read().splitlines()))
     print(f"\nSaved {base}.json — take the stick back to Tech Station.")

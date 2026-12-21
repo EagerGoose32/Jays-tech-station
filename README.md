@@ -39,7 +39,10 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Android dev → Device tools** | Developer options in one place: show taps, layout bounds, overdraw, animation speed, dark mode, text and screen size, clean status bar for screenshots, fake battery levels, Doze, port forwarding, screenshots, recording, mirroring. |
 | **Phone Keys** | Your phone as a keyboard + touchpad for the PC (add-on). |
 | **VR Headset** | Meta Quest, Pico and other standalone headsets: sideload apps, mirror, grab clips. |
-| **Repair kit** | For people who fix computers: an ISO library synced to a Ventoy stick, read-only **client diagnostics** you run from the stick, and printable job reports and wipe certificates with your business name. |
+| **Repair kit → Jobs** | For people who fix computers: a **jobs board** from check-in to pickup, **check-in sheet + claim ticket** (condition photos straight from your phone, drop-off terms, QR code), a **BitLocker check** before you touch anything, quotes and invoices with your **house-call rules** built in (free under X minutes / over $Y, still charged if declined), paid/unpaid, and a **guarantee countdown** that flags comebacks. |
+| **Repair kit → Customers** | Everyone you've worked for, their devices and jobs. Stored only on your PC. |
+| **Repair kit → Toolkit stick** | Your ISO library synced to a Ventoy stick, **checked for newer versions** (Linux Mint, Ubuntu, SystemRescue: downloaded from the official site and SHA-256 verified), and read-only **client diagnostics** (drives, battery, BitLocker, start-up time, startup apps, Defender/malware, activation, driver errors, blue screens) that give your report a **before & after**. |
+| **Repair kit → Data transfer** | Old PC → new PC: pick the customer's user folder, copy, and **check every file** against the original. Leaves a file list and a "Data moved" section on the job report. |
 | **Settings** | Start at login, tray icon, accent color, text size, notifications, **drag-and-drop sidebar** (reorder pages, rename categories), back up / restore settings, add-ons. |
 
 Search (Ctrl+K) finds any setting on any page.
@@ -60,6 +63,12 @@ Search (Ctrl+K) finds any setting on any page.
   <img src="docs/screenshots/android-dev.png" width="49%" alt="Android dev: App inspector">
   <img src="docs/screenshots/android-tools.png" width="49%" alt="Android dev: Device tools">
 </p>
+<p>
+  <img src="docs/screenshots/jobs.png" width="49%" alt="Repair kit: job with before/after and house-call rules">
+  <img src="docs/screenshots/job-report.png" width="49%" alt="Printed job report with before &amp; after">
+</p>
+
+More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 ---
 

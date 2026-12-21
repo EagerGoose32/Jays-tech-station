@@ -6,7 +6,8 @@
   jays-tech-station --page mouse    open on a page (health, drives, repairkit, network, bluetooth,
                            audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
-                           channels, androiddev, devlogs, devapp, devtools)
+                           channels, androiddev, devlogs, devapp, devtools,
+                           jobs, customers, repairkit, transfer)
 """
 import os
 import sys
@@ -30,7 +31,7 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -779,6 +780,9 @@ class App(Gtk.Application):
         from pages.power import PowerPage
         from pages.drives import DrivesPage
         from pages.repairkit import RepairKitPage
+        from pages.jobs import JobsPage
+        from pages.customers import CustomersPage
+        from pages.transfer import TransferPage
         from pages.audio import AudioPage
         from pages.phone import PhonePage
         from pages.watch import WatchPage
@@ -806,6 +810,9 @@ class App(Gtk.Application):
                 "keys": lambda: KeysPage(self),
                 "drives": lambda: DrivesPage(self),
                 "repairkit": lambda: RepairKitPage(self),
+                "jobs": lambda: JobsPage(self),
+                "customers": lambda: CustomersPage(self),
+                "transfer": lambda: TransferPage(self),
                 "audio": lambda: AudioPage(self),
                 "phone": lambda: PhonePage(self),
                 "watch": lambda: WatchPage(self),

@@ -8,7 +8,7 @@ $cs = Get-CimInstance Win32_ComputerSystem
 $bios = Get-CimInstance Win32_BIOS
 $os = Get-CimInstance Win32_OperatingSystem
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-$r = [ordered]@{ tool='station-diag'; version=1; source='windows'; when=(Get-Date -Format 's') }
+$r = [ordered]@{ tool='station-diag'; version=2; source='windows'; when=(Get-Date -Format 's') }
 $r.machine = [ordered]@{ maker=$cs.Manufacturer; model=$cs.Model; serial=$bios.SerialNumber;
   bios="$($bios.SMBIOSBIOSVersion) ($($bios.ReleaseDate))" }
 $r.windows = [ordered]@{ name=$os.Caption; build=$os.BuildNumber; installed="$($os.InstallDate)";
@@ -56,14 +56,74 @@ $r.windows.uptime_days = [math]::Round($boot.TotalDays,1)
 $crashes = @(Get-WinEvent -FilterHashtable @{LogName='System'; Id=41,1001; StartTime=(Get-Date).AddDays(-30)})
 $r.windows.crashes_30d = $crashes.Count
 if ($crashes.Count -ge 3) { [void]$f.Add("$($crashes.Count) crashes / unexpected shutdowns in the last 30 days.") }
+
+# --- BitLocker: check BEFORE anyone swaps a drive, resets the BIOS/TPM or reinstalls Windows
+$bl = @()
+foreach ($v in @(Get-BitLockerVolume)) {
+  if ($v.MountPoint) { $bl += [ordered]@{ drive=$v.MountPoint; protection="$($v.ProtectionStatus)"; status="$($v.VolumeStatus)"; pct=$v.EncryptionPercentage } }
+}
+if (-not $bl.Count) {
+  foreach ($d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3')) {
+    $m = (manage-bde -status $d.DeviceID) -join "`n"
+    if ($m -match 'Protection Status:\s*(.+)') { $bl += [ordered]@{ drive=$d.DeviceID; protection=$(if ($matches[1] -match 'On') {'On'} else {'Off'}); status=''; pct=$null } }
+  }
+}
+$r.bitlocker = $bl
+$on = @($bl | Where-Object { $_.protection -eq 'On' } | ForEach-Object { $_.drive })
+if ($on.Count) { [void]$f.Insert(0, "BitLocker is ON for $($on -join ', '). Get the recovery key (aka.ms/myrecoverykey, or the customer's printout) BEFORE replacing drives, resetting the BIOS/TPM or reinstalling.") }
+# --- how long Windows takes to start (last boot, from Windows' own measurement)
+$ev = Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Diagnostics-Performance/Operational'; Id=100} -MaxEvents 1
+if ($ev) {
+  $bt = ([xml]$ev.ToXml()).Event.EventData.Data | Where-Object { $_.Name -eq 'BootTime' } | Select-Object -First 1
+  if ($bt) { $r.windows.boot_ms = [int]$bt.'#text'; if ([int]$bt.'#text' -gt 90000) { [void]$f.Add("Windows takes $([math]::Round([int]$bt.'#text'/1000)) s to start up: trim startup apps and check the drive.") } }
+}
+# --- what starts with Windows
+$st = @(Get-CimInstance Win32_StartupCommand | ForEach-Object { $_.Name } | Sort-Object -Unique)
+$r.windows.startup_count = $st.Count
+$r.windows.startup = $st
+if ($st.Count -ge 12) { [void]$f.Add("$($st.Count) apps start with Windows: trimming them speeds up start-up.") }
+# --- antivirus / Defender
+$sec = [ordered]@{ antivirus=@(Get-CimInstance -Namespace root/SecurityCenter2 AntiVirusProduct | ForEach-Object { $_.displayName } | Sort-Object -Unique) }
+$mp = Get-MpComputerStatus
+if ($mp) {
+  $sec.defender_on = [bool]$mp.RealTimeProtectionEnabled
+  $sec.signature_age_days = $mp.AntivirusSignatureAge
+  $sec.last_quick_scan_days = $mp.QuickScanAge
+  $th = @(Get-MpThreatDetection)
+  $sec.threats = $th.Count
+  $sec.active_threats = @($th | Where-Object { $_.ActionSuccess -ne $true }).Count
+  if ($sec.active_threats -gt 0) { [void]$f.Add("Defender found $($sec.active_threats) threat(s) it couldn't remove: malware cleanup needed.") }
+  if (-not $mp.RealTimeProtectionEnabled -and $sec.antivirus.Count -le 1) { [void]$f.Add("Real-time virus protection is OFF.") }
+  if ($mp.AntivirusSignatureAge -gt 14) { [void]$f.Add("Virus definitions are $($mp.AntivirusSignatureAge) days old: Windows Update may be stuck.") }
+}
+$r.security = $sec
+# --- Windows activation
+$lic = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL AND Name LIKE 'Windows%'" | Select-Object -First 1
+if ($lic) { $r.windows.activated = ($lic.LicenseStatus -eq 1); if ($lic.LicenseStatus -ne 1) { [void]$f.Add("Windows is NOT activated.") } }
+# --- devices with driver problems (yellow ! in Device Manager)
+$bad = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | ForEach-Object { "$($_.Name) (code $($_.ConfigManagerErrorCode))" })
+$r.windows.driver_errors = $bad
+if ($bad.Count) { [void]$f.Add("$($bad.Count) device(s) with driver problems: $(($bad | Select-Object -First 3) -join '; ')") }
+# --- blue screens, junk files, installed programs
+$r.windows.minidumps = @(Get-ChildItem "$env:SystemRoot\Minidump" -Filter *.dmp).Count
+if ($r.windows.minidumps -gt 0) { [void]$f.Add("$($r.windows.minidumps) blue-screen crash dump(s) saved in Windows\Minidump.") }
+$tmp = 0
+foreach ($p in @($env:TEMP, "$env:SystemRoot\Temp", "$env:SystemRoot\SoftwareDistribution\Download")) { $tmp += (Get-ChildItem $p -Recurse -Force -File | Measure-Object Length -Sum).Sum }
+$r.windows.temp_gb = [math]::Round($tmp/1e9,1)
+if ($r.windows.temp_gb -gt 5) { [void]$f.Add("$($r.windows.temp_gb) GB of temporary/junk files can be cleared.") }
+$keys = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+$r.windows.programs = @(Get-ItemProperty $keys | Where-Object { $_.DisplayName -and -not $_.SystemComponent } | ForEach-Object { $_.DisplayName } | Sort-Object -Unique).Count
 $r.findings = @($f)
 $nm = (("$($cs.Manufacturer)-$($cs.Model)") -replace '[^A-Za-z0-9-]+','-').Trim('-')
-$base = Join-Path $out ("{0}_{1}" -f (Get-Date -Format 'yyyy-MM-dd'), $nm)
+$base = Join-Path $out ("{0}_{1}" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $nm)
 $r | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 "$base.json"
 $txt = @("Repair kit diagnostics, $($r.when)", "$($cs.Manufacturer) $($cs.Model)  ($($os.Caption))",
   "CPU: $($r.cpu.name)", "RAM: $($r.ram.total_gb) GB")
 foreach ($d in $disks) { $txt += "Drive: $($d.model) $($d.size_gb) GB $($d.kind) health=$($d.smart.passed) life=$($d.smart.life_left)" }
 if ($r.battery) { $txt += "Battery health: $($r.battery.health_pct)%" }
+if ($r.windows.boot_ms) { $txt += "Start-up time: $([math]::Round($r.windows.boot_ms/1000)) s" }
+$txt += "Startup apps: $($r.windows.startup_count)   Junk files: $($r.windows.temp_gb) GB   Programs: $($r.windows.programs)"
+$txt += "BitLocker: $(if ($on.Count) { 'ON for ' + ($on -join ', ') } else { 'off' })"
 $txt += ''; $txt += 'Findings:'
 if ($f.Count) { $f | ForEach-Object { $txt += " - $_" } } else { $txt += ' - Nothing alarming.' }
 $txt | Set-Content -Encoding UTF8 "$base.txt"
