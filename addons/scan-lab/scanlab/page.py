@@ -1,0 +1,646 @@
+"""The Scan Lab page. It runs inside Tech Station and borrows its Wardriving scanner (same radios, same
+password prompt), so this only has to decide what's interesting and show it."""
+import csv
+import os
+import time
+
+from gi.repository import GLib, Gtk, Pango
+
+import mapview
+import sysutil as su
+import ui
+import wardrive as wd
+
+from . import planes as pl
+from . import signatures as sg
+
+PLANE_EVERY = 10        # seconds between plane updates (the feeds allow 1 a second; no need to push it)
+PLACE_EVERY = 5 * 60    # how often to work out where you are from Wi-Fi when there's no GPS
+DOCS = os.path.join(su.HOME, "Documents", "Scan Lab")
+
+
+def rgb(hex_colour):
+    return mapview.hex_rgb(hex_colour)
+
+
+def near(rssi):
+    if rssi >= -55:
+        return "right next to you"
+    if rssi >= -68:
+        return "a few metres away"
+    return "nearby" if rssi >= -80 else "far off"
+
+
+def ago(t):
+    d = time.time() - t
+    return "just now" if d < 20 else (f"{int(d)} s ago" if d < 90 else f"{int(d // 60)} min ago")
+
+
+class ScanLabPage(ui.Page):
+    id = "scanlab"
+    title = "Scan Lab"
+    icon = "find-location-symbolic"
+    poll_ms = 2000
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.watch = sg.Watcher()
+        self.loiter = pl.Loiter()
+        self.planes = []
+        self.p_time = 0          # when the plane list was last updated
+        self.p_feed = ""
+        self.p_err = ""
+        self.p_busy = False
+        self.p_next = 0          # not before this time (backs off when the feeds complain)
+        self.p_fails = 0
+        self.told = {}           # plane hex -> when you were last told about it
+        self.place = None        # (lat, lon, how, time)
+        self.place_next = 0
+        self.place_busy = False
+        self.visible = False
+        self.sel = None          # selected plane's hex
+        self._drawn = None
+        self._wd = None
+        self._mine = (0, set())
+        self._fitted = False
+
+        self.header("Scan Lab", "Spots police, surveillance, drone and tracker signals around you, and the planes "
+                                "overhead. The Wi-Fi and Bluetooth side only listens; it never connects to anything.")
+        self._tiles()
+        self._controls()
+        self.tabs = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=90)
+        self.tabs.set_vhomogeneous(False)
+        sw = Gtk.StackSwitcher(stack=self.tabs)
+        sw.set_halign(Gtk.Align.START)
+        self.body.pack_start(sw, False, False, 0)
+        self.body.pack_start(self.tabs, False, False, 0)
+        self.tabs.add_titled(self._flag_tab(), "flags", "Flagged")
+        self.tabs.add_titled(self._plane_tab(), "planes", "Planes")
+        self.tabs.add_titled(self._map_tab(), "map", "Map")
+        self.tabs.add_titled(self._about_tab(), "about", "What it can't see")
+        self.tabs.connect("notify::visible-child-name", lambda *_: self._redraw(force=True))
+        GLib.idle_add(self._hook)                              # once every page exists
+        GLib.timeout_add_seconds(2, self._plane_tick)
+
+    # ================================================================ layout
+    def _tiles(self):
+        grid = Gtk.Grid(column_spacing=14, row_spacing=14, column_homogeneous=True)
+        self.tile = {}
+        for i, (k, n) in enumerate((("flag", "Flagged around you"), ("plane", "Planes nearby"),
+                                    ("cop", "Police / government planes"), ("me", "Your position"))):
+            box, _ = ui.card()
+            v, s = ui.label("–", "big"), ui.label("", "dim", "small", wrap=True)
+            v.set_ellipsize(Pango.EllipsizeMode.END)
+            s.set_max_width_chars(32)
+            for w in (ui.label(n, "dim", "small"), v, s):
+                box.pack_start(w, False, False, 0)
+            self.tile[k] = (v, s)
+            grid.attach(box, i, 0, 1, 1)
+        self.body.pack_start(grid, False, False, 0)
+
+    def _controls(self):
+        box, b = ui.card()
+        row = Gtk.Box(spacing=10)
+        self.go = ui.button("Start scanning", self.toggle, "go")
+        self.go.set_size_request(170, 40)
+        row.pack_start(self.go, False, False, 0)
+        self.note = ui.label("", "dim", "small", wrap=True)
+        row.pack_start(self.note, True, True, 0)
+        b.pack_start(row, False, False, 0)
+        self.sw_planes = ui.switch(su.conf_get("scanlab_planes", False), self._planes_on)
+        b.pack_start(ui.setting_row("Show planes", self.sw_planes,
+                                    "Asks adsb.fi (or adsb.lol if it's down) which planes are near you, every 10 seconds "
+                                    "while this page is open or a scan is running. They see your internet address and "
+                                    "your position rounded to about 1 km. Off = nothing is sent."), False, False, 0)
+        self.sw_alert = ui.switch(su.conf_get("scanlab_alert", True), lambda v: su.conf_set("scanlab_alert", v))
+        b.pack_start(ui.setting_row("Tell me when something shows up", self.sw_alert,
+                                    "A desktop notification for probable and strong flags, and for police or government "
+                                    "planes within 5 miles. Never for weak guesses."), False, False, 0)
+        self.body.pack_start(box, False, False, 0)
+
+    def _flag_tab(self):
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box, b = ui.card(None)
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=6, column_spacing=6)
+        on = set(self._cats())
+        self.cat_cb = {}
+        for cid, name, emoji, _c, _d, _a in sg.CATS:
+            cb = Gtk.CheckButton(label=f"{emoji} {name}", active=cid in on)
+            cb.connect("toggled", self._save_cats)
+            self.cat_cb[cid] = cb
+            flow.add(cb)
+        b.pack_start(flow, False, False, 0)
+        row = Gtk.Box(spacing=10)
+        self.weak = Gtk.CheckButton(label="Show weak guesses too", active=su.conf_get("scanlab_weak", False))
+        self.weak.connect("toggled", lambda w: (su.conf_set("scanlab_weak", w.get_active()), self._redraw(force=True)))
+        row.pack_start(self.weak, False, False, 0)
+        self.whole = Gtk.CheckButton(label="Everything this session")
+        self.whole.connect("toggled", lambda _w: self._redraw(force=True))
+        row.pack_start(self.whole, False, False, 0)
+        self.save_b = ui.button("Save as a spreadsheet", self.export, tip="A .csv file in Documents/Scan Lab")
+        row.pack_end(self.save_b, False, False, 0)
+        self.unignore = ui.button("Stop ignoring", self._clear_ignored)
+        ui.hideable(self.unignore)
+        row.pack_end(self.unignore, False, False, 0)
+        b.pack_start(row, False, False, 0)
+        outer.pack_start(box, False, False, 0)
+        self.flags = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.pack_start(self.flags, False, False, 0)
+        return outer
+
+    def _plane_tab(self):
+        box, b = ui.card(None)
+        row = Gtk.Box(spacing=8)
+        self.p_find = Gtk.SearchEntry(placeholder_text="Flight, tail number, type or owner")
+        self.p_find.connect("search-changed", lambda *_: self._redraw(force=True))
+        row.pack_start(self.p_find, True, True, 0)
+        self.p_show = ui.combo([("all", "Everything"), ("air", "In the air"), ("low", "Low and close"),
+                                ("heli", "Helicopters"), ("jet", "Private jets"),
+                                ("cop", "Police, government, military"), ("loop", "Going in circles")], "all",
+                               lambda _v: self._redraw(force=True))
+        row.pack_start(self.p_show, False, False, 0)
+        miles = str(su.conf_get("scanlab_miles", 25))
+        self.p_miles = ui.combo([(m, f"Within {m} miles") for m in ("5", "10", "25", "50", "100")], miles, self._miles)
+        row.pack_start(self.p_miles, False, False, 0)
+        b.pack_start(row, False, False, 0)
+        # hex, kind, call, distance (sort), distance text, altitude (sort), altitude text, speed, type, owner, colour, weight
+        self.p_store = Gtk.ListStore(str, str, str, float, str, float, str, str, str, str, str, int)
+        tv = self.p_view = Gtk.TreeView(model=self.p_store)
+
+        def col(title, cell, sort=None, expand=False, width=0, **attrs):
+            c = Gtk.TreeViewColumn(title, cell, **attrs)
+            c.set_resizable(True)
+            c.set_expand(expand)
+            if width:
+                c.set_min_width(width)
+            if sort is not None:
+                c.set_sort_column_id(sort)
+            tv.append_column(c)
+        col("What", Gtk.CellRendererText(weight=700), 1, text=1, foreground=10, width=130)
+        col("Flight", Gtk.CellRendererText(), 2, text=2, weight=11, width=80)
+        col("Where", Gtk.CellRendererText(), 3, text=4, width=90)
+        col("Height", Gtk.CellRendererText(), 5, text=6, width=100)
+        col("Speed", Gtk.CellRendererText(), None, text=7, width=80)
+        col("Plane", Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END), 8, True, text=8)
+        col("Owner / airline", Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END), 9, True, text=9)
+        self.p_store.set_sort_column_id(3, Gtk.SortType.ASCENDING)
+        tv.get_selection().connect("changed", self._plane_picked)
+        sc = Gtk.ScrolledWindow()
+        sc.set_size_request(-1, 440)
+        sc.add(tv)
+        b.pack_start(sc, False, False, 0)
+        self.p_info = ui.label("Click a plane to see more about it.", "small", wrap=True, sel=True)
+        b.pack_start(self.p_info, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.p_onmap = ui.button("Show on the map", self._plane_to_map)
+        self.p_web = ui.button("Watch it live on adsb.fi", self._plane_to_web)
+        for w in (self.p_onmap, self.p_web):
+            w.set_sensitive(False)
+            row.pack_start(w, False, False, 0)
+        self.p_note = ui.label("", "dim", "small", wrap=True)
+        row.pack_start(self.p_note, True, True, 0)
+        b.pack_start(row, False, False, 0)
+        credit = Gtk.Label(xalign=0)
+        credit.set_markup("<small>Plane data: <a href='https://adsb.fi/'>adsb.fi</a> and "
+                          "<a href='https://adsb.lol/'>adsb.lol</a>, volunteers' receivers. For personal use.</small>")
+        b.pack_start(credit, False, False, 0)
+        return box
+
+    def _map_tab(self):
+        box, b = ui.card(None)
+        row = Gtk.Box(spacing=8)
+        self.map = mapview.MapView(su.conf_get("wd_map", "dark"), self._map_picked)
+        self.map.set_size_request(-1, 540)
+        row.pack_start(ui.button("Fit everything", lambda: self.map.fit()), False, False, 0)
+        row.pack_start(ui.button("Back to me", self._map_me), False, False, 0)
+        b.pack_start(row, False, False, 0)
+        b.pack_start(self.map, False, False, 0)
+        legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=10)
+        for name, _e, c in pl.KINDS.values():
+            dot = Gtk.Label()
+            dot.set_markup(f"<span foreground='{c}'>■</span> {name}")
+            legend.add(dot)
+        b.pack_start(legend, False, False, 0)
+        self.m_info = ui.label("Click a dot to see what it is. Flagged gadgets need GPS (your phone or a puck) to "
+                               "show here, and sit where YOU were when their signal was strongest.", "dim", "small", wrap=True, sel=True)
+        b.pack_start(self.m_info, False, False, 0)
+        return box
+
+    def _about_tab(self):
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        for title, text in (
+                ("Nothing flagged doesn't mean nothing's there",
+                 "This only hears gear that's broadcasting over Bluetooth or its own Wi-Fi, right now, in range (roughly "
+                 "30 to 300 feet). Plenty of police gear is silent, or only talks over the cell network."),
+                ("Flock cameras are mostly quiet now",
+                 "They stopped showing their Wi-Fi network in late 2025. What still gives most of them away is a brief "
+                 "\"any networks here?\" call, which takes monitor mode to hear. Scan Lab doesn't do that yet, so it will "
+                 "miss most of the newer ones."),
+                ("A flag is a guess",
+                 "Each one shows a score and the reason. Strong (80+) means it names itself in a way ordinary gadgets "
+                 "don't. Weak means a hospital, a shop or a delivery van gives off the same clue."),
+                ("Planes come over the internet",
+                 "Volunteers with receivers feed the list, so very low planes and helicopters can drop out, and military "
+                 "and some police flights switch their signal off. Height is pressure altitude: near the ground it can be "
+                 "off by a few hundred feet."),
+                ("\"Going in circles\" is usually a student",
+                 "Police and news helicopters circle, and so does everyone practising landings. Near a flight school, "
+                 "expect it all day.")):
+            box, b = ui.card(title)
+            b.pack_start(ui.label(text, "dim", wrap=True), False, False, 0)
+            outer.pack_start(box, False, False, 0)
+        c = Gtk.Label(xalign=0)
+        c.set_markup("<small>Detection rules and the police aircraft list come from "
+                     "<a href='https://github.com/CIS-C0/RFSentinel'>RF Sentinel</a> (GPL-3.0). Thank you!</small>")
+        outer.pack_start(c, False, False, 0)
+        return outer
+
+    # ================================================================ scanning
+    def _hook(self):
+        """Listen in on the Wardriving page: a drive or a 'Just look' started there shows up here too."""
+        self._wd = next((p for p in self.app.pages if getattr(p, "id", "") == "wardrive"), None)
+        if hasattr(self._wd, "listeners") and self._got not in self._wd.listeners:
+            self._wd.listeners.append(self._got)
+        self.refresh()
+        return False
+
+    def scanning(self):
+        return self._wd is not None and hasattr(self._wd, "running") and self._wd.running()
+
+    def toggle(self):
+        if not hasattr(self._wd, "running"):
+            return self.status("The Wardriving page didn't load, and Scan Lab borrows its scanner.")
+        if self.scanning():
+            self._wd.stop()
+        else:
+            self._wd.survey.set_active(True)  # look only: nothing goes in the wardriving database
+            self._wd.start()
+        self.refresh()
+
+    def _got(self, nets, fix):
+        ignored = set(su.conf_get("scanlab_ignore", []) or [])
+        found = self.watch.feed(nets, fix, skip=self._my_gear() | ignored)
+        if found and self.sw_alert.get_active():
+            new = self.watch.alerts(found, set(self._cats()), sg.PROBABLE)
+            if new:
+                lines = [f"{sg.CAT[d['hits'][0].cat][2]} {d['hits'][0].label} · {sg.strength(d['hits'][0].score)} · "
+                         f"{near(d['rssi'])}" for d in new[:4]]
+                if len(new) > 4:
+                    lines.append(f"and {len(new) - 4} more")
+                self.app.notify("jays-tech-station-scanlab", "Scan Lab spotted something", "\n".join(lines))
+
+    def _my_gear(self):
+        """Your own paired Bluetooth devices never get flagged (asked at most every 30 s)."""
+        if time.time() - self._mine[0] > 30:
+            self._mine = (time.time(), {(d.get("Address") or "").lower() for d in wd.own_devices()})
+        return self._mine[1]
+
+    def _cats(self):
+        saved = su.conf_get("scanlab_cats")
+        return sg.DEFAULT_ON if saved is None else [c for c in saved if c in sg.CAT]
+
+    def _save_cats(self, _w):
+        su.conf_set("scanlab_cats", [c for c, cb in self.cat_cb.items() if cb.get_active()])
+        self._redraw(force=True)
+
+    def _listed(self):
+        """What the Flagged tab shows, best guess first."""
+        cats, weak = set(self._cats()), self.weak.get_active()
+        ignored = set(su.conf_get("scanlab_ignore", []) or [])
+        pool = self.watch.seen.values() if self.whole.get_active() else (self.watch.here() if self.scanning() else [])
+        rows = [d for d in pool if d["mac"] not in ignored and d["hits"][0].cat in cats
+                and (weak or d["hits"][0].score >= sg.PROBABLE)]
+        return sorted(rows, key=lambda d: (-d["hits"][0].score, -d["rssi"]))
+
+    def _ignore(self, d):
+        ig = su.conf_get("scanlab_ignore", []) or []
+        su.conf_set("scanlab_ignore", ig + [d["mac"]])
+        self.status(f"Ignoring {d['hits'][0].label} ({d['mac']}) from now on.")
+        self._counters()
+        self._redraw(force=True)
+
+    def _clear_ignored(self):
+        su.conf_set("scanlab_ignore", [])
+        self._counters()
+        self._redraw(force=True)
+
+    def export(self):
+        rows = sorted(self.watch.seen.values(), key=lambda d: d["first"])
+        if not rows:
+            return self.status("Nothing flagged yet, so there's nothing to save.")
+        os.makedirs(DOCS, exist_ok=True)
+        path = os.path.join(DOCS, time.strftime("flagged_%Y-%m-%d_%H%M%S.csv"))
+
+        def cell(v):  # a device can call itself "=something": don't let a spreadsheet run it
+            return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["First seen", "Last seen", "What", "Category", "Score", "Why", "Name", "Address", "Best signal (dBm)",
+                        "Latitude", "Longitude"])
+            for d in rows:
+                h = d["hits"][0]
+                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d[k])) for k in ("first", "last")] +
+                           [cell(x) for x in (h.label, sg.CAT[h.cat][1], h.score, h.why, d["name"], d["mac"])] +
+                           [d["best"], d["lat"], d["lon"]])
+        self.status(f"Saved {len(rows)} to {path.replace(su.HOME, '~')}")
+
+    # ================================================================ planes
+    def _planes_on(self, on):
+        su.conf_set("scanlab_planes", on)
+        self.p_next = self.place_next = 0
+        if not on:
+            self.planes, self.p_err, self.p_time = [], "", 0
+        self._plane_tick()
+        self._redraw(force=True)
+
+    def _miles(self, v):
+        su.conf_set("scanlab_miles", int(v))
+        self.p_next = min(self.p_next, time.time() + 1)
+        self._redraw(force=True)
+
+    def _where(self):
+        """(lat, lon, how): GPS if the scanner has it, else worked out from Wi-Fi, else your saved spot."""
+        gps = getattr(self._wd, "gps", None)
+        f = gps.fresh() if gps else None
+        if f:
+            return f["lat"], f["lon"], "GPS" if f["src"] != "wifi" else "the Wi-Fi around you"
+        if self.place and time.time() - self.place[3] < PLACE_EVERY * 3:
+            return self.place[:3]
+        home = su.conf_get("wd_home")
+        return (home["lat"], home["lon"], "your saved spot") if home else None
+
+    def _find_place(self):
+        """No GPS: ask the Wi-Fi around you, the same way (and with the same switch) as Wardriving's 'Find me'."""
+        if self.place_busy or time.time() < self.place_next:
+            return
+        self.place_busy, self.place_next = True, time.time() + PLACE_EVERY
+        online = su.conf_get("wd_online", True)
+
+        def done(r):
+            self.place_busy = False
+            fix = r[0] if isinstance(r, tuple) else None
+            if fix:
+                self.place = (fix["lat"], fix["lon"], "the Wi-Fi around you", time.time())
+            else:
+                self.place_next = time.time() + 60
+        su.background(lambda: wd.locate(wd.nm_scan(), online=online), done)
+
+    def _plane_tick(self):
+        """Every 2 s; only actually asks when it's time, wanted, and someone's looking."""
+        if not self.sw_planes.get_active() or not (self.visible or self.scanning()):
+            return True
+        gps = getattr(self._wd, "gps", None)
+        if not (gps and gps.fresh()):
+            self._find_place()
+        here = self._where()
+        if not here or self.p_busy or time.time() < self.p_next:
+            return True
+        self.p_busy = True
+        self.p_next = time.time() + PLANE_EVERY
+        miles = su.conf_get("scanlab_miles", 25)
+        su.background(lambda: pl.fetch(here[0], here[1], miles), lambda r: self._got_planes(r, here, miles))
+        return True
+
+    def _got_planes(self, r, here, miles):
+        self.p_busy = False
+        if not self.sw_planes.get_active():
+            return
+        if isinstance(r, Exception):
+            self.p_fails += 1
+            self.p_err = str(r)
+            self.p_next = time.time() + min(300, PLANE_EVERY * 2 ** self.p_fails)  # give the feeds room
+            return self._redraw(force=True)
+        self.p_fails, self.p_err = 0, ""
+        rows, self.p_feed = r
+        self.planes = [p for p in pl.parse(rows, here[0], here[1]) if p["miles"] <= miles]
+        self.p_time = time.time()
+        for p in self.planes:
+            p["circling"] = self.loiter.update(p)
+        self.loiter.prune()
+        self._counters()
+        if self.sw_alert.get_active():
+            new = [p for p in self.planes if p["kind"] in ("police", "gov") and p["miles"] <= 5 and not p["ground"]
+                   and time.time() - self.told.get(p["hex"], 0) > 30 * 60]
+            for p in new:
+                self.told[p["hex"]] = time.time()
+            if new:
+                self.app.notify("jays-tech-station-scanlab", "Police or government aircraft nearby",
+                                "\n".join(pl.describe(p) for p in new[:3]))
+        self._redraw(force=True)
+
+    def _plane_rows(self):
+        show, q = self.p_show.get_active_id() or "all", self.p_find.get_text().strip().lower()
+        keep = {"air": lambda p: not p["ground"], "heli": lambda p: p["kind"] == "heli", "jet": lambda p: p["kind"] == "jet",
+                "low": lambda p: not p["ground"] and p["miles"] <= 5 and (p["alt"] or 0) <= 3000,
+                "cop": lambda p: p["kind"] in ("police", "gov", "military"), "loop": lambda p: p["circling"]}.get(show)
+        return [p for p in self.planes if (not keep or keep(p)) and
+                (not q or q in " ".join((p["call"], p["reg"], p["type"], p["code"], p["owner"])).lower())]
+
+    def _plane(self):
+        return next((p for p in self.planes if p["hex"] == self.sel), None)
+
+    def _plane_picked(self, sel):
+        if getattr(self, "_filling", False):
+            return
+        model, it = sel.get_selected()
+        self.sel = model[it][0] if it else None
+        self._plane_info()
+
+    def _plane_info(self):
+        p = self._plane()
+        for w in (self.p_onmap, self.p_web):
+            w.set_sensitive(p is not None)
+        self.p_info.set_text(pl.describe(p) if p else "Click a plane to see more about it.")
+
+    def _plane_to_map(self):
+        p = self._plane()
+        if p:
+            self._fitted = True
+            self.tabs.set_visible_child_name("map")
+            self.map.center_on(p["lat"], p["lon"], 12)
+            self.m_info.set_text(pl.describe(p))
+
+    def _plane_to_web(self):
+        p = self._plane()
+        if p:
+            su.run(["xdg-open", f"https://globe.adsb.fi/?icao={p['hex']}"], timeout=3)
+
+    # ================================================================ drawing
+    def shown(self):
+        self.visible = True
+        super().shown()
+        self._plane_tick()
+
+    def hidden(self):
+        self.visible = False
+        super().hidden()
+
+    def refresh(self):
+        self._counters()
+        self._redraw()
+
+    def _counters(self):
+        on, driving = self.scanning(), getattr(self._wd, "drive", None) is not None
+        self.go.set_label("Stop the drive" if driving else ("Stop scanning" if on else "Start scanning"))
+        ctx = self.go.get_style_context()
+        (ctx.remove_class if on else ctx.add_class)("go")
+        (ctx.add_class if on else ctx.remove_class)("danger")
+        err = getattr(self._wd, "err", "") if on else ""
+        self.note.set_text(err or ("A wardrive is running, and Scan Lab is checking everything it hears." if driving else
+                                   "Listening. Pick which Wi-Fi card and Bluetooth adapter to use on the Wardriving page." if on
+                                   else "Uses the Wi-Fi card and Bluetooth adapter picked on the Wardriving page. Nothing "
+                                        "gets saved. It asks for your password once."))
+        rows = [d for d in self.watch.here() if d["hits"][0].cat in self._cats()] if on else []
+        sure = sum(1 for d in rows if d["hits"][0].score >= sg.PROBABLE)
+        v, s = self.tile["flag"]
+        v.set_text(str(sure) if on else "–")
+        s.set_text(f"{len(rows) - sure} more weak guesses" if on else "Not scanning")
+
+        pl_on = self.sw_planes.get_active()
+        up = [p for p in self.planes if not p["ground"]]
+        v, s = self.tile["plane"]
+        v.set_text(str(len(self.planes)) if pl_on and self.p_time else "–")
+        s.set_text("Off" if not pl_on else (f"{len(up)} in the air" if self.p_time else "Looking…"))
+        cops = [p for p in self.planes if p["kind"] in ("police", "gov")]
+        v, s = self.tile["cop"]
+        v.set_text(str(len(cops)) if pl_on and self.p_time else "–")
+        s.set_text(f"Closest: {cops[0]['owner']}, {cops[0]['miles']:.1f} mi {cops[0]['dir']}" if cops else
+                   ("None right now" if pl_on and self.p_time else ""))
+        here = self._where()
+        v, s = self.tile["me"]
+        v.set_text("Known" if here else "Unknown")
+        s.set_text(f"From {here[2]}" if here else "Turn on 'Show planes' or start scanning to work it out, or right-click "
+                                                  "your spot on the Wardriving map")
+        self.unignore.set_visible(bool(su.conf_get("scanlab_ignore")))
+
+    def _redraw(self, force=False):
+        """Only rebuild the tab you're on, and only if something changed (so lists don't jump around)."""
+        if not hasattr(self, "map"):
+            return  # still building
+        tab = self.tabs.get_visible_child_name()
+        if tab == "flags":
+            rows = self._listed()
+            key = (self.scanning(), tuple((d["mac"], d["hits"][0], d["rssi"] // 6, int(d["last"] // 20)) for d in rows))
+            if force or key != self._drawn:
+                self._drawn = key
+                self._draw_flags(rows)
+        elif tab == "planes":
+            if force:
+                self._draw_planes()
+            self._plane_note()
+        elif tab == "map":
+            self._draw_map()
+
+    def _draw_flags(self, rows):
+        for c in self.flags.get_children():
+            self.flags.remove(c)
+        if not rows:
+            text = ("Nothing suspicious in range. That's a good thing (mostly: see 'What it can't see')." if self.scanning()
+                    else "Press Start scanning and anything interesting nearby shows up here.")
+            self.flags.pack_start(ui.label(text, "dim", wrap=True), False, False, 0)
+        for d in rows[:60]:
+            self.flags.pack_start(self._flag_row(d), False, False, 0)
+        if len(rows) > 60:
+            self.flags.pack_start(ui.label(f"…and {len(rows) - 60} more", "dim"), False, False, 0)
+        self.flags.show_all()
+
+    def _flag_row(self, d):
+        h = d["hits"][0]
+        _id, cat, emoji, _c, _d, _a = sg.CAT[h.cat]
+        s = sg.strength(h.score)
+        row = Gtk.Box(spacing=12)
+        ui.cls(row, "card")
+        row.pack_start(ui.label(emoji, "big"), False, False, 0)
+        head = ui.hbox(ui.label(h.label, "b"), ui.label(f"{s} · {h.score}/100", {"strong": "bad", "probable": "warnc"}.get(s, "dim"),
+                                                        "small"))
+        kind = {"WIFI": "Wi-Fi", "BT": "Bluetooth", "BLE": "Bluetooth"}.get(d["type"], "")
+        name = f"\"{d['name']}\"" if d["name"] else "no name"
+        lines = [head, ui.label(h.why, "small", wrap=True)]
+        dr = d.get("drone")
+        if dr:
+            bits = [dr.get("type"), f"serial {dr['id']}" if dr.get("id") else None,
+                    f"{dr['height_ft']:,} ft up" if dr.get("height_ft") is not None else None,
+                    f"{dr['mph']} mph" if dr.get("mph") is not None else None]
+            here = self._where()
+            if here and dr.get("lat") is not None:
+                m = pl.metres(here[0], here[1], dr["lat"], dr["lon"]) / pl.MILE
+                bits.append(f"{m:.1f} mi {pl.compass(pl.bearing(here[0], here[1], dr['lat'], dr['lon']))} of you")
+            lines.append(ui.label(" · ".join(x for x in bits if x), "ok", "small", wrap=True))
+        lines.append(ui.label(f"{cat} · {kind} · {name} · {near(d['rssi'])} ({d['rssi']} dBm) · {ago(d['last'])} · {d['mac']}",
+                              "dim", "small", wrap=True, sel=True))
+        row.pack_start(ui.vbox(*lines, gap=2), True, True, 0)
+        b = ui.button("Ignore", lambda: self._ignore(d), tip="Never flag this exact device again (your own gear, a neighbour's…)")
+        b.set_valign(Gtk.Align.CENTER)
+        row.pack_end(b, False, False, 0)
+        return row
+
+    def _draw_planes(self):
+        self._filling = True
+        pos = self.p_view.get_vadjustment().get_value() if self.p_view.get_vadjustment() else 0
+        self.p_store.clear()
+        for p in self._plane_rows():
+            name, emoji, colour = pl.KINDS[p["kind"]]
+            alt = -1.0 if p["ground"] else (p["alt"] if p["alt"] is not None else -2.0)
+            it = self.p_store.append([p["hex"], f"{emoji} {name}" + (" ⟳" if p["circling"] else ""), p["call"], p["miles"],
+                                      f"{p['miles']:.1f} mi {p['dir']}", alt, pl.altitude(p), pl.speed(p),
+                                      p["type"] or "unknown", p["owner"], colour,
+                                      800 if p["kind"] in ("police", "gov") else 400])
+            if p["hex"] == self.sel:
+                self.p_view.get_selection().select_iter(it)
+        self._filling = False
+        self._plane_info()
+        GLib.idle_add(lambda: (self.p_view.get_vadjustment().set_value(pos), False)[1])
+
+    def _plane_note(self):
+        if not self.sw_planes.get_active():
+            t = "Planes are off. Flip 'Show planes' above to see what's up there."
+        elif self.p_err:
+            t = f"No answer from the plane feeds ({self.p_err}). Trying again in {max(0, int(self.p_next - time.time()))} s."
+        elif not self._where():
+            t = "Working out where you are…" if self.place_busy else \
+                "Can't tell where you are yet. On the Wardriving map, right-click your spot and save it."
+        elif self.p_time:
+            t = f"{self.p_store.iter_n_children(None)} shown · updated {ago(self.p_time)} from {self.p_feed}"
+        else:
+            t = "Asking…"
+        self.p_note.set_text(t)
+
+    def _draw_map(self):
+        pts = [(p["lat"], p["lon"], rgb(pl.KINDS[p["kind"]][2]), ("plane", p["hex"])) for p in self.planes]
+        for d in self.watch.seen.values():
+            h, dr = d["hits"][0], d.get("drone") or {}
+            la, lo = (dr["lat"], dr["lon"]) if dr.get("lat") is not None else (d["lat"], d["lon"])
+            if la is not None and h.cat in self._cats() and (self.weak.get_active() or h.score >= sg.PROBABLE):
+                pts.append((la, lo, rgb(sg.CAT[h.cat][3]), ("flag", d["mac"])))
+        p = self._plane()
+        self.map.picked = (p["lat"], p["lon"]) if p else self.map.picked  # the ring follows the plane you picked
+        self.map.set_points(pts)
+        here = self._where()
+        if here:
+            self.map.set_me(here[0], here[1], None)
+            if not self._fitted:
+                self._fitted = True
+                self.map.center_on(here[0], here[1], 10)
+
+    def _map_me(self):
+        here = self._where()
+        if here:
+            self.map.center_on(here[0], here[1], 13)
+        else:
+            self.status("Don't know where you are yet.")
+
+    def _map_picked(self, r):
+        if not r:
+            return
+        kind, key = r
+        if kind == "plane":
+            p = next((p for p in self.planes if p["hex"] == key), None)
+            if p:
+                self.sel = key
+                self.m_info.set_text(pl.describe(p))
+        elif key in self.watch.seen:
+            self.sel = None
+            d = self.watch.seen[key]
+            h = d["hits"][0]
+            self.m_info.set_text(f"{sg.CAT[h.cat][2]} {h.label} · {sg.strength(h.score)} ({h.score}/100) · {h.why} · last heard "
+                                 f"{ago(d['last'])}")

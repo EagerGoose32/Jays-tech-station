@@ -1,0 +1,187 @@
+"""python3 -m unittest discover tests   (no radios, no internet, no GTK needed)"""
+import math
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from scanlab import planes as pl  # noqa: E402
+from scanlab import signatures as sg  # noqa: E402
+
+
+def u16(n):
+    return f"{n:08x}-0000-1000-8000-00805f9b34fb"
+
+
+def ble(mac="4a:11:22:33:44:55", name="", mfg=None, sd=None, uuids=(), rssi=-60):
+    return {"mac": mac, "ssid": name, "type": "BLE", "rssi": rssi,
+            "raw": {"Address": mac.upper(), "AddressType": "random", "ManufacturerData": mfg or {},
+                    "ServiceData": sd or {}, "UUIDs": list(uuids)}}
+
+
+def wifi(ssid, mac="02:11:22:33:44:55", rssi=-60):
+    return {"mac": mac, "ssid": ssid, "type": "WIFI", "rssi": rssi}
+
+
+def top(net):
+    h = sg.check(net)
+    return (h[0].cat, h[0].score) if h else None
+
+
+class Signals(unittest.TestCase):
+    def test_body_camera(self):
+        self.assertEqual(top(ble(sd={u16(0xFE6B): list(b"\x01BWCDEVICE\x02")})), ("BODY_CAM", 90))
+        self.assertEqual(top(ble(mfg={0x034D: [1, 2, 3]})), ("BODY_CAM", 60))
+        self.assertEqual(top(wifi("AB4-X60A1234")), ("BODY_CAM", 80))
+
+    def test_cheap_watch_is_not_a_body_camera(self):
+        mac = "4a:11:22:33:44:55"
+        self.assertIsNone(top(ble(mac, "ID205", {0x034D: [0x4A, 0x11, 0x22, 0x33, 0x44, 0x55, 9]})))
+
+    def test_flock(self):
+        self.assertEqual(top(wifi("Flock-A1B2C3")), ("ALPR", 88))
+        self.assertEqual(top(ble(name="FS Ext Battery")), ("ALPR", 80))
+        self.assertEqual(top(ble(mfg={0x09C8: [0, 1]})), ("ALPR", 45))
+
+    def test_police_words_stand_alone(self):
+        for s in ("SHERIFF-12", "PD_Unit4", "Unit K9", "police12"):
+            self.assertTrue(sg.names_police(s), s)
+        for s in ("PAW Patrol", "AB36PD", "Updates", "SpdNet", "NETGEAR42"):
+            self.assertFalse(sg.names_police(s), s)
+
+    def test_trackers_only_when_away(self):
+        self.assertEqual(top(ble(mfg={0x004C: [0x12, 0x19] + [0] * 25})), ("TRACKER", 70))
+        self.assertIsNone(top(ble(mfg={0x004C: [0x12, 0x02, 0, 1]})))     # near its owner
+        self.assertIsNone(top(ble(mfg={0x004C: [0x10, 0x05, 1, 2, 3]})))  # just an iPhone
+
+    def test_quest_is_not_glasses(self):
+        self.assertEqual(top(ble(mfg={0x01AB: [1]})), ("GLASSES", 45))
+        self.assertIsNone(top(ble(name="Meta Quest 3S", mfg={0x01AB: [1]})))
+
+    def test_address_blocks(self):
+        self.assertEqual(top(wifi("", "00:25:df:01:02:03")), ("BODY_CAM", 75))
+        self.assertEqual(top(wifi("", "60:60:1f:01:02:03")), ("DRONE", 60))
+        n = ble("60:60:1f:01:02:03", "Osmo Pocket")
+        n["raw"]["AddressType"] = "public"
+        self.assertIsNone(top(n))
+        self.assertIsNone(top(ble("00:25:df:01:02:03")))  # random BLE address: the block means nothing
+
+    def test_agreeing_clues_add_up(self):
+        one = sg.check(ble(uuids=[u16(0xFC81)]))[0]
+        n = ble("00:25:df:01:02:03", uuids=[u16(0xFC81)])
+        n["raw"]["AddressType"] = "public"
+        both = sg.check(n)[0]
+        self.assertGreater(both.score, one.score)
+        self.assertLessEqual(both.score, 90)
+
+    def test_ordinary_things_stay_quiet(self):
+        for n in (wifi("NETGEAR42", "a0:63:91:00:00:01"), wifi("xfinitywifi"), wifi(""), wifi("FBI Surveillance Van"),
+                  ble(name="Galaxy Watch8", mfg={0x0075: [1, 2]}), ble(name="JBL Flip 6"), ble(), ble(name="Wireless Controller")):
+            self.assertIsNone(top(n), n)
+
+    def test_garbage_doesnt_crash(self):
+        for sd in ([], [0x0D], [0x0D] * 27, [0xFF] * 40, None):
+            sg.check(ble(sd={u16(0xFFFA): sd, "junk": sd}, mfg={0x004C: sd, 0x034D: sd}, uuids=["x", ""]))
+
+
+class Drones(unittest.TestCase):
+    ID = bytes([0x02, 0x12]) + b"1581F4TEST0000000001" + bytes(3)
+
+    def loc(self, lat, lon):
+        return bytes([0x12, 0x20, 90, 40, 0]) + struct.pack("<ii", int(lat * 1e7), int(lon * 1e7)) + \
+            struct.pack("<HHH", 2100, 2100, 2200) + bytes(6)
+
+    def test_messages_one_at_a_time(self):
+        self.assertEqual((len(self.ID), len(self.loc(1, 1))), (25, 25))
+        i = sg.remote_id(b"\x0d\x01" + self.ID)
+        i = sg.remote_id(b"\x0d\x02" + self.loc(40.8, -74.4), i)
+        self.assertEqual((i["id"], i["type"]), ("1581F4TEST0000000001", "Multirotor"))
+        self.assertAlmostEqual(i["lat"], 40.8, 5)
+        self.assertEqual((i["height_ft"], i["mph"], i["airborne"]), (328, 22, True))
+
+    def test_pack_and_no_gps(self):
+        pack = b"\x0d\x01\xf2\x19\x02" + self.ID + self.loc(0, 0)
+        i = sg.remote_id(pack)
+        self.assertEqual(i["id"], "1581F4TEST0000000001")
+        self.assertNotIn("lat", i)
+
+    def test_watcher_keeps_the_drone(self):
+        w = sg.Watcher()
+        for m in (self.ID, self.loc(40.8, -74.4)):
+            w.feed([ble(sd={u16(0xFFFA): list(b"\x0d\x01" + m)})], None, now=1000)
+        d = next(iter(w.seen.values()))
+        self.assertIn("lat", d["drone"])
+        self.assertIn("id", d["drone"])
+
+
+class Watching(unittest.TestCase):
+    def test_alert_once_and_not_for_weak(self):
+        w, cats = sg.Watcher(), set(sg.DEFAULT_ON)
+        flock, weak = wifi("Flock-A1B2C3"), wifi("1234-5g", "02:00:00:00:00:09")
+        self.assertEqual(len(w.alerts(w.feed([flock, weak], None, now=1000), cats, 50, now=1000)), 1)
+        self.assertEqual(w.alerts(w.feed([flock], None, now=1010), cats, 50, now=1010), [])
+        self.assertEqual(len(w.alerts(w.feed([flock], None, now=4000), cats, 50, now=4000)), 1)
+
+    def test_skip_and_loudest_spot(self):
+        w = sg.Watcher()
+        self.assertEqual(w.feed([wifi("Flock-A")], None, skip={"02:11:22:33:44:55"}, now=1), [])
+        w.feed([wifi("Flock-A", rssi=-80)], {"lat": 1, "lon": 1}, now=10)
+        w.feed([wifi("Flock-A", rssi=-50)], {"lat": 2, "lon": 2}, now=20)
+        w.feed([wifi("Flock-A", rssi=-90)], {"lat": 3, "lon": 3}, now=30)
+        self.assertEqual(next(iter(w.seen.values()))["lat"], 2)
+        self.assertEqual((len(w.here(now=40)), len(w.here(now=400))), (1, 0))
+
+
+class Planes(unittest.TestCase):
+    def row(self, **k):
+        return dict({"hex": "abc123", "flight": "N123AB  ", "r": "N123AB", "t": "C172", "category": "A1", "alt_baro": 1000,
+                     "gs": 80.0, "track": 90, "lat": 40.81, "lon": -74.40}, **k)
+
+    def one(self, **k):
+        return pl.parse([self.row(**k)], 40.80, -74.40)[0]
+
+    def test_basics(self):
+        p = self.one()
+        self.assertEqual((p["call"], p["dir"], p["kind"], pl.altitude(p), pl.speed(p)), ("N123AB", "N", "small", "1,000 ft", "92 mph"))
+        self.assertAlmostEqual(p["miles"], 0.69, 1)
+        self.assertEqual(pl.altitude(self.one(alt_baro="ground")), "on the ground")
+        self.assertEqual(pl.altitude(self.one(alt_baro=-175)), "very low")
+
+    def test_kinds(self):
+        self.assertEqual(self.one(hex="a00137")["kind"], "police")          # on the list (N1NJ)
+        self.assertEqual(self.one(ownOp="SOMEWHERE COUNTY SHERIFF")["kind"], "police")
+        self.assertEqual(self.one(ownOp="STATE OF NEW JERSEY")["kind"], "gov")
+        self.assertEqual(self.one(ownOp="BALTIMORE COUNTY MARYLAND")["kind"], "gov")
+        self.assertEqual(self.one(ownOp="WEST COAST CUSTOMS LLC")["kind"], "small")
+        self.assertEqual(self.one(ownOp="MORRIS COUNTY FLYING CLUB")["kind"], "small")
+        self.assertEqual(self.one(flight="EJA976", t="C68A")["kind"], "jet")
+        self.assertEqual(self.one(flight="EDV5455", t="CRJ9", category="A3")["kind"], "airline")
+        self.assertEqual(self.one(t="R44")["kind"], "heli")
+        self.assertEqual(self.one(dbFlags=1, t="C130")["kind"], "military")
+
+    def test_bad_rows_are_skipped(self):
+        self.assertEqual(pl.parse([None, {}, {"hex": "a"}, self.row(lat=None), self.row(category="C2"), self.row(lat="x")], 0, 0), [])
+        self.assertTrue(pl.describe(self.one(gs=None, track=None, alt_baro=None, flight=None, r=None, t=None)))
+
+    def test_position_is_rounded(self):
+        for _n, u in pl.urls(40.812345, -74.456789, 25):
+            self.assertIn("40.81/", u)
+            self.assertNotIn("40.812", u)
+            self.assertNotIn("74.456", u)
+
+    def fly(self, path):
+        lo, got = pl.Loiter(), False
+        for i, (la, ln, trk) in enumerate(path):
+            got = lo.update(self.one(lat=la, lon=ln, track=trk), now=1000 + i * 10)
+        return got
+
+    def test_circling(self):
+        circle = [(40.8 + 0.01 * math.cos(a), -74.4 + 0.0132 * math.sin(a), (math.degrees(a) + 90) % 360)
+                  for a in (i * math.radians(15) for i in range(60))]
+        self.assertTrue(self.fly(circle))
+        self.assertFalse(self.fly([(40.5 + i * 0.004, -74.4, 0) for i in range(60)]))
+
+
+if __name__ == "__main__":
+    unittest.main()

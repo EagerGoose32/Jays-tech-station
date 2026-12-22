@@ -106,6 +106,7 @@ class WardrivePage(ui.Page):
         self.bt = None
         self.gps = None
         self.live = {}
+        self.listeners = []      # add-ons that want every scan too: fn(nets, fix)
         self.trk = {}            # tracker key -> [(t, lat, lon)] this drive
         self.g_filter = None
         self.g_brand = None
@@ -807,6 +808,11 @@ class WardrivePage(ui.Page):
             if old and old.get("new"):
                 n["new"] = True
             self.live[key] = n
+        for fn in list(self.listeners):
+            try:
+                fn(nets, fix)
+            except Exception as e:  # noqa: BLE001 — an add-on's bug mustn't stop a drive
+                print("wardrive listener:", e)
         if nets and nets[0]["type"] == "WIFI" and self.err.startswith("Wi-Fi"):
             self.err = ""
         self._fill_live()

@@ -23,7 +23,8 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
          ("efibootmgr", "Restart into Windows"), ("iw", "Wi-Fi details"), ("nmcli", "Wi-Fi & hotspot"),
          ("ffmpeg", "Capture"), ("mpv", "Capture preview"), ("rsync", "Backups"), ("ufw", "Firewall"),
          ("timeshift", "System snapshots")]
-NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems")]
+NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
+                ("scanlab", "Scan Lab: something spotted nearby")]
 
 
 def data_places():
@@ -267,7 +268,9 @@ class SettingsPage(ui.Page):
                 ("ds4-hub", "DS4 Hub", "PlayStation 4 controller: sounds, lights, keybinds, desktop mouse mode",
                  embed.ds4_installed()),
                 ("phone-keys", "Phone Keys", "Use your Android phone as a keyboard, touchpad and remote",
-                 keys_installed())):
+                 keys_installed()),
+                ("scan-lab", "Scan Lab", "Flags police, surveillance, drone and tracker signals nearby, and shows the "
+                                         "planes overhead", embed.scanlab_installed())):
             row = ui.hbox(ui.label("✔" if ok else "○", "ok" if ok else "dim"),
                           ui.vbox(ui.label(name, "b"), ui.label(what, "dim", "small", wrap=True), gap=0))
             if not ok:

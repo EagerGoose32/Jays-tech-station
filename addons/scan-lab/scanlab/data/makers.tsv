@@ -1,0 +1,295 @@
+# Address blocks (first 6, 7 or 9 hex digits of a MAC) registered to makers of police, surveillance and drone gear.
+# From RF Sentinel (github.com/CIS-C0/RFSentinel, GPL-3.0): its watchlist presets and signature tables, checked
+# there against the IEEE registry. Columns: prefix, category, label, score.
+0000a5	ALPR	Tattile plate-reader / traffic camera	50
+0000c3	PUBLIC_SAFETY	Harris / L3Harris public-safety radio	40
+000268	PUBLIC_SAFETY	Harris / L3Harris public-safety radio	40
+000418	PUBLIC_SAFETY	Teltronic (TETRA radios)	40
+00044c	ALPR	Jenoptik traffic enforcement camera	45
+00047d	PUBLIC_SAFETY	Motorola Solutions	45
+000512	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+0006ec	PUBLIC_SAFETY	Harris / L3Harris public-safety radio	40
+00074d	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+0008b8	PUBLIC_SAFETY	E.F. Johnson P25 police radio	45
+0009bc	BODY_CAM	Utility, Inc. (BodyWorn body cameras)	45
+000a3e	PUBLIC_SAFETY	EADS / Airbus TETRAPOL radio (police and gendarmerie networks)	45
+000ab1	ALPR	Genetec - AutoVu license-plate readers / security systems	40
+000d1c	PUBLIC_SAFETY	Amesys interception equipment	40
+000dca	PUBLIC_SAFETY	Tait (two-way radios)	40
+000dd1	PUBLIC_SAFETY	Stryker medical device (ambulances, hospitals)	45
+000e06	PUBLIC_SAFETY	Simoco public-safety radio	40
+000ea5	ALPR	BLIP Systems - BlipTrack roadside Bluetooth / WiFi travel-time sensor	60
+000fe3	PUBLIC_SAFETY	Damm TETRA radio infrastructure	35
+00116e	PUBLIC_SAFETY	Peplink vehicle cellular router (police / EMS / fleet)	30
+00121c	DRONE	Parrot equipment (drone or controller)	60
+00128e	ALPR	Q-Free tolling / plate reader	40
+00147b	ALPR	Iteris - BlueTOAD / Vantage Velocity roadside Bluetooth travel-time reader	60
+001491	PUBLIC_SAFETY	Daniels Electronics / Codan P25 radio	40
+001570	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+0015ff	PUBLIC_SAFETY	Inseego (Novatel) vehicle radio / MiFi (reported in public-safety vehicles)	30
+001600	PUBLIC_SAFETY	Cellebrite (phone forensic extraction device)	60
+0016ed	BODY_CAM	Utility, Inc. (BodyWorn body cameras)	45
+001728	PUBLIC_SAFETY	Selex (Leonardo) TETRA / public-safety radio	40
+00173d	ALPR	Neology (plate reader / tolling)	40
+0017f3	PUBLIC_SAFETY	Harris / L3Harris public-safety radio	40
+001829	ALPR	Gatso (speed and traffic enforcement camera)	60
+001885	PUBLIC_SAFETY	Motorola Solutions	45
+0018a6	PUBLIC_SAFETY	Persistent Systems MPU5 tactical mesh radio	45
+001a08	PUBLIC_SAFETY	Simoco public-safety radio	40
+001af9	DRONE	AeroVironment equipment (drone or controller)	60
+001ba9	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+001bbe	BODY_CAM	ICOP Digital in-car police video	70
+001c3f	BODY_CAM	International Police Technologies in-car police video (VisionHawk)	75
+001d4d	ALPR	Adaptive Recognition (plate-reader camera)	55
+001d96	BODY_CAM	WatchGuard Video (police in-car and body cameras, now Motorola Solutions)	70
+001e3f	PUBLIC_SAFETY	TrellisWare tactical mesh radio	40
+001e96	PUBLIC_SAFETY	Sepura (TETRA police radios)	45
+001f92	PUBLIC_SAFETY	Motorola Solutions (radios, ex-Avigilon cameras, in-car gear)	45
+001f9c	PUBLIC_SAFETY	Havis in-vehicle console / docking station	45
+002031	ALPR	Tattile plate-reader / traffic camera	50
+0020b3	ALPR	Tattile plate-reader / traffic camera	50
+00229f	ALPR	Sensys Gatso (traffic enforcement camera)	55
+0022af	PUBLIC_SAFETY	Safety Vision (mobile video for police and transit)	50
+002368	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+0023b9	PUBLIC_SAFETY	Airbus Defence and Space (TETRA / TETRAPOL radios)	40
+0023bd	BODY_CAM	Digital Ally (police body and in-car cameras)	70
+0024ae	ALPR	Idemia Public Security (speed cameras, plate readers, police biometric terminals)	50
+0025df	BODY_CAM	Axon Enterprise (body cam / TASER / holster sensor)	75
+00267e	DRONE	Parrot equipment (drone or controller)	60
+0026b3	PUBLIC_SAFETY	Thales tactical / public-safety radio	40
+003044	PUBLIC_SAFETY	Cradlepoint vehicle router - police cars, buses, stores, traffic-signal cabinets	35
+00307e	ALPR	Redflex (red-light and speed camera)	60
+004029	PUBLIC_SAFETY	Compex vehicle / agency WiFi access point	35
+004075	ALPR	Tattile plate-reader / traffic camera	50
+00408e	ALPR	Tattile plate-reader / traffic camera	50
+00409d	PUBLIC_SAFETY	DigiBoard (Digi) fleet telematics gateway	35
+0040de	ALPR	Elsag (Leonardo) traffic / plate-camera hardware	60
+0050c20bd	ALPR	Tattile plate-reader / traffic camera	50
+0050c210f	ALPR	Perceptics plate reader (border and law enforcement)	65
+0050c21f2	ALPR	Tattile plate-reader / traffic camera	50
+0050c2261	ALPR	Tattile plate-reader / traffic camera	50
+0050c228e	ALPR	Tattile plate-reader / traffic camera	50
+0050c22a5	PUBLIC_SAFETY	Septier interception equipment	55
+0050c2360	PUBLIC_SAFETY	Digital Receiver Technology (cell-site simulator maker)	70
+0050c2364	ALPR	Tattile plate-reader / traffic camera	50
+0050c2461	ALPR	Tattile plate-reader / traffic camera	50
+0050c2528	ALPR	Tattile plate-reader / traffic camera	50
+0050c2613	ALPR	Tattile plate-reader / traffic camera	50
+0050c26dc	BODY_CAM	L-3 Mobile-Vision police in-car and body video	70
+0050c2739	ALPR	Tattile plate-reader / traffic camera	50
+0050c27b7	ALPR	Tattile plate-reader / traffic camera	50
+0050c2816	ALPR	Q-Free tolling / plate reader	40
+0050c2823	ALPR	Robot Visual Systems speed / red-light camera (Jenoptik)	60
+0050c284f	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+0050c28ad	PUBLIC_SAFETY	Thales tactical / public-safety radio	40
+0050c28c7	ALPR	Tattile plate-reader / traffic camera	50
+0050c29c1	ALPR	Tattile plate-reader / traffic camera	50
+0050c2a4b	BODY_CAM	L-3 Mobile-Vision police in-car and body video	70
+0050c2a72	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+0050c2be1	ALPR	Tattile plate-reader / traffic camera	50
+0050c2be7	ALPR	Genetec - AutoVu license-plate readers / security systems	40
+0050c2c01	ALPR	Quercus plate-reader camera (SmartLPR)	60
+0050c2d81	ALPR	Tattile plate-reader / traffic camera	50
+0050c2d9c	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+0050c2e50	ALPR	Tattile plate-reader / traffic camera	50
+0050c2f79	ALPR	Tattile plate-reader / traffic camera	50
+0050c2fdc	ALPR	Quercus plate-reader camera (SmartLPR)	60
+00604f	ALPR	Tattile plate-reader / traffic camera	50
+008046	ALPR	Tattile plate-reader / traffic camera	50
+008048	PUBLIC_SAFETY	Compex vehicle / agency WiFi access point	35
+008077	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+009043	ALPR	Tattile plate-reader / traffic camera	50
+00908b	ALPR	Tattile plate-reader / traffic camera	50
+00a080	ALPR	Tattile plate-reader / traffic camera	50
+00a0d5	PUBLIC_SAFETY	Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)	45
+00a0f8	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+00bf15	ALPR	Genetec - AutoVu license-plate readers / security systems	40
+00e01c	PUBLIC_SAFETY	Cradlepoint vehicle router - police cars, buses, stores, traffic-signal cabinets	35
+00e06a	ALPR	Kapsch traffic / plate-camera hardware	60
+00f48d	ALPR	Liteon module seen on Flock cameras (community list)	35
+040d84	ALPR	Silicon Labs radio seen on Flock camera-pole external batteries (community list)	35
+04714b1	DRONE	uAvionix (drone Remote ID module) equipment (drone or controller)	60
+04a85a	DRONE	DJI equipment (drone or controller)	60
+04f021	PUBLIC_SAFETY	Compex vehicle / agency WiFi access point	35
+083a88	ALPR	Universal Global Scientific (USI) module seen on Flock cameras (community list)	35
+083c030	PUBLIC_SAFETY	Federal Signal police lightbar / siren controller	55
+0c9ae6	DRONE	DJI equipment (drone or controller)	60
+0cbf15	ALPR	Genetec - AutoVu license-plate readers / security systems	40
+1056ca	PUBLIC_SAFETY	Peplink vehicle cellular router (police / EMS / fleet)	30
+10746f	PUBLIC_SAFETY	Motorola Solutions Malaysia	45
+145afc	ALPR	Liteon module seen on Flock cameras (community list)	35
+14b5cd	ALPR	Liteon module seen on Flock cameras (community list)	35
+14dd48	DRONE	Shield AI equipment (drone or controller)	60
+18ee86	PUBLIC_SAFETY	Inseego (Novatel) vehicle radio / MiFi (reported in public-safety vehicles)	30
+1c34f1	ALPR	Silicon Labs radio seen on Flock camera-pole external batteries (community list)	35
+1c8259d	PUBLIC_SAFETY	Applied Concepts Stalker police speed radar	70
+24a10d7	DRONE	Cyon Drones equipment (drone or controller)	60
+24b2b9	ALPR	Liteon module seen on Flock cameras (community list)	35
+2880a2	PUBLIC_SAFETY	Inseego (Novatel) vehicle radio / MiFi (reported in public-safety vehicles)	40
+28a331	PUBLIC_SAFETY	Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)	45
+28fd80c	PUBLIC_SAFETY	Airbus TETRA radio (Finland)	45
+30055c	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+3491f0	DRONE	DJI Baiwang (DJI subsidiary) equipment (drone or controller)	60
+34b5f32	DRONE	Inspired Flight equipment (drone or controller)	60
+34d262	DRONE	DJI equipment (drone or controller)	60
+381d14	DRONE	Skydio equipment (drone or controller)	60
+384369	PUBLIC_SAFETY	Patrol Products Consortium police vehicle upfit (tablets, control systems)	60
+385b44	ALPR	Silicon Labs radio seen on Flock camera-pole external batteries (community list)	35
+3873ea0	BODY_CAM	L-3 Mobile-Vision police in-car and body video	70
+3c2af4	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+3c71bf	ALPR	Espressif module seen on Flock cameras (community list)	35
+3c9180	ALPR	Liteon module seen on Flock cameras (community list)	35
+4083de	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+40bd9e	PUBLIC_SAFETY	Physio-Control LIFEPAK (ambulance monitor)	45
+40d855071	ALPR	Tattile plate-reader / traffic camera	50
+40d855133	ALPR	Tattile plate-reader / traffic camera	50
+481cb9	DRONE	DJI equipment (drone or controller)	60
+4827ea	ALPR	Samsung module seen on Flock cameras (community list)	35
+48468d	BODY_CAM	Zepcam body camera	75
+488eb7	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+48e3c3	ALPR	Jenoptik traffic / plate-camera hardware	60
+4c364e	PUBLIC_SAFETY	Panasonic Connect (Toughbook rugged laptops / tablets used in patrol cars)	30
+4c43f6	DRONE	DJI equipment (drone or controller)	60
+4ccc34	PUBLIC_SAFETY	Motorola Solutions (radios / in-car gear)	45
+50139d	PUBLIC_SAFETY	Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)	45
+540237	PUBLIC_SAFETY	Teltronic (TETRA radios)	40
+546f71	DRONE	uAvionix (drone Remote ID module) equipment (drone or controller)	60
+5800e3	ALPR	Liteon module seen on Flock cameras (community list)	35
+588e81	ALPR	Silicon Labs module seen on Flock cameras (community list)	35
+58b858	DRONE	DJI equipment (drone or controller)	60
+58e876c	PUBLIC_SAFETY	Kustom Signals (police radar and in-car video)	70
+5c93a2	ALPR	Liteon module seen on Flock cameras (community list)	35
+60601f	DRONE	DJI equipment (drone or controller)	60
+609532	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+645563	ALPR	Q-Free tolling / plate reader	40
+6469bc	PUBLIC_SAFETY	Hytera (two-way radios and body cameras)	40
+646e69	ALPR	Liteon module seen on Flock cameras (community list)	35
+64ce6e	PUBLIC_SAFETY	Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)	45
+68da73b	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+6c1811	PUBLIC_SAFETY	Decatur Electronics police speed radar	65
+6ca3d3	PUBLIC_SAFETY	Peplink vehicle cellular router (police / EMS / fleet)	30
+6cdffbe	DRONE	FIMI (Xiaomi drones) equipment (drone or controller)	60
+700894	ALPR	Liteon module seen on Flock cameras (community list)	35
+70b3d503d	ALPR	Quercus plate-reader camera (SmartLPR)	60
+70b3d50d6	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5178	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+70b3d51c0	ALPR	Elsag (Leonardo) traffic / plate-camera hardware	60
+70b3d52ca	ALPR	Tattile plate-reader / traffic camera	50
+70b3d52f6	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5323	ALPR	Tattile plate-reader / traffic camera	50
+70b3d540b	ALPR	Quercus plate-reader camera (SmartLPR)	60
+70b3d5412	ALPR	Tattile plate-reader / traffic camera	50
+70b3d548b	ALPR	Tattile plate-reader / traffic camera	50
+70b3d54c1	ALPR	Quercus plate-reader camera (SmartLPR)	60
+70b3d5520	ALPR	Selex ES (Elsag) traffic / plate-camera hardware	60
+70b3d5521	PUBLIC_SAFETY	Selex (Leonardo) TETRA / public-safety radio	40
+70b3d55c4	ALPR	Tattile plate-reader / traffic camera	50
+70b3d571f	PUBLIC_SAFETY	Grayshift / GrayKey (phone unlocking device)	70
+70b3d5777	ALPR	Quercus plate-reader camera (SmartLPR)	60
+70b3d5825	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5881	ALPR	Tattile plate-reader / traffic camera	50
+70b3d588a	ALPR	Perceptics plate reader (border and law enforcement)	65
+70b3d58aa	ALPR	Tattile plate-reader / traffic camera	50
+70b3d58f3	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5937	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5967	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5983	PUBLIC_SAFETY	Havis in-vehicle console / docking station	45
+70b3d5a12	ALPR	Quercus plate-reader camera (SmartLPR)	60
+70b3d5acb	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5af4	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5b21	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5c7f	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5dbc	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+70b3d5e34	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+70b3d5ec5	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5eef	ALPR	Tattile plate-reader / traffic camera	50
+70b3d5f50	ALPR	Selex ES (Elsag) traffic / plate-camera hardware	60
+70b3d5f5e	PUBLIC_SAFETY	Selex (Leonardo) TETRA / public-safety radio	40
+70b3d5ffb	ALPR	Quercus plate-reader camera (SmartLPR)	60
+70c94e	ALPR	Liteon module seen on Flock cameras (community list)	35
+744ca1	ALPR	Liteon module seen on Flock cameras (community list)	35
+7493a4	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+74b80f	DRONE	Zipline equipment (drone or controller)	60
+780c71	PUBLIC_SAFETY	Inseego (Novatel) vehicle radio / MiFi (reported in public-safety vehicles)	30
+78b8d6	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+7c83344	PUBLIC_SAFETY	Fusus real-time crime center hub (Axon)	70
+803049	ALPR	Liteon module seen on Flock cameras (community list)	35
+84248d	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+84b3865	PUBLIC_SAFETY	Fusus real-time crime center hub (Axon)	70
+84db2f	PUBLIC_SAFETY	Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)	45
+882985	DRONE	DJI equipment (drone or controller)	60
+88bcac	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+8c1f6404c	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+8c1f640f1	DRONE	ideaForge equipment (drone or controller)	60
+8c1f6442b	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+8c1f649b9	ALPR	Quercus plate-reader camera (SmartLPR)	60
+8c1f64a2d	DRONE	ACSL equipment (drone or controller)	60
+8c1f64a78	PUBLIC_SAFETY	Tait (two-way radios)	40
+8c1f64b07	DRONE	AeroVironment equipment (drone or controller)	60
+8c1f64b9a	ALPR	Quercus plate-reader camera (SmartLPR)	60
+8c1f64cb5	PUBLIC_SAFETY	Gamber Johnson vehicle computer mount / dock	40
+8c1f64d7c	ALPR	Quercus plate-reader camera (SmartLPR)	60
+8c5823	DRONE	DJI equipment (drone or controller)	60
+9003b7	DRONE	Parrot equipment (drone or controller)	60
+9035ea	ALPR	Silicon Labs module seen on Flock cameras (community list)	35
+903ae6	DRONE	Parrot equipment (drone or controller)	60
+9075de	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+940853	ALPR	Liteon module seen on Flock cameras (community list)	35
+943469	ALPR	Silicon Labs radio seen on Flock camera-pole external batteries (community list)	35
+947bbe	ALPR	Ubicquia smart streetlight hub (powers police plate readers and cameras)	55
+94ddf8	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+94fb29	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+98499f	PUBLIC_SAFETY	Domo Tactical covert video / mesh radio	55
+986d356	ALPR	Vitronic PoliScan speed enforcement	55
+98aafc7	DRONE	Hubsan equipment (drone or controller)	60
+9c066e	PUBLIC_SAFETY	Hytera (two-way radios and body cameras)	40
+9c2f9d	ALPR	Liteon module seen on Flock cameras (community list)	35
+9c5a8a	DRONE	DJI Baiwang (DJI subsidiary) equipment (drone or controller)	60
+9c83bf	BODY_CAM	Pro-Vision (body cameras and fleet video)	55
+9c862b	PUBLIC_SAFETY	Motorola Solutions Malaysia	45
+a0143d	DRONE	Parrot equipment (drone or controller)	60
+a4cf12	ALPR	Espressif module seen on Flock cameras (community list, very weak)	10
+ac86d17	DRONE	Quantum Systems equipment (drone or controller)	60
+b030c8	DRONE	Teal Drones equipment (drone or controller)	60
+b07c8e	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+b41e52	ALPR	Flock Safety (ALPR camera)	75
+b42200	MOBILE_PRINTER	Brother Industries (RuggedJet / PocketJet in-car printers)	20
+b44d43a	DRONE	UAV Navigation equipment (drone or controller)	60
+b4e3f9	ALPR	Silicon Labs radio seen on Flock camera-pole external batteries (community list)	35
+b81ea4	ALPR	Liteon module seen on Flock cameras (community list)	35
+b8208e	PUBLIC_SAFETY	Panasonic Connect (Toughbook rugged laptops / tablets used in patrol cars)	30
+b8e28c	PUBLIC_SAFETY	Motorola Solutions Malaysia	45
+bc3e0b	PUBLIC_SAFETY	Panasonic Connect (Toughbook rugged laptops / tablets used in patrol cars)	30
+c03532	ALPR	Liteon module seen on Flock cameras (community list)	35
+c47c8d9	PUBLIC_SAFETY	Airbus Secure Land Communications (TETRA police radios)	45
+c47c8da	PUBLIC_SAFETY	Silvus tactical mesh radio	45
+c47dcc	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+c81cfe	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10
+cc69b0	PUBLIC_SAFETY	Global Traffic Technologies Opticom (emergency-vehicle signal priority)	45
+cc934a	PUBLIC_SAFETY	Sierra Wireless - AirLink vehicle gateway (police / EMS / fleet, traffic signals)	45
+d03957	ALPR	Liteon module seen on Flock cameras (community list)	35
+d411d6	AUDIO_SENSOR	ShotSpotter / SoundThinking (gunshot detection sensor)	75
+d413f8	PUBLIC_SAFETY	Peplink vehicle cellular router (police / EMS / fleet)	30
+d42dc5	PUBLIC_SAFETY	i-PRO Co., Ltd. (body cams / surveillance cameras, ex-Panasonic)	55
+d81f65	BODY_CAM	Axon equipment (field-attributed block)	75
+d8f3bc	ALPR	Liteon module seen on Flock cameras (community list)	35
+dc4a9e6	ALPR	Tattile plate-reader / traffic camera	50
+e00af6	ALPR	Liteon module seen on Flock cameras (community list)	35
+e04f43	ALPR	Universal Global Scientific (USI) module seen on Flock cameras (community list)	35
+e08614	PUBLIC_SAFETY	Inseego (Novatel) vehicle radio / MiFi (reported in public-safety vehicles)	30
+e0b6f58	DRONE	Yuneec equipment (drone or controller)	60
+e41e0ab	PUBLIC_SAFETY	Safety Vision (mobile video for police and transit)	50
+e47a2c	DRONE	DJI equipment (drone or controller)	60
+e4aaea	ALPR	Liteon module seen on Flock cameras (community list)	35
+e8b470c	DRONE	Anduril Industries equipment (drone or controller)	60
+e8d0fc	ALPR	Liteon module seen on Flock cameras (community list)	35
+ec1bbd	ALPR	Silicon Labs module seen on Flock cameras (community list)	35
+ec5bcde	DRONE	Autel Robotics equipment (drone or controller)	60
+ec715e	DRONE	Freefly Systems equipment (drone or controller)	60
+ec72f7	DRONE	DJI Baiwang (DJI subsidiary) equipment (drone or controller)	60
+f082c0	ALPR	Silicon Labs radio seen on Flock camera-pole external batteries (community list)	35
+f46add	ALPR	Liteon module seen on Flock cameras (community list)	35
+f8a2d6	ALPR	Liteon module seen on Flock cameras (community list, very weak)	10
+f8b568c	PUBLIC_SAFETY	3SI GPS bait tracker (police / bank sting)	55
+fc019e	BODY_CAM	Vievu police body camera (now Axon)	75
+fc597a	MOBILE_PRINTER	Zebra Technologies (store handhelds, scanners, printers)	10

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Removes Jay's Tech Station. Your settings stay unless you pass --all; your files (reports, captures,
 # the wardriving database) are never touched. Add-ons have their own uninstallers:
-#   addons/wifi-hub/uninstall.sh · addons/ds4-hub/install.sh --remove · addons/phone-keys/receiver/uninstall.sh
+#   addons/wifi-hub/uninstall.sh · addons/ds4-hub/install.sh --remove · addons/phone-keys/receiver/uninstall.sh ·
+#   addons/scan-lab/uninstall.sh
 # zram / earlyoom / saved CPU settings: switch them off in the app first if you don't want them.
 set -uo pipefail
 CONF="$HOME/.config/jays-tech-station"

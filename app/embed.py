@@ -15,6 +15,7 @@ import ui
 
 WIFI_DIR = os.path.join(su.HOME, ".local", "share", "wifi-hub")
 DS4_DIR = os.path.join(su.HOME, ".local", "share", "ds4-hub", "app")
+SCANLAB_DIR = os.path.join(su.HOME, ".local", "share", "scan-lab")
 
 
 def _isolated(path, loader):
@@ -86,6 +87,18 @@ def wifi_installed():
 
 def ds4_installed():
     return os.path.exists(os.path.join(DS4_DIR, "hub.py"))
+
+
+def scanlab_installed():
+    return os.path.exists(os.path.join(SCANLAB_DIR, "scanlab", "page.py"))
+
+
+def scanlab_page(app):
+    """Scan Lab is written as a normal Tech Station page; it just lives in its own folder (and licence)."""
+    if SCANLAB_DIR not in sys.path:
+        sys.path.append(SCANLAB_DIR)  # at the end, so it can never shadow one of our own modules
+    from scanlab.page import ScanLabPage
+    return ScanLabPage(app)
 
 
 def wifi_page(app):

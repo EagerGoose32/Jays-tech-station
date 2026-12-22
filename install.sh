@@ -3,7 +3,8 @@
 #
 #   bash install.sh                  install or update (asks about the add-ons the first time)
 #   bash install.sh --all            everything, add-ons included, no questions
-#   bash install.sh --with ds4-hub   also install an add-on: wifi-hub, ds4-hub, phone-keys (repeat it for more)
+#   bash install.sh --with ds4-hub   also install an add-on: wifi-hub, ds4-hub, phone-keys,
+#                                    scan-lab (repeat it for more)
 #   bash install.sh --yes            no questions: core app, plus add-ons you already have get updated
 #   bash install.sh --import FILE    pre-fill settings from a JSON file (only keys you haven't set yet)
 #
@@ -29,13 +30,13 @@ while [[ $# -gt 0 ]]; do
     --yes|-y) YES=yes ;;
     --with) WANT+=("${2:-}"); shift ;;
     --import) IMPORT="${2:-}"; shift ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)"; exit 1 ;;
   esac
   shift
 done
 for w in "${WANT[@]}"; do
-  [[ "$w" =~ ^(wifi-hub|ds4-hub|phone-keys)$ ]] || { echo "Unknown add-on '$w'. Pick from: wifi-hub ds4-hub phone-keys"; exit 1; }
+  [[ "$w" =~ ^(wifi-hub|ds4-hub|phone-keys|scan-lab)$ ]] || { echo "Unknown add-on '$w'. Pick from: wifi-hub ds4-hub phone-keys scan-lab"; exit 1; }
 done
 
 # ---------------------------------------------------------------- 1. packages
@@ -174,6 +175,7 @@ have_addon() {
     wifi-hub) [[ -f "$HOME/.local/share/wifi-hub/wifi-hub" ]] ;;
     ds4-hub) [[ -f "$HOME/.local/share/ds4-hub/app/hub.py" ]] ;;
     phone-keys) [[ -f "$HOME/.local/share/phone-keys/phonekeys.py" ]] ;;
+    scan-lab) [[ -f "$HOME/.local/share/scan-lab/scanlab/page.py" ]] ;;
   esac
 }
 want_addon() {  # $1 name, $2 question
@@ -197,6 +199,9 @@ fi
 if want_addon phone-keys "Phone Keys: use your Android phone as a keyboard + touchpad for this PC. Install?"; then
   (cd "$HERE/addons/phone-keys/receiver" && bash install.sh) || echo "     ✗ Phone Keys didn't install (see above)"
   echo "     The phone app: install PhoneKeys.apk from the GitHub Releases page (or build it: addons/phone-keys)."
+fi
+if want_addon scan-lab "Scan Lab: flags police, surveillance, drone and tracker signals nearby, and shows planes overhead. Install?"; then
+  (cd "$HERE/addons/scan-lab" && bash install.sh) || echo "     ✗ Scan Lab didn't install (see above)"
 fi
 
 # ---------------------------------------------------------------- 6. start

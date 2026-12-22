@@ -29,7 +29,7 @@ python3 app/techstation.py
 | `app/keyboards/` | Keyboard lighting (OpenRGB client, drivers), key changes, shortcuts (see docs/keyboards.md) |
 | `app/hiddev.py` | Shared /dev/hidraw helpers for mouse and keyboard drivers |
 | `root/jays-tech-station-helper` | The only thing that runs as root. Every action is whitelisted and argument-checked |
-| `addons/` | Separate apps the installer can add: Wi-Fi Hub, DS4 Hub (GPL-3.0), Phone Keys |
+| `addons/` | Separate apps the installer can add: Wi-Fi Hub, DS4 Hub (GPL-3.0), Phone Keys, Scan Lab (GPL-3.0; a page that plugs into the app) |
 
 ## Ground rules
 

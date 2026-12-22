@@ -31,7 +31,7 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -503,7 +503,10 @@ class Window(Gtk.ApplicationWindow):
         if self.stack.get_visible_child_name() == name:
             self.pages[name].shown()
         else:
+            was_open = self.get_visible()
             self.stack.set_visible_child_name(name)
+            if not was_open:  # _switched skips this while the window is hidden (first open, or back from the tray)
+                self.pages[name].shown()
         self.present()
 
     def _close(self, *_):
@@ -831,6 +834,7 @@ class App(Gtk.Application):
                 "channels": lambda: ChannelsPage(self),
                 "netwatch": lambda: NetWatchPage(self),
                 "sniffer": lambda: SnifferPage(self),
+                "scanlab": lambda: embed.scanlab_page(self),
                 "settings": lambda: SettingsPage(self)}
         # add-ons you haven't installed don't get a page (Settings → Add-ons lists them)
         from pages.keys import installed as keys_installed
@@ -838,6 +842,8 @@ class App(Gtk.Application):
             made.pop("controller")
         if not keys_installed():
             made.pop("keys")
+        if not embed.scanlab_installed():
+            made.pop("scanlab")
         # network first: Bluetooth reuses Wi-Fi Hub's controller switching
         built = {}
         for pid in ["network"] + [p for p in ORDER if p != "network"]:

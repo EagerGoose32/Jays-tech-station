@@ -26,6 +26,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Network watch** | Who's on your Wi‑Fi (IP, MAC, maker, name), how much data each device is using live, and — on a network you own — **pause or slow a device that's hogging the connection**. Locked behind a "this is my network" confirmation; refuses on public/guest Wi‑Fi. |
 | **Packet sniffer** | A live summary of the traffic this PC can see (top talkers, protocols, DNS names), and **save a .pcap for Wireshark**. Read‑only. |
 | **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
+| **Scan Lab** (add-on) | Flags body cameras, plate readers, police gear, drones, stray trackers and more in the signals around you, with a score and a reason for each. Plus a live list and map of the **planes overhead**, with police aircraft picked out. |
 | **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
 | **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
 | **Audio** | Output/input devices, per-app volume, and EQ presets (JamesDSP). |
@@ -112,6 +113,7 @@ These are separate little apps that plug into Tech Station's pages. Install any 
 ```bash
 bash install.sh --with wifi-hub      # swap between built-in Wi-Fi and a USB Wi-Fi adapter, live signal meters
 bash install.sh --with ds4-hub       # PlayStation 4 controller: speaker, lights, keybinds, mouse mode
+bash install.sh --with scan-lab      # flag police / surveillance / drone signals nearby, and see the planes overhead
 bash install.sh --with phone-keys    # use your Android phone as a keyboard + touchpad
 ```
 
@@ -127,6 +129,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Network watch** pausing/measuring is locked to networks you confirm you own (remembered by the router's MAC) and refuses on public/guest Wi‑Fi. It redirects traffic through this PC (ARP) only for the devices you pick, only on the local subnet, never the router or this PC, and puts everyone's ARP back when you stop. The **sniffer** only watches; it sends nothing. Doing either to a network you don't control is snooping and usually illegal.
 - **OpenRGB** (keyboard lighting) only runs for this PC. If your OpenRGB can't be limited to this PC, Tech Station won't start it unless the firewall is on.
 - **Wardriving only listens.** It never joins, probes or attacks anything.
+- **Scan Lab only listens** too. Its plane list is off until you switch it on, because it asks adsb.fi / adsb.lol over the internet (they see your IP address and a position rounded to about 1 km).
 - **Nothing is uploaded** unless you press an upload button (WiGLE) yourself. No tracking, no accounts.
 
 ---
@@ -166,10 +169,11 @@ This is a learning-friendly project: small, readable Python + GTK 3, no build st
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The DS4 Hub add-on (`addons/ds4-hub/`) is GPL-3.0, see its own LICENSE.
+MIT, see [LICENSE](LICENSE). The DS4 Hub (`addons/ds4-hub/`) and Scan Lab (`addons/scan-lab/`) add-ons are GPL-3.0, see their own LICENSE files.
 
 ## Credits
 
 * UtechSmart Venus protocol: based on [Es00bac's MIT-licensed Venus Pro utility](https://github.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility).
+* Scan Lab's detection rules and police aircraft list: [RF Sentinel](https://github.com/CIS-C0/RFSentinel) (GPL-3.0). Plane positions: [adsb.fi](https://adsb.fi/) and [adsb.lol](https://adsb.lol/).
 * Map tiles © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Wi-Fi positions: [beaconDB](https://beacondb.net) and [WiGLE](https://wigle.net).
 * [Ventoy](https://www.ventoy.net), [scrcpy](https://github.com/Genymobile/scrcpy), [GNU ddrescue](https://www.gnu.org/software/ddrescue/), [f3](https://github.com/AltraMayor/f3) and the many Linux tools this app puts a friendly face on.

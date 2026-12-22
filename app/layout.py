@@ -9,7 +9,7 @@ DEFAULT = [
     {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "graphics", "display",
                                                  "boot"]},
     {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "netwatch", "sniffer", "wardrive",
-                                                     "safety", "channels"]},
+                                                     "scanlab", "safety", "channels"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
                                                    "watch", "quest"]},
     {"id": "androiddev", "name": "Android dev", "pages": ["androiddev", "devlogs", "devapp", "devtools"]},
