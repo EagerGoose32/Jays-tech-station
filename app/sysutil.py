@@ -209,7 +209,7 @@ def stream(cmd, on_line, done=None, env=None):
         buf = b""
         while True:
             ch = p.stdout.read(1)
-            if not ch:
+            if not ch or getattr(p, "let_go", False):
                 break
             if ch in (b"\r", b"\n"):
                 if buf.strip():
@@ -218,14 +218,27 @@ def stream(cmd, on_line, done=None, env=None):
                 buf = b""
             else:
                 buf += ch
-        if buf.strip():
+        if buf.strip() and not getattr(p, "let_go", False):
             line = buf.decode("utf-8", "replace")
             GLib.idle_add(lambda l=line: (on_line(l), False)[1])
+        p.stdout.close()  # a root job notices this the next time it prints, and finishes up
         rc = p.wait()
         if done:
             GLib.idle_add(lambda: (done(rc), False)[1])
     threading.Thread(target=pump, daemon=True).start()
     return p
+
+
+def stop(p):
+    """Stop a job started with stream() or helper_stream(). Root jobs can't be signalled by you, so those are
+    told by closing the pipe they print to; ones that report every second end within a second or two."""
+    if p is None:
+        return
+    p.let_go = True
+    try:
+        p.terminate()
+    except PermissionError:
+        pass
 
 
 def helper_stream(args, on_line, done=None):

@@ -24,7 +24,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Wi-Fi** | Your connection, and a **Hotspot** tab: share your PC's internet with your phone, watch or console, with a QR code to join. |
 | **Bluetooth** | Paired devices with battery levels, connect/disconnect, pick the built-in or USB adapter. |
 | **Network watch** | Who's on your Wi‑Fi (IP, MAC, maker, name), how much data each device is using live, and — on a network you own — **pause or slow a device that's hogging the connection**. Locked behind a "this is my network" confirmation; refuses on public/guest Wi‑Fi. |
-| **Packet sniffer** | A live summary of the traffic this PC can see (top talkers, protocols, DNS names), and **save a .pcap for Wireshark**. Read‑only. |
+| **Packet sniffer** | Every device and site this PC can see, **sorted by privacy risk**, device type, signal, traffic or name, with the reasons spelled out. Works on VPN connections too. Plus **save a .pcap for Wireshark**. Read‑only. |
 | **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
 | **Scan Lab** (add-on) | Flags body cameras, plate readers, police gear, drones, stray trackers and more in the signals around you, with a score and a reason for each. Plus a live list and map of the **planes overhead**, with police aircraft picked out. **Monitor mode** (with a card that can) hears quiet cameras, Wi-Fi drones and deauth attacks. |
 | **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |

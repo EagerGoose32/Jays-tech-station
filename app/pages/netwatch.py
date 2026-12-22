@@ -199,8 +199,7 @@ class NetWatchPage(ui.Page):
             self._fill_controls(ip)
 
     def stop_watch(self):
-        if self.proc and not su.FAKE:
-            self.proc.terminate()
+        su.stop(self.proc)  # the engine puts everyone's connection back on its way out
         self.proc = None
         su.background(lambda: su.helper("net-clear"), None)
         self.managed = {}

@@ -31,7 +31,7 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 
-VERSION = "3.6.0"
+VERSION = "3.7.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 

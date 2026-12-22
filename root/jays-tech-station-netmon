@@ -3,8 +3,10 @@
 arguments). Three jobs for a local private network the user has said they own, and one for a spare Wi-Fi card:
 
   sniff IFACE [host IP | port N | tcp | udp | icmp | dns | arp]
-        Watch the packets this computer can see and print a live JSON summary (top talkers,
-        protocol mix, DNS names). Read-only: it sends nothing.
+        Watch the packets this computer can see and print a live JSON summary (top talkers, protocol
+        mix, DNS names, and per device: what it announces about itself and what it leaves unencrypted;
+        per site: its name and how much). Names and counts only, never the contents. Read-only: it
+        sends nothing.
 
   capture IFACE FILE SECONDS [filter…]
         Save a .pcap of what this computer can see, for opening in Wireshark. Read-only.
@@ -28,6 +30,7 @@ host are refused. Nothing is uploaded.
 """
 import base64
 import ctypes
+import functools
 import ipaddress
 import json
 import os
@@ -93,20 +96,45 @@ def parse(frame):
         out["src"] = socket.inet_ntoa(frame[off + 12:off + 16])
         out["dst"] = socket.inet_ntoa(frame[off + 16:off + 20])
         l4 = off + ihl
-        if out["proto"] in ("TCP", "UDP") and len(frame) >= l4 + 4:
-            out["sport"] = frame[l4] << 8 | frame[l4 + 1]
-            out["dport"] = frame[l4 + 2] << 8 | frame[l4 + 3]
-            if out["proto"] == "UDP" and 53 in (out["sport"], out["dport"]):
-                out["dns"] = _dns_names(frame[l4 + 8:])
+        _ports(frame, l4, out)
         return out
     if et == 0x86DD and len(frame) >= off + 40:  # IPv6
         nxt = frame[off + 6]
         out["proto"] = PROTO.get(nxt, "IPv6")
         out["src"] = socket.inet_ntop(socket.AF_INET6, frame[off + 8:off + 24])
         out["dst"] = socket.inet_ntop(socket.AF_INET6, frame[off + 24:off + 40])
+        _ports(frame, off + 40, out)
         return out
     out["proto"] = f"0x{et:04x}"
     return out
+
+
+def _ports(frame, l4, out):
+    if out["proto"] not in ("TCP", "UDP") or len(frame) < l4 + 8:
+        return
+    out["sport"] = frame[l4] << 8 | frame[l4 + 1]
+    out["dport"] = frame[l4 + 2] << 8 | frame[l4 + 3]
+    out["body"] = l4 + 8  # where the payload starts
+    if out["proto"] == "TCP" and len(frame) > l4 + 12:
+        out["body"] = l4 + (frame[l4 + 12] >> 4) * 4
+    if out["proto"] == "UDP" and 53 in (out["sport"], out["dport"]):
+        out["dns"] = _dns_names(frame[l4 + 8:])
+
+
+def tunnel(iface):
+    """VPN interfaces hand over bare IP packets, without the 14-byte Ethernet header ordinary cards have."""
+    try:
+        with open(f"/sys/class/net/{iface}/type") as f:
+            return f.read().strip() in ("65534", "512", "768", "776")  # none, ppp, tunnel, sit
+    except OSError:
+        return False
+
+
+def as_ethernet(packet):
+    """Give a bare IP packet an empty Ethernet header, so everything downstream can read it."""
+    if not packet:
+        return packet
+    return bytes(12) + (b"\x86\xdd" if packet[0] >> 4 == 6 else b"\x08\x00") + packet
 
 
 def _dns_names(payload):
@@ -180,13 +208,260 @@ def is_addr(s):
         return False
 
 
+# ------------------------------------------------------------------ what devices give away (pure, testable)
+def dns_message(b):
+    """(is it an answer, [names asked], [(name, type, value)]) from a DNS or mDNS message. Values are text:
+    an address, another name, or for TXT nothing (we don't need it)."""
+    if len(b) < 12:
+        return False, [], []
+
+    def name(i, hops=0):
+        labels = []
+        while i < len(b):
+            n = b[i]
+            if n == 0:
+                i += 1
+                break
+            if n & 0xC0 == 0xC0:
+                if i + 1 >= len(b) or hops > 8:
+                    raise ValueError
+                rest, _ = name((n & 0x3F) << 8 | b[i + 1], hops + 1)
+                return ".".join(labels + ([rest] if rest else [])), i + 2
+            labels.append(b[i + 1:i + 1 + n].decode("utf-8", "replace"))
+            if len(labels) > 40:
+                raise ValueError
+            i += n + 1
+        return ".".join(labels), i
+
+    asked, got, i = [], [], 12
+    try:
+        for _ in range(min(int.from_bytes(b[4:6], "big"), 10)):
+            n, i = name(i)
+            i += 4
+            asked.append(n)
+        for _ in range(min(sum(int.from_bytes(b[k:k + 2], "big") for k in (6, 8, 10)), 40)):
+            n, i = name(i)
+            kind, size = int.from_bytes(b[i:i + 2], "big"), int.from_bytes(b[i + 8:i + 10], "big")
+            i += 10
+            if i + size > len(b):
+                break
+            val = ""
+            if kind == 1 and size == 4:
+                val = socket.inet_ntoa(b[i:i + 4])
+            elif kind == 28 and size == 16:
+                val = socket.inet_ntop(socket.AF_INET6, b[i:i + 16])
+            elif kind in (5, 12):
+                val = name(i)[0]
+            elif kind == 33 and size > 6:
+                val = name(i + 6)[0]
+            got.append((n, kind, val))
+            i += size
+    except (ValueError, IndexError, RecursionError):
+        pass
+    return bool(b[2] & 0x80), asked, got
+
+
+def tls_name(b):
+    """The site name in the first message of an encrypted connection (it's sent in the clear), or ''."""
+    try:
+        if b[0] != 22 or b[5] != 1:
+            return ""
+        i = 43 + 1 + b[43]
+        i += 2 + int.from_bytes(b[i:i + 2], "big")
+        i += 1 + b[i]
+        end = i + 2 + int.from_bytes(b[i:i + 2], "big")
+        i += 2
+        while i + 4 <= min(end, len(b)):
+            kind, size = int.from_bytes(b[i:i + 2], "big"), int.from_bytes(b[i + 2:i + 4], "big")
+            if kind == 0:
+                n = int.from_bytes(b[i + 7:i + 9], "big")
+                host = b[i + 9:i + 9 + n].decode("ascii")
+                return host.lower() if len(host) == n and re.fullmatch(r"[A-Za-z0-9._-]{1,253}", host) else ""
+            i += 4 + size
+    except (IndexError, UnicodeDecodeError):
+        pass
+    return ""
+
+
+def dhcp_facts(b):
+    """(name, system) a device tells the router when it joins."""
+    host = system = ""
+    i = 240
+    if len(b) < i or b[0] != 1 or b[236:240] != b"\x63\x82\x53\x63":
+        return host, system
+    while i + 1 < len(b) and b[i] != 255:
+        if b[i] == 0:
+            i += 1
+            continue
+        v = b[i + 2:i + 2 + b[i + 1]]
+        if b[i] == 12:
+            host = v.decode("utf-8", "replace")
+        elif b[i] == 60:
+            system = v.decode("utf-8", "replace")
+        i += 2 + b[i + 1]
+    return host, system
+
+
+def netbios_name(b):
+    """An old-style Windows name from a NetBIOS query or registration."""
+    try:
+        raw = b[13:45]
+        if b[12] != 32 or len(raw) != 32:
+            return ""
+        n = bytes((raw[k] - 65) << 4 | (raw[k + 1] - 65) for k in range(0, 32, 2))
+        return n[:15].decode("ascii").strip() if n[15] in (0, 32) else ""
+    except (IndexError, ValueError, UnicodeDecodeError):
+        return ""
+
+
+PLAIN = {80: "web", 8080: "web", 21: "FTP", 23: "Telnet", 554: "video", 1883: "smart home (MQTT)", 110: "mail", 143: "mail"}
+
+
+class Sniffer:
+    """Counts who's talking, and keeps the facts each device gives away. Names and numbers only."""
+    DEVICES, SITES, NAMES = 200, 3000, 6000
+
+    def __init__(self):
+        self.hosts, self.protos, self.dns, self.total = {}, {}, {}, [0, 0]
+        self.devs, self.sites, self.names = {}, {}, {}
+
+    def feed(self, frame, p, now):
+        n = p["length"]
+        self.total[0] += 1
+        self.total[1] += n
+        pr = p.get("proto", "?")
+        if pr in self.protos or len(self.protos) < 60:
+            self.protos[pr] = self.protos.get(pr, 0) + n
+        for ip in (p.get("src"), p.get("dst")):
+            if ip and (ip in self.hosts or len(self.hosts) < 5000):
+                self.hosts[ip] = self.hosts.get(ip, 0) + n
+        for q in p.get("dns") or []:
+            if q in self.dns or len(self.dns) < 5000:
+                self.dns[q] = self.dns.get(q, 0) + 1
+        src, dst = p.get("src"), p.get("dst")
+        d = self._dev(p["eth_src"], now)
+        same = p["eth_src"] == p["eth_dst"]  # a VPN interface: both ends of the wire are this PC
+        if d:
+            d["down" if same and src and not is_local(src) else "up"] += n
+            if src and is_local(src) and src not in d["ips"] and len(d["ips"]) < 8:
+                d["ips"].append(src)
+        to = None if same else self._dev(p["eth_dst"], now, seen=False)
+        if to:
+            to["down"] += n
+        if "body" in p and src and dst:
+            self._facts(frame[p["body"]:], p, src, dst, d, to, n)
+
+    def _dev(self, mac, now, seen=True):
+        if mac[0] & 1:  # a broadcast address isn't a device
+            return None
+        m = mac_str(mac)
+        d = self.devs.get(m)
+        if d is None:
+            if not seen or len(self.devs) >= self.DEVICES:
+                return None
+            d = self.devs[m] = {"up": 0, "down": 0, "first": now, "last": now, "ips": [], "names": [], "says": [],
+                                "system": "", "plain": {}, "dns": 0, "sites": 0}
+        if seen:
+            d["last"] = now
+        return d
+
+    @staticmethod
+    def _add(where, what, most=20):
+        what = "".join(c for c in what if c.isprintable())[:80].strip()
+        if what and what not in where and len(where) < most:
+            where.append(what)
+
+    def _facts(self, body, p, src, dst, d, to, size):
+        sp, dp, udp = p["sport"], p["dport"], p["proto"] == "UDP"
+        if udp and d and dp == 5353:
+            _a, _q, got = dns_message(body)
+            for name, kind, val in got:
+                if kind == 12:  # "there's an X here": the service, and what this one's called
+                    self._add(d["says"], name)
+                    self._add(d["names"], val.split("._")[0] if "._" in val else "")
+                elif kind in (1, 28) and name.endswith(".local"):
+                    self._add(d["names"], name[:-6])
+        elif udp and d and dp == 5355:
+            answer, _q, got = dns_message(body)
+            for name, _k, _v in got if answer else []:
+                self._add(d["names"], name)
+        elif udp and d and 1900 in (sp, dp):
+            for line in body[:1500].decode("utf-8", "replace").splitlines():
+                k, _, v = line.partition(":")
+                if k.strip().upper() in ("SERVER", "NT", "ST", "USER-AGENT") and "ssdp:" not in v:
+                    self._add(d["says"], v)
+        elif udp and d and dp == 67:
+            host, system = dhcp_facts(body)
+            self._add(d["names"], host)
+            d["system"] = system[:60] or d["system"]
+        elif udp and d and dp in (137, 138):
+            self._add(d["names"], netbios_name(body))
+        if udp and 53 in (sp, dp):
+            answer, asked, got = dns_message(body)
+            if not answer and d:
+                d["dns"] += 1
+            for name, kind, val in got if answer else []:
+                if kind in (1, 28) and len(self.names) < self.NAMES:
+                    self.names[val] = (asked[0] if asked else name).lower()  # what was asked for, not the CDN behind it
+        # whichever end is out on the internet is a site
+        out = not is_local(dst)
+        far, port = (dst, dp) if out else (src, sp)
+        if is_local(far) or (out and not is_local(src)):
+            serving, what = (to, PLAIN.get(dp)) if dp in PLAIN else (d, PLAIN.get(sp))
+            if serving and what and body and not udp:  # unencrypted at home: down to the one offering it
+                serving["plain"][what] = serving["plain"].get(what, 0) + 1
+            return
+        s = self.sites.get(far)
+        if s is None:
+            if len(self.sites) >= self.SITES:
+                return
+            s = self.sites[far] = {"bytes": 0, "ports": [], "who": [], "name": "", "plain": ""}
+        s["bytes"] += size
+        key = f"{p['proto']} {port}"
+        if key not in s["ports"] and len(s["ports"]) < 6:
+            s["ports"].append(key)
+        mine = mac_str(p["eth_src"] if out else p["eth_dst"])
+        if mine not in s["who"] and len(s["who"]) < 10:
+            s["who"].append(mine)
+        if port in PLAIN and body and not udp:
+            s["plain"] = PLAIN[port]
+            if d and out:
+                d["plain"][PLAIN[port]] = d["plain"].get(PLAIN[port], 0) + 1
+        if out and not udp and port == 443 and not s["name"] and body[:1] == b"\x16":
+            s["name"] = tls_name(body)
+
+    def report(self, now):
+        sites = {}
+        for ip, s in self.sites.items():
+            name = s["name"] or self.names.get(ip, "")
+            r = sites.setdefault(name or ip, {"name": name, "ip": ip, "bytes": 0, "ports": [], "who": [], "plain": ""})
+            r["bytes"] += s["bytes"]
+            r["plain"] = r["plain"] or s["plain"]
+            r["ports"] += [x for x in s["ports"] if x not in r["ports"]]
+            r["who"] += [x for x in s["who"] if x not in r["who"]]
+        top = sorted(self.hosts.items(), key=lambda x: -x[1])[:12]
+        return {"t": round(now, 1), "packets": self.total[0], "bytes": self.total[1], "protocols": self.protos,
+                "top": top, "dns": sorted(self.dns.items(), key=lambda x: -x[1])[:15],
+                "devices": {m: d for m, d in self.devs.items()},
+                "sites": sorted(sites.values(), key=lambda s: -s["bytes"])[:250]}
+
+
+@functools.lru_cache(maxsize=20000)
+def is_local(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return True
+    return not a.is_global or a.is_multicast
+
+
 # ------------------------------------------------------------------ sniff
 def run_sniff(iface, filter_args):
     keep = make_filter(filter_args)
     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
     s.bind((iface, 0))
     s.settimeout(1.0)
-    hosts, protos, dns, total = {}, {}, {}, [0, 0]
+    snf, bare = Sniffer(), tunnel(iface)
     last = time.time()
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
@@ -196,21 +471,16 @@ def run_sniff(iface, filter_args):
         except socket.timeout:
             frame = None
         if frame:
+            if bare:
+                frame = as_ethernet(frame)
             p = parse(frame)
             if p and keep(p):
-                total[0] += 1
-                total[1] += p["length"]
-                protos[p.get("proto", "?")] = protos.get(p.get("proto", "?"), 0) + p["length"]
-                for ip in (p.get("src"), p.get("dst")):
-                    if ip:
-                        hosts[ip] = hosts.get(ip, 0) + p["length"]
-                for n in p.get("dns") or []:
-                    dns[n] = dns.get(n, 0) + 1
+                snf.feed(frame, p, time.time())
         if time.time() - last >= 1.0:
-            top = sorted(hosts.items(), key=lambda x: -x[1])[:12]
-            print(json.dumps({"t": round(time.time(), 1), "packets": total[0], "bytes": total[1],
-                              "protocols": protos, "top": top,
-                              "dns": sorted(dns.items(), key=lambda x: -x[1])[:15]}), flush=True)
+            try:
+                print(json.dumps(snf.report(time.time())), flush=True)
+            except BrokenPipeError:
+                os._exit(0)  # the app pressed Stop or closed
             last = time.time()
     s.close()
 
@@ -240,7 +510,7 @@ def run_capture(iface, path, seconds, filter_args):
     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
     s.bind((iface, 0))
     s.settimeout(0.5)
-    end, count = time.time() + seconds, 0
+    end, count, bare = time.time() + seconds, 0, tunnel(iface)
     with open(path, "wb") as f:
         f.write(PCAP_HDR)
         while time.time() < end:
@@ -248,6 +518,8 @@ def run_capture(iface, path, seconds, filter_args):
                 frame = s.recv(65535)
             except socket.timeout:
                 continue
+            if bare:
+                frame = as_ethernet(frame)
             p = parse(frame)
             if p and keep(p):
                 f.write(pcap_record(frame))
@@ -344,51 +616,62 @@ def run_watch(iface, selfip, gateway, control):
     signal.signal(signal.SIGINT, lambda *_: stop.update(v=True))
 
     def learn(ip, mac):
-        if ip and is_private(ip) and mac != b"\xff" * 6 and mac != b"\x00" * 6:
+        # never from our own frames: this socket hears those too, and they say "I'm the router"
+        if ip and is_private(ip) and mac not in (b"\xff" * 6, b"\x00" * 6, my_mac):
             macs[ip] = mac
 
     def whohas(ip):  # ask the network for an IP's MAC
         s.send(arp_frame(my_mac, selfip, b"\xff" * 6, ip, op=1))
 
-    while not stop["v"]:
-        targets = read_control(control)
-        for ip in list(targets) + [gateway]:
-            if ip not in macs and ip != selfip:
-                whohas(ip)
-        gw_mac[0] = macs.get(gateway)
-        # keep the lie fresh: tell each target we're the router, tell the router we're the target
-        if time.time() - last_poison[0] > 2 and gw_mac[0]:
-            for ip in targets:
-                tmac = macs.get(ip)
-                if tmac and ip != gateway and ip != selfip:
-                    s.send(arp_frame(my_mac, gateway, tmac, ip))          # to target: "router = me"
-                    s.send(arp_frame(my_mac, ip, gw_mac[0], gateway))     # to router: "target = me"
-            last_poison[0] = time.time()
-        try:
-            frame = s.recv(65535)
-        except socket.timeout:
-            frame = None
-        if frame:
-            p = parse(frame)
-            if p:
-                learn(p.get("src"), p["eth_src"])
-                if p.get("ethertype") == 0x0806 and len(frame) >= 28:  # ARP: learn sender
-                    learn(socket.inet_ntoa(frame[28:32]) if len(frame) >= 32 else None, frame[22:28])
-                _forward(s, frame, p, my_mac, gateway, gw_mac[0], macs, targets, stats, buckets)
-        if time.time() - last_report[0] >= 1.0:
-            rows = {ip: {"up": v["up"], "down": v["down"], "mode": targets.get(ip, {}).get("mode", "watch"),
-                         "mac": mac_str(macs[ip]) if ip in macs else None} for ip, v in stats.items()}
-            print(json.dumps({"t": round(time.time(), 1), "devices": rows,
-                              "managing": len(targets)}), flush=True)
-            last_report[0] = time.time()
-    # heal: put everyone's ARP back the way it was
-    if gw_mac[0]:
-        for ip in targets:
-            tmac = macs.get(ip)
-            if tmac:
-                for _ in range(3):
-                    s.send(arp_frame(gw_mac[0], gateway, tmac, ip))       # target: router is really the router
-                    s.send(arp_frame(tmac, ip, gw_mac[0], gateway))       # router: target is really the target
+    told = {}  # devices we've told "I'm the router", and their MAC
+
+    def heal(ip):  # take it back: the router is really the router, the device is really the device
+        tmac = told.pop(ip, None)
+        for _ in range(3 if tmac and gw_mac[0] else 0):
+            s.send(arp_frame(gw_mac[0], gateway, tmac, ip))
+            s.send(arp_frame(tmac, ip, gw_mac[0], gateway))
+
+    try:
+        while not stop["v"]:
+            targets = read_control(control)
+            for ip in [x for x in told if x not in targets]:
+                heal(ip)  # you stopped managing this one
+            for ip in list(targets) + [gateway]:
+                if ip not in macs and ip != selfip:
+                    whohas(ip)
+            gw_mac[0] = macs.get(gateway)
+            # keep the lie fresh: tell each target we're the router, tell the router we're the target
+            if time.time() - last_poison[0] > 2 and gw_mac[0]:
+                for ip in targets:
+                    tmac = macs.get(ip)
+                    if tmac and ip != gateway and ip != selfip:
+                        told[ip] = tmac
+                        s.send(arp_frame(my_mac, gateway, tmac, ip))          # to target: "router = me"
+                        s.send(arp_frame(my_mac, ip, gw_mac[0], gateway))     # to router: "target = me"
+                last_poison[0] = time.time()
+            try:
+                frame = s.recv(65535)
+            except socket.timeout:
+                frame = None
+            if frame:
+                p = parse(frame)
+                if p:
+                    learn(p.get("src"), p["eth_src"])
+                    if p.get("ethertype") == 0x0806 and len(frame) >= 28:  # ARP: learn sender
+                        learn(socket.inet_ntoa(frame[28:32]) if len(frame) >= 32 else None, frame[22:28])
+                    _forward(s, frame, p, my_mac, gateway, gw_mac[0], macs, targets, stats, buckets)
+            if time.time() - last_report[0] >= 1.0:
+                rows = {ip: {"up": v["up"], "down": v["down"], "mode": targets.get(ip, {}).get("mode", "watch"),
+                             "mac": mac_str(macs[ip]) if ip in macs else None} for ip, v in stats.items()}
+                print(json.dumps({"t": round(time.time(), 1), "devices": rows,
+                                  "managing": len(targets)}), flush=True)
+                last_report[0] = time.time()
+    except BrokenPipeError:
+        pass  # the app stopped listening (Stop, or it was closed)
+    finally:
+        # heal: put everyone's ARP back the way it was, however we got here
+        for ip in list(told):
+            heal(ip)
     s.close()
 
 

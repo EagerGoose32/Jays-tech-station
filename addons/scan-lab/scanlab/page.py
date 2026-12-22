@@ -157,6 +157,11 @@ class ScanLabPage(ui.Page):
             flow.add(cb)
         b.pack_start(flow, False, False, 0)
         row = Gtk.Box(spacing=10)
+        row.pack_start(ui.label("Sort by"), False, False, 0)
+        self.order = ui.combo([("risk", "Surest first"), ("signal", "Strongest signal"), ("type", "Type"),
+                               ("new", "Newest first"), ("name", "Name")], su.conf_get("scanlab_sort", "risk"),
+                              lambda v: (su.conf_set("scanlab_sort", v), self._redraw(force=True)))
+        row.pack_start(self.order, False, False, 0)
         self.weak = Gtk.CheckButton(label="Show weak guesses too", active=su.conf_get("scanlab_weak", False))
         self.weak.connect("toggled", lambda w: (su.conf_set("scanlab_weak", w.get_active()), self._redraw(force=True)))
         row.pack_start(self.weak, False, False, 0)
@@ -460,13 +465,16 @@ class ScanLabPage(ui.Page):
         self._redraw(force=True)
 
     def _listed(self):
-        """What the Flagged tab shows, best guess first."""
+        """What the Flagged tab shows, in the order you picked."""
         cats, weak = set(self._cats()), self.weak.get_active()
         ignored = set(su.conf_get("scanlab_ignore", []) or [])
         pool = self.watch.seen.values() if self.whole.get_active() else (self.watch.here() if self.scanning() else [])
         rows = [d for d in pool if d["mac"] not in ignored and d["hits"][0].cat in cats
                 and (weak or d["hits"][0].score >= sg.PROBABLE)]
-        return sorted(rows, key=lambda d: (-d["hits"][0].score, -d["rssi"]))
+        kinds = [c[0] for c in sg.CATS]
+        first = {"signal": lambda d: -d["rssi"], "type": lambda d: kinds.index(d["hits"][0].cat), "new": lambda d: -d["first"],
+                 "name": lambda d: (d["name"] or d["hits"][0].label).lower()}.get(self.order.get_active_id(), lambda d: 0)
+        return sorted(rows, key=lambda d: (first(d), -d["hits"][0].score, -d["rssi"]))
 
     def _ignore(self, d):
         ig = su.conf_get("scanlab_ignore", []) or []

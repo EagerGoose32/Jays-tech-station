@@ -24,12 +24,33 @@ there. Nothing is ever uploaded.
 
 ## Packet sniffer
 
-Pick a network, optionally filter (DNS / TCP / UDP / ping / ARP, or one IP), and **Watch live** for a
-running summary: packet and byte counts, top talkers, protocol mix, and the DNS names going by. It only
-sees what reaches this computer — your own traffic and broadcasts — plus any device you're routing
-through this PC on Network watch.
+Pick a network, optionally filter (DNS / TCP / UDP / ping / ARP, or one IP), and press **Watch live**.
 
-**Save a .pcap for Wireshark** records to `~/Documents/Captures/` (uses `tcpdump` if it's installed,
-otherwise Tech Station writes the pcap itself). Open it in Wireshark for the full packet detail.
+**Devices** lists everything the PC hears on the network. Sort by **privacy risk**, device type, signal strength,
+traffic, name, maker, address or newest (the *Sort by* box, or click a column header; **Reverse** flips it), show one
+type only, or search. Click a device to see *why* it got its score.
 
-Both are read‑only and send nothing.
+**Sites** lists where the traffic goes: ad and tracking companies, devices reporting home to their maker, and
+anything unencrypted come first. Sortable the same way.
+
+**Traffic** has the raw numbers: top talkers, DNS names, protocols.
+
+How the scores work: they add up clues, such as "it's a camera", "talks to 4 ad services", "its site lookups aren't
+encrypted", "tells the whole network its owner's name". Under 25 is Low, 50 and up is High. They're a judgement to
+help you look in the right place, not proof of anything.
+
+What it can't show:
+
+- **Signal** only appears for your router and for devices on this PC's own hotspot. Wi-Fi doesn't reveal how strongly
+  other devices come in. (The Scan Lab add-on shows it for everything on the air.)
+- Other devices' sites, unless their traffic runs through this PC (Network watch, or your hotspot). Otherwise you
+  only see what they announce to everyone.
+- What's inside anything. It reads names and counts bytes.
+
+**On a VPN?** Pick the *VPN* network to see your own sites, and the Wi-Fi card to see the devices around you. On the
+card, your own traffic is one encrypted tunnel.
+
+**Save a .pcap for Wireshark** records to `~/Documents/Captures/` (uses `tcpdump` if it's installed, otherwise Tech
+Station writes the pcap itself). Unlike the lists, a .pcap holds the packets themselves, so be careful who you send it to.
+
+It sends nothing and uploads nothing.

@@ -25,6 +25,7 @@ It shows up under **Wireless → Scan Lab**. Remove it with `bash addons/scan-la
 - **Adapters:** pick which Wi-Fi card and Bluetooth adapter to listen with. Switches right away, even mid-scan.
 - **Monitor mode:** see below.
 - **Map:** both on one map.
+- **Sorting:** surest first, strongest signal, type, newest or name.
 - **Alerts:** a notification for probable and strong flags, and for police or government planes within 5 miles.
 
 It uses the same scanner as the Wardriving page, so it also works *during* a drive.
