@@ -11,6 +11,7 @@
 """
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -30,8 +31,9 @@ except (ValueError, ImportError):
 
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
+import updates  # noqa: E402
 
-VERSION = "3.8.0"
+VERSION = "3.9.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -55,6 +57,8 @@ class Window(Gtk.ApplicationWindow):
         gear.set_tooltip_text("Settings")
         gear.connect("clicked", lambda *_: self.show_page("settings"))
         bar.pack_end(gear)
+        self.upd_btn = ui.hideable(ui.button("Update", lambda: app.open_page("settings"), "go", tip="See what's new"))
+        bar.pack_start(self.upd_btn)
         self.set_titlebar(bar)
         bar.show_all()  # a custom titlebar replaces the desktop's, so it must be shown or there's none
 
@@ -769,6 +773,9 @@ class App(Gtk.Application):
         self.tray = None
         self.pages = []
         self.embeds = {}
+        show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
+        show.connect("activate", lambda _a, v: self.win and self.open_page(v.get_string()))
+        self.add_action(show)
 
     def build(self):
         ui.install_css(0)
@@ -860,6 +867,7 @@ class App(Gtk.Application):
         self.pages = [built[p] for p in ORDER if p in built]
         ui.install_css(1)  # ours last, so the embedded apps match
         self.win = Window(self)
+        self.show_update()
 
     def do_command_line(self, cl):
         args = cl.get_arguments()[1:]
@@ -871,6 +879,7 @@ class App(Gtk.Application):
         if first:
             GLib.timeout_add_seconds(60, self._auto_backup)
             GLib.timeout_add_seconds(10, self._hotspot_autostart)
+            GLib.timeout_add_seconds(30, self._update_tick)
         if first and (tray_mode or su.conf_get("tray", True)):
             self.tray = Tray(self)
             self.hold()
@@ -887,6 +896,41 @@ class App(Gtk.Application):
         if not su.FAKE:
             su.background(lambda: autostart(self))
         return False
+
+    # ------------------------------------------------------------ new versions
+    def _update_tick(self):
+        """Every hour: if the daily check is switched on and due, look for a new version."""
+        if updates.auto() and updates.due():
+            self.check_updates()
+        GLib.timeout_add_seconds(3600, self._update_tick)
+        return False
+
+    def check_updates(self, done=None):
+        """Ask GitHub. done(problem or None) runs when it's finished."""
+        def got(r):
+            if isinstance(r, Exception):
+                print("update check:", r)
+            else:
+                new = updates.newer(r, VERSION)
+                told = updates.state().get("told")
+                updates.remember(last=int(time.time()), found=new, **({"told": new[0][0]} if new else {}))
+                if new and new[0][0] != told and not done:  # once per version, and not when you're already looking
+                    self.notify("jays-tech-station-update", f"Tech Station {new[0][0]} is out",
+                                "See what's new and update in Settings.", page="settings")
+            self.show_update()
+            if done:
+                done(updates.explain(r) if isinstance(r, Exception) else None)
+        su.background(updates.fetch, got)
+
+    def show_update(self):
+        """The button in the title bar, and the Updates card if Settings is open."""
+        new = updates.waiting(VERSION)
+        if new:
+            self.win.upd_btn.set_label(f"Update to {new[0][0]}")
+        self.win.upd_btn.set_visible(bool(new))
+        st = self.win.pages.get("settings")
+        if hasattr(st, "fill_updates"):
+            st.fill_updates()
 
     def _auto_backup(self):
         """Every minute: if the backup drive is plugged in and a backup is due, start one."""
@@ -931,7 +975,7 @@ class App(Gtk.Application):
         if self.win:
             self.win.foot.set_text(text)
 
-    def notify(self, nid, title, body):
+    def notify(self, nid, title, body, page=None):
         """A desktop notification (shows even when the window is hidden in the tray)."""
         n_conf = su.conf_get("notify", {}) or {}
         kind = nid.replace("jays-tech-station-", "")
@@ -940,6 +984,8 @@ class App(Gtk.Application):
         try:
             n = Gio.Notification.new(title)
             n.set_body(body)
+            if page:
+                n.set_default_action_and_target("app.page", GLib.Variant("s", page))
             self.send_notification(nid, n)
         except Exception as e:  # noqa: BLE001
             print("notify:", e)

@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import platform
+import shlex
 import shutil
 import sys
 
@@ -12,10 +13,10 @@ from gi.repository import Gtk
 import layout
 import sysutil as su
 import ui
+import updates
 
 APP_DIR = os.path.join(su.HOME, ".local", "share", "jays-tech-station", "app")
 AUTOSTART = os.path.join(su.HOME, ".config", "autostart", "jays-tech-station.desktop")
-SRC = os.path.join(su.HOME, "jays-tech-station")  # where the README says to clone it
 SECRETS = {"wigle": "WiGLE API token", "watch_last": "Watch pairing address", "safety_gw": "Router fingerprint "
            "(Safety check)", "wd_home": "Saved 'I'm here' spot (wardriving)"}
 TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "Phone, watch, Quest"),
@@ -24,7 +25,7 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
          ("ffmpeg", "Capture"), ("mpv", "Capture preview"), ("rsync", "Backups"), ("ufw", "Firewall"),
          ("timeshift", "System snapshots")]
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
-                ("scanlab", "Scan Lab: something spotted nearby")]
+                ("scanlab", "Scan Lab: something spotted nearby"), ("update", "New version of Tech Station")]
 
 
 def data_places():
@@ -77,6 +78,23 @@ class SettingsPage(ui.Page):
         self.header("Settings", "How Tech Station itself behaves: startup, the sidebar, the look, and your data.")
         self._loading = False
         b = self.body
+
+        # ---- updates
+        c, x = ui.card("Updates")
+        self.upd_l = ui.label("", "b", wrap=True)
+        x.pack_start(self.upd_l, False, False, 0)
+        self.upd_notes = ui.hideable(ui.label("", "small", wrap=True, sel=True))
+        x.pack_start(self.upd_notes, False, False, 0)
+        self.upd_go = ui.hideable(ui.button("Update now", self.update_now, "go", tip="Opens a terminal: downloads the new "
+                                                                                     "version and runs its installer"))
+        self.upd_chk = ui.button("Check now", self.check_now)
+        x.pack_start(ui.hbox(self.upd_go, self.upd_chk), False, False, 0)
+        self.sw_upd = ui.switch(updates.auto(), self._set_auto_update)
+        x.pack_start(ui.setting_row("Check GitHub automatically", self.sw_upd,
+                                    "Once a day, while Tech Station is running. It tells you, and never installs anything by "
+                                    "itself. GitHub sees your IP address, like any website you open; nothing about you or this "
+                                    "PC is sent."), False, False, 0)
+        b.pack_start(c, False, False, 0)
 
         # ---- startup & tray
         c, x = ui.card("Startup & tray")
@@ -224,6 +242,7 @@ class SettingsPage(ui.Page):
         su.background(lambda: [(n, p, os.path.exists(p), du(p) if os.path.exists(p) else 0)
                                for n, p in data_places()], self._fill_data)
         self._about()
+        self.fill_updates()
 
     def _fill_data(self, rows):
         if isinstance(rows, Exception):
@@ -303,6 +322,46 @@ class SettingsPage(ui.Page):
                             f"{osr.get('PRETTY_NAME', 'Linux')} · kernel {platform.release()}\n"
                             f"Python {sys.version.split()[0]} · GTK {G.get_major_version()}.{G.get_minor_version()}"
                             f".{G.get_micro_version()}\nApp files: {APP_DIR.replace(su.HOME, '~')}")
+
+    # ------------------------------------------------------------ updates
+    def fill_updates(self, problem=None):
+        import techstation
+        new, last = updates.waiting(techstation.VERSION), updates.state().get("last")
+        if problem:
+            text = problem
+        elif new:
+            text = f"Version {new[0][0]} is out. You have {techstation.VERSION}."
+        elif last:
+            text = f"You have the newest version ({techstation.VERSION}). Checked " + \
+                dt.datetime.fromtimestamp(last).strftime("%b %-d at %H:%M") + "."
+        else:
+            text = f"You have version {techstation.VERSION}. Not checked for a newer one yet."
+        self.upd_l.set_text(text)
+        self.upd_notes.set_text("\n".join(f"{v}\n" + "\n".join(f"  • {n}" for n in notes) for v, notes in new[:5]))
+        self.upd_notes.set_visible(bool(new))
+        self.upd_go.set_visible(bool(new))
+
+    def check_now(self):
+        self.upd_chk.set_sensitive(False)
+        self.upd_l.set_text("Asking GitHub…")
+
+        def done(problem):
+            self.upd_chk.set_sensitive(True)
+            self.fill_updates(problem)
+        self.app.check_updates(done)
+
+    def _set_auto_update(self, on):
+        su.conf_set("update_check", on)
+        self.status("Tech Station looks for a new version once a day." if on else "No more automatic checks.")
+        if on and updates.due():
+            self.check_now()
+
+    def update_now(self):
+        if ui.confirm(self.app.win, "Update Tech Station?", "A terminal opens, downloads the new version from GitHub and runs "
+                                                            "its installer, which asks for your password. Tech Station closes "
+                                                            "and comes back by itself, so finish anything it's in the middle "
+                                                            "of first. Your settings are kept.", ok="Update"):
+            self._terminal(updates.command(), "Updating in a terminal.")
 
     # ------------------------------------------------------------ actions
     def _set_login(self, on):
@@ -423,17 +482,20 @@ class SettingsPage(ui.Page):
         self.app.restart()
 
     def run_installer(self, extra=""):
-        src = su.conf_get("source_dir") or SRC
-        if not os.path.isfile(os.path.join(src, "install.sh")):
+        src = updates.source()
+        if not src:
             return self.status("Couldn't find the Tech Station folder (where install.sh is). Download it again "
                                "from GitHub, or run install.sh from wherever you put it.")
-        cmd = f"cd {src!r} && bash install.sh {extra}; echo; read -p 'Press Enter to close…' _"
+        self._terminal(f"cd {shlex.quote(src)} && bash install.sh {extra}", "The installer is running in a terminal.")
+
+    def _terminal(self, cmd, said):
+        by_hand, cmd = cmd, cmd + "; echo; read -p 'Press Enter to close…' _"
         for term in (["x-terminal-emulator", "-e", "bash", "-c", cmd], ["gnome-terminal", "--", "bash", "-c", cmd]):
             if shutil.which(term[0]):
                 import subprocess
                 subprocess.Popen(term, start_new_session=True)
-                return self.status("The installer is running in a terminal.")
-        self.status("No terminal app found. Run: cd ~/Downloads/jays-tech-station && bash install.sh")
+                return self.status(said)
+        self.status(f"No terminal app found. Run this in one: {by_hand}")
 
     def readme(self):
         su.run(["xdg-open", "https://github.com/EagerGoose32/Jays-tech-station#readme"], timeout=3)

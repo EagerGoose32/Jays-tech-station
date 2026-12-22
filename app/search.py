@@ -8,7 +8,7 @@ from gi.repository import GLib, Gtk
 WORDS = {
     "health": "ram memory cpu temperature temps zram swap earlyoom freeze crash system uptime",
     "watch": "galaxy watch pixel watch smartwatch wear os wearos files music ringtones watch face faces tiles always on display aod brightness battery saver debloat apps sideload wireless debugging pair theater",
-    "settings": "settings preferences options sidebar customize reorder rename category categories hide accent color theme text size font compact tray startup login autostart notifications export import backup reset about version tools",
+    "settings": "settings preferences options sidebar customize reorder rename category categories hide accent color theme text size font compact tray startup login autostart notifications export import backup reset about version tools update updates upgrade check github new version changelog",
     "drives": "usb flash stick thumb ssd nvme hdd disk drive format iso ventoy smart wipe fake f3 speed test eject rescue ddrescue recover dying failing image clone certificate erase destroy sanitize nist",
     "backups": "backup timeshift snapshot rsync restore versions copy",
     "power": "battery turbo sleep suspend lid power profile cpu speed fans performance",

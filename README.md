@@ -96,10 +96,12 @@ You need: a PC running Linux Mint, Ubuntu or similar, and an internet connection
 4. That's it. **Jay's Tech Station** is now in your app menu, and its icon sits in the system tray.
 
 ### Update
+**Settings → Updates**: press **Check now**, or switch on **Check GitHub automatically** (once a day). When there's a new version it shows what changed, and **Update now** installs it. Your settings are kept.
+
+Or in a terminal, from the folder you cloned:
 ```bash
 cd ~/jays-tech-station && git pull && bash install.sh
 ```
-Your settings are kept.
 
 ### Remove
 ```bash
@@ -131,6 +133,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Wardriving only listens.** It never joins, probes or attacks anything.
 - **Scan Lab only listens** too. In monitor mode it reads Wi-Fi announcements only; the kernel drops people's actual traffic before the app sees it, and the card goes back to normal when you stop. Its plane list is off until you switch it on, because it asks adsb.fi / adsb.lol over the internet (they see your IP address and a position rounded to about 1 km).
 - **Nothing is uploaded** unless you press an upload button (WiGLE) yourself. No tracking, no accounts.
+- **The update check is off until you switch it on.** It reads one public file from GitHub once a day (GitHub sees your IP address, like any website you open) and never installs anything by itself.
 
 ---
 

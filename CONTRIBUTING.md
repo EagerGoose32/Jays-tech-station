@@ -6,7 +6,7 @@ Thanks for helping! This project is meant to be friendly for people learning Lin
 
 ```bash
 git clone https://github.com/EagerGoose32/Jays-tech-station.git
-cd jays-tech-station
+cd Jays-tech-station
 bash install.sh            # installs the app from your copy
 ```
 
@@ -37,6 +37,7 @@ python3 app/techstation.py
 * **Never risk data without asking.** Destructive actions need a clear confirmation, and must re-check what they're about to touch.
 * **Root stays tiny.** New root actions go in the helper as a fixed verb with validated arguments, never a shell string.
 * **No phoning home.** Nothing gets uploaded unless the user presses a button that says so.
+* **New version?** Change `VERSION` in `app/techstation.py` and add what's new at the top of `CHANGELOG.md`. The update check reads that file, and a test makes sure they match.
 * Run `python3 -m pyflakes app root/jays-tech-station-helper` before sending a PR.
 
 ## Testing without the hardware

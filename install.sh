@@ -216,5 +216,5 @@ cat <<'EOF'
 Done! Jay's Tech Station is in your app menu, and its icon sits in the tray (click it to open).
   • The first time something needs admin rights you get one password prompt.
   • Add-ons later: Settings → Add-ons, or  bash install.sh --with ds4-hub
-  • Update: download the new version, run  bash install.sh  again.  Remove:  bash uninstall.sh
+  • Update: Settings → Updates (it can also check once a day).  Remove:  bash uninstall.sh
 EOF
