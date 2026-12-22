@@ -298,8 +298,25 @@ def bt_adapters():
             continue
         busy = any(p.startswith(path + "/") and d.get("org.bluez.Device1", {}).get("Connected")
                    for p, d in objs.items())
-        out.append((path, a.get("Address", ""), a.get("Alias") or a.get("Name") or path.split("/")[-1], busy))
+        usb = su.bus_of(f"/sys/class/bluetooth/{path.rsplit('/', 1)[-1]}/device") == "usb" and \
+            not _internal_usb(path.rsplit("/", 1)[-1])
+        out.append((path, a.get("Address", ""), "USB Bluetooth" if usb else "Built-in Bluetooth", busy))
     return sorted(out, key=lambda r: (r[3], r[0]))
+
+
+def _internal_usb(hci):
+    """Laptops wire their own Bluetooth to an internal USB port, so "it's USB" isn't enough: the kernel
+    knows whether that port has a socket on the outside."""
+    if su.FAKE:
+        return su.read(f"/sys/class/bluetooth/{hci}/internal") == "1"
+    p = os.path.realpath(f"/sys/class/bluetooth/{hci}/device")
+    while len(p) > 5:
+        try:
+            with open(os.path.join(p, "removable")) as f:
+                return f.read().strip() == "fixed"
+        except OSError:
+            p = os.path.dirname(p)
+    return False
 
 
 _bus = None
@@ -350,6 +367,9 @@ class BtScanner:
 
     def start(self):
         from gi.repository import GLib as G
+        if not bluez_objects().get(self.adapter, {}).get("org.bluez.Adapter1", {}).get("Powered", True):
+            _bluez_call(self.adapter, "org.freedesktop.DBus.Properties", "Set",
+                        G.Variant("(ssv)", ("org.bluez.Adapter1", "Powered", G.Variant("b", True))))
         flt = G.Variant("(a{sv})", ({"Transport": G.Variant("s", "auto"),
                                       "DuplicateData": G.Variant("b", True)},))
         _bluez_call(self.adapter, "org.bluez.Adapter1", "SetDiscoveryFilter", flt)
@@ -397,29 +417,53 @@ def own_devices():
     return sorted(out, key=lambda d: (not d.get("Connected"), (d.get("Alias") or d.get("Name") or "").lower()))
 
 
+def _close(pipe):
+    try:
+        pipe.close()
+    except OSError:
+        pass
+
+
 class WifiScanner:
     """Scans one card over and over in a background thread and calls on_scan(nets) /
     on_error(text) on the GTK thread. Uses the root helper (real dBm, every band, works on a
     parked card); falls back to nmcli if the helper isn't there or you cancel the password."""
 
-    def __init__(self, iface, interval, on_scan, on_error, use_root=True):
+    def __init__(self, iface, interval, on_scan, on_error, use_root=True, after=None):
         self.iface, self.interval = iface, max(2, int(interval))
         self.on_scan, self.on_error = on_scan, on_error
         self.use_root = use_root
+        self.after = after      # the scanner this one replaces: it has to let go of the card first
+        self.thread = None
         self.proc = None
         self.stopped = False
         self.mode = ""
 
     def start(self):
-        threading.Thread(target=self._run, daemon=True).start()
+        self.thread = threading.Thread(target=self._go, daemon=True)
+        self.thread.start()
+
+    def _go(self):
+        if self.after:
+            self.after.wait()
+            self.after = None
+        if not self.stopped:
+            self._run()
 
     def stop(self):
         self.stopped = True
         p = self.proc
-        if p:
+        if p:  # the helper notices on its next write and exits. Closing can block for a moment, so not here
+            threading.Thread(target=_close, args=(p.stdout,), daemon=True).start()
+
+    def wait(self, secs=45):
+        """Until this scanner is really done with the card (never call it on the GTK thread)."""
+        if self.thread:
+            self.thread.join(secs)
+        if self.proc:
             try:
-                p.stdout.close()  # the helper notices on its next write and exits
-            except OSError:
+                self.proc.wait(secs)
+            except subprocess.TimeoutExpired:
                 pass
 
     def _emit(self, nets):

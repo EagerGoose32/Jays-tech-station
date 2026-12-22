@@ -6,6 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from scanlab import frames as fr  # noqa: E402
 from scanlab import planes as pl  # noqa: E402
 from scanlab import signatures as sg  # noqa: E402
 
@@ -131,6 +132,92 @@ class Watching(unittest.TestCase):
         w.feed([wifi("Flock-A", rssi=-90)], {"lat": 3, "lon": 3}, now=30)
         self.assertEqual(next(iter(w.seen.values()))["lat"], 2)
         self.assertEqual((len(w.here(now=40)), len(w.here(now=400))), (1, 0))
+
+
+def ie(i, d):
+    return bytes([i, len(d)]) + d
+
+
+class Frames(unittest.TestCase):
+    AP, ME, ALL = bytes.fromhex("020000000100"), bytes.fromhex("e4aaea010203"), b"\xff" * 6
+
+    def beacon(self, ssid=b"Home", extra=b"", cap=0x11, sub=0x80, src=None):
+        a = src or self.AP
+        return bytes([sub, 0, 0, 0]) + self.ALL + a + a + b"\0\0" + bytes(8) + b"\x64\0" + struct.pack("<H", cap) + \
+            ie(0, ssid) + ie(3, b"\x06") + extra
+
+    def read(self, *frames, freq=2437, now=100.0):
+        r = fr.Reader()
+        for f in frames:
+            r.frame(f, freq, -50, now)
+        return r.take()
+
+    def test_network(self):
+        rsn = ie(48, bytes.fromhex("0100000fac040100000fac040200000fac02000fac080000"))
+        n = self.read(self.beacon(extra=rsn), freq=2442)[0][0]
+        self.assertEqual((n["mac"], n["ssid"], n["freq"]), ("02:00:00:00:01:00", "Home", 2437))  # leaked from channel 6
+        self.assertEqual(n["rsn"], {"akm": ["PSK", "SAE"], "ciph": ["CCMP"]})
+        self.assertTrue(n["privacy"])
+
+    def test_hidden_name_filled_in_by_a_reply(self):
+        n = self.read(self.beacon(b"\0" * 8), self.beacon(b"Secret", sub=0x50), self.beacon(b""))[0]
+        self.assertEqual([x["ssid"] for x in n], ["Secret"])
+
+    def probe(self, src, ssid=b"", wfa=False):
+        return b"\x40\0\0\0" + self.ALL + src + self.ALL + b"\0\0" + ie(0, ssid) + ie(1, b"\x02\x04") + \
+            (ie(221, fr.WFA_FLOCK) if wfa else b"")
+
+    def test_quiet_flock_camera(self):
+        self.assertEqual(top(self.read(self.probe(self.ME))[1][0]), ("ALPR", 60))
+        self.assertEqual(top(self.read(self.probe(self.ME, wfa=True), self.probe(self.ME))[1][0]), ("ALPR", 75))
+        self.assertLess(top(self.read(self.probe(self.ME, b"HomeWiFi"))[1][0])[1], sg.PROBABLE)  # asks for a name: weak at best
+        self.assertIsNone(top(self.read(self.probe(bytes.fromhex("a06391000001")))[1][0]))  # some other maker
+
+    def test_phones_are_not_kept(self):
+        aps, extras = self.read(self.probe(bytes.fromhex("da0102030405"), b"Moms House"))
+        self.assertEqual((aps, extras), ([], []))
+        self.assertNotIn("Moms House", str(self.read(self.probe(self.ME, b"Moms House"))))
+
+    def test_wifi_drone(self):
+        rid = bytes.fromhex("fa0bbc0d") + b"\x01\xf2\x19\x01" + Drones.ID
+        n = self.read(self.beacon(b"RID", ie(221, rid), src=bytes.fromhex("60601f0a0b0c")))[0][0]
+        self.assertEqual(top(n), ("DRONE", 95))
+        w = sg.Watcher()
+        w.feed([n], None)
+        self.assertEqual(w.seen[n["mac"]]["drone"]["id"], "1581F4TEST0000000001")
+
+    def bye(self, everybody=True, signed=False):
+        return bytes([0xC0, 0x40 if signed else 0, 0, 0]) + (self.ALL if everybody else self.ME) + self.AP + self.AP + b"\0\0\7\0"
+
+    def test_deauth_attack(self):
+        ex = self.read(self.beacon(b"Cafe"), *[self.bye()] * 20)[1]
+        self.assertEqual(top(ex[0]), ("ATTACK", 85))
+        self.assertIn("Cafe", sg.check(ex[0])[0].why)
+        w = sg.Watcher()
+        w.feed(ex, None)
+        self.assertEqual(w.seen["attack-02:00:00:00:01:00"]["addr"], "02:00:00:00:01:00")
+
+    def test_normal_goodbyes_are_fine(self):
+        self.assertEqual(self.read(*[self.bye(False)] * 12)[1], [])
+        self.assertEqual(self.read(*[self.bye(signed=True)] * 200)[1], [])
+
+    def test_slow_steady_attack(self):
+        d, got = fr.Deauth(), 0
+        for i in range(30):
+            got = d.frame("x", False, 100 + i * 0.7)
+        self.assertTrue(got)
+
+    def test_garbage_doesnt_crash(self):
+        import random
+        rnd, r = random.Random(1), fr.Reader()
+        base = [self.beacon(extra=ie(48, bytes(20)) + ie(221, fr.WPA_OUI + bytes(9))), self.probe(self.ME, wfa=True), self.bye()]
+        for _ in range(4000):
+            f = bytearray(rnd.choice(base))
+            for _ in range(rnd.randrange(1, 8)):
+                f[rnd.randrange(len(f))] = rnd.randrange(256)
+            r.frame(bytes(f[:rnd.randrange(len(f) + 1)]), rnd.choice((2412, 5180, 6135)), rnd.choice((None, -40)), rnd.random() * 99)
+        for n in sum(r.take(), []):
+            sg.check(n)
 
 
 class Planes(unittest.TestCase):

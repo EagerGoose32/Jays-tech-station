@@ -103,7 +103,10 @@ class WardrivePage(ui.Page):
         self.db = wd.connect()
         self.drive = None
         self.scanner = None
+        self.last_scanner = None
+        self.make_scanner = None  # an add-on can bring its own Wi-Fi scanner: fn(iface, every, after) or None
         self.bt = None
+        self._loading = False
         self.gps = None
         self.live = {}
         self.listeners = []      # add-ons that want every scan too: fn(nets, fix)
@@ -149,16 +152,15 @@ class WardrivePage(ui.Page):
         b.pack_start(row, False, False, 0)
 
         radios = wd.wifi_radios()
-        self.wifi = ui.combo([(i, f"{n} · {i}") for i, n, _ in radios] + [("", "Off")],
-                             su.conf_get("wd_wifi", radios[0][0] if radios else ""))
-        self.wifi.connect("changed", lambda w: su.conf_set("wd_wifi", w.get_active_id()))
+        self.wifi = ui.no_wheel(Gtk.ComboBoxText())
+        self._fill_wifi(radios)
+        self.wifi.connect("changed", lambda w: self._picked_radio("wd_wifi", w, self.switch_wifi))
         b.pack_start(ui.setting_row("Wi-Fi card", self.wifi,
                                     "A USB adapter usually hears more. Scanning on the card you're online with is fine: it "
                                     "only blips your connection for a moment each round."), False, False, 0)
         self.bt_combo = Gtk.ComboBoxText()
         ui.no_wheel(self.bt_combo)
-        self.bt_combo.connect("changed", lambda w: w.get_active_id() is not None and
-                              su.conf_set("wd_bt", w.get_active_id()))
+        self.bt_combo.connect("changed", lambda w: self._picked_radio("wd_bt", w, self.switch_bt))
         b.pack_start(ui.setting_row("Bluetooth", self.bt_combo,
                                     "Scanning on the adapter your headphones use can make their audio stutter, so "
                                     "it picks the other one if it can."), False, False, 0)
@@ -682,6 +684,34 @@ class WardrivePage(ui.Page):
         return outer
 
     # ================================================================ drive
+    def _picked_radio(self, key, combo, switch):
+        if self._loading or combo.get_active_id() is None:
+            return
+        su.conf_set(key, combo.get_active_id())
+        if self.running():
+            switch()  # mid-scan: swap over right away, without ending the drive
+
+    def fill_radios(self):
+        """Look again for Wi-Fi cards and Bluetooth adapters (after plugging one in or out)."""
+        self._loading = True
+        try:
+            self._fill_wifi(wd.wifi_radios())
+            self._fill_bt()
+        finally:
+            self._loading = False
+        if self.scanner and self.scanner.iface != self.wifi.get_active_id():
+            self.switch_wifi()  # the card we were on is gone
+
+    def _fill_wifi(self, radios):
+        self.wifi.remove_all()
+        for i, n, _ in radios:
+            self.wifi.append(i, f"{n} · {i}")
+        self.wifi.append("", "Off")
+        want = su.conf_get("wd_wifi")
+        if want is None or (want and want not in [r[0] for r in radios]):
+            want = radios[0][0] if radios else ""
+        self.wifi.set_active_id(want)
+
     def _fill_bt(self):
         self.bt_combo.remove_all()
         ads = wd.bt_adapters()
@@ -722,16 +752,9 @@ class WardrivePage(ui.Page):
         self.gps.online = self.online.get_active()
         self.gps.start()
         every = int(self.every.get_value())
-        if iface:
-            self.scanner = wd.WifiScanner(iface, every, self._got, self._scan_err)
-            self.scanner.start()
-        if adapter:
-            self.bt = wd.BtScanner(adapter)
-            if self.bt.start():
-                self.timers.append(GLib.timeout_add(every * 1000, self._bt_tick))
-            else:
-                self._scan_err("Bluetooth discovery wouldn't start (is that adapter powered on?)")
-                self.bt = None
+        self.switch_wifi()
+        self.switch_bt()
+        self.timers.append(GLib.timeout_add(every * 1000, self._bt_tick))
         self.timers.append(GLib.timeout_add(1000, self._gps_tick))
         if logging and self.lid.get_active():
             self._hold_lid()
@@ -749,9 +772,36 @@ class WardrivePage(ui.Page):
         self.live_note.set_text("Updating every scan. New finds this drive are in bold.")
         self._counters()
 
+    def switch_wifi(self):
+        """(Re)start Wi-Fi scanning on the card that's picked now. The new one waits for the old one to let go."""
+        if self.scanner:
+            self.scanner.stop()
+            self.last_scanner = self.scanner
+        self.scanner = None
+        iface = self.wifi.get_active_id() or ""
+        if not iface:
+            return
+        every = int(self.every.get_value())
+        self.scanner = (self.make_scanner(iface, every, self.last_scanner) if self.make_scanner else None) or \
+            wd.WifiScanner(iface, every, self._got, self._scan_err, after=self.last_scanner)
+        self.scanner.start()
+
+    def switch_bt(self):
+        if self.bt:
+            self.bt.stop()
+        self.bt = None
+        adapter = self.bt_combo.get_active_id() or ""
+        if not adapter:
+            return
+        self.bt = wd.BtScanner(adapter)
+        if not self.bt.start():
+            self._scan_err("Bluetooth discovery wouldn't start. Is that adapter switched on? (Bluetooth page)")
+            self.bt = None
+
     def stop(self):
         if self.scanner:
             self.scanner.stop()
+            self.last_scanner = self.scanner
         if self.bt:
             self.bt.stop()
         if self.gps:

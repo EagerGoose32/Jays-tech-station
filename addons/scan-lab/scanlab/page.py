@@ -2,19 +2,22 @@
 password prompt), so this only has to decide what's interesting and show it."""
 import csv
 import os
+import subprocess
 import time
 
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import GLib, GObject, Gtk, Pango
 
 import mapview
 import sysutil as su
 import ui
 import wardrive as wd
 
+from . import monitor as mon
 from . import planes as pl
 from . import signatures as sg
 
 PLANE_EVERY = 10        # seconds between plane updates (the feeds allow 1 a second; no need to push it)
+BANDS = [("2", "2.4 GHz only (quickest, best for Flock)"), ("25", "2.4 + 5 GHz"), ("256", "2.4 + 5 + 6 GHz")]
 PLACE_EVERY = 5 * 60    # how often to work out where you are from Wi-Fi when there's no GPS
 DOCS = os.path.join(su.HOME, "Documents", "Scan Lab")
 
@@ -63,6 +66,9 @@ class ScanLabPage(ui.Page):
         self._wd = None
         self._mine = (0, set())
         self._fitted = False
+        self._mon_note = ""
+        self._mon_quiet = False
+        self._ifaces = None
 
         self.header("Scan Lab", "Spots police, surveillance, drone and tracker signals around you, and the planes "
                                 "overhead. The Wi-Fi and Bluetooth side only listens; it never connects to anything.")
@@ -107,6 +113,26 @@ class ScanLabPage(ui.Page):
         self.note = ui.label("", "dim", "small", wrap=True)
         row.pack_start(self.note, True, True, 0)
         b.pack_start(row, False, False, 0)
+        self.radios = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)  # filled in _hook
+        b.pack_start(self.radios, False, False, 0)
+        self.sw_mon = ui.switch(su.conf_get("scanlab_monitor", False), self._monitor_on)
+        self.mon_bands = ui.combo(BANDS, su.conf_get("scanlab_bands", "25"), self._bands)
+        right = Gtk.Box(spacing=10)
+        self.mon_bands.set_valign(Gtk.Align.CENTER)
+        self.sw_mon.set_valign(Gtk.Align.CENTER)
+        right.pack_start(self.mon_bands, False, False, 0)
+        right.pack_start(self.sw_mon, False, False, 0)
+        b.pack_start(ui.setting_row("Monitor mode", right,
+                                    "Hears what a normal scan can't: quiet Flock cameras, drones on Wi-Fi, and someone "
+                                    "kicking devices off a network. That card can't be online meanwhile. If it's the one "
+                                    "you're online with, Scan Lab offers to move you to the other card first."),
+                     False, False, 0)
+        self.mon_l = ui.hideable(ui.label("", "small", wrap=True))
+        b.pack_start(self.mon_l, False, False, 0)
+        self.fix_box = ui.hbox(ui.label("A Wi-Fi card is stuck in monitor mode, so it can't go online.", "warnc", "small"),
+                               ui.button("Put it back to normal", self._unstick))
+        ui.hideable(self.fix_box)
+        b.pack_start(self.fix_box, False, False, 0)
         self.sw_planes = ui.switch(su.conf_get("scanlab_planes", False), self._planes_on)
         b.pack_start(ui.setting_row("Show planes", self.sw_planes,
                                     "Asks adsb.fi (or adsb.lol if it's down) which planes are near you, every 10 seconds "
@@ -234,8 +260,12 @@ class ScanLabPage(ui.Page):
                  "30 to 300 feet). Plenty of police gear is silent, or only talks over the cell network."),
                 ("Flock cameras are mostly quiet now",
                  "They stopped showing their Wi-Fi network in late 2025. What still gives most of them away is a brief "
-                 "\"any networks here?\" call, which takes monitor mode to hear. Scan Lab doesn't do that yet, so it will "
-                 "miss most of the newer ones."),
+                 "\"any networks here?\" call, and only monitor mode hears that. Give it a minute near a camera: the "
+                 "card is on each channel for a quarter of a second at a time."),
+                ("What monitor mode does and doesn't read",
+                 "Only the messages Wi-Fi gear uses to announce itself. People's actual traffic is thrown away before the "
+                 "app sees it, and so are the network names their phones ask for. It never sends anything on purpose, but "
+                 "MediaTek MT7921 cards (like the ALFA AXM) have a driver quirk: a faint blip when they change channel."),
                 ("A flag is a guess",
                  "Each one shows a score and the reason. Strong (80+) means it names itself in a way ordinary gadgets "
                  "don't. Weak means a hospital, a shop or a delivery van gives off the same clue."),
@@ -261,8 +291,133 @@ class ScanLabPage(ui.Page):
         self._wd = next((p for p in self.app.pages if getattr(p, "id", "") == "wardrive"), None)
         if hasattr(self._wd, "listeners") and self._got not in self._wd.listeners:
             self._wd.listeners.append(self._got)
+            self._wd.make_scanner = self._make_scanner
+            self._add_radios()
         self.refresh()
         return False
+
+    def _add_radios(self):
+        """The same two pickers as the Wardriving page (they share their lists, so they always agree)."""
+        def twin(src):
+            c = ui.no_wheel(Gtk.ComboBoxText(model=src.get_model()))
+            src.bind_property("active", c, "active", GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE)
+            return c
+        self.wifi, self.bt = twin(self._wd.wifi), twin(self._wd.bt_combo)
+        self.wifi.connect("changed", lambda _w: self._monitor_ui())
+        again = ui.button("Look again", self._look_again, tip="After plugging an adapter in or out")
+        self.radios.pack_start(ui.setting_row("Listen with this Wi-Fi card", self.wifi,
+                                              "Switches right away, even mid-scan. This is only for listening: which card "
+                                              "your internet uses is on the Wi-Fi page."), False, False, 0)
+        self.radios.pack_start(ui.setting_row("Listen with this Bluetooth adapter", self.bt,
+                                              "Pick the one your headphones aren't on, or their sound can stutter."),
+                               False, False, 0)
+        self.radios.pack_start(ui.hbox(again), False, False, 0)
+        self.radios.show_all()
+        self._monitor_ui()
+
+    def _look_again(self):
+        self._wd.fill_radios()
+        self._monitor_ui()
+        self.status("Looked for Wi-Fi cards and Bluetooth adapters again.")
+
+    # ================================================================ monitor mode
+    def _monitoring(self):
+        return getattr(getattr(self._wd, "scanner", None), "mode", "") == "monitor"
+
+    def _monitor_ui(self):
+        """Grey the switch out for cards that can't, and show what monitor mode is up to."""
+        iface = self.wifi.get_active_id() if hasattr(self, "wifi") else ""
+        able = bool(iface) and mon.can_monitor(iface)
+        self.sw_mon.set_sensitive(able or self._monitoring())
+        self.mon_bands.set_sensitive(able)
+        note = self._mon_note if self.scanning() or self._mon_note else ""
+        if iface and not able:
+            note = "The Wi-Fi card picked above can't do monitor mode."
+        self.mon_l.set_text(note)
+        self.mon_l.set_visible(bool(note))
+        last = getattr(self._wd, "last_scanner", None)
+        busy = self._monitoring() or (isinstance(last, mon.MonitorScanner) and last.thread and last.thread.is_alive())
+        self.fix_box.set_visible(not busy and mon.stuck() is not None)
+
+    def _mon_say(self, text):
+        self._mon_note = text
+        self._monitor_ui()
+
+    def _monitor_on(self, on):
+        su.conf_set("scanlab_monitor", on)
+        self._mon_note = ""
+        if self.scanning() and not self._mon_quiet:
+            self._wd.switch_wifi()
+        self._monitor_ui()
+
+    def _monitor_off_quietly(self):
+        """Flip the switch back without restarting the scan (the caller deals with that)."""
+        self._mon_quiet = True
+        self.sw_mon.set_active(False)
+        self._mon_quiet = False
+
+    def _bands(self, v):
+        su.conf_set("scanlab_bands", v)
+        if self._monitoring():
+            self._wd.switch_wifi()
+
+    def _make_scanner(self, iface, every, after):
+        """The Wardriving page asks this for its Wi-Fi scanner. None = use the ordinary one."""
+        self._mon_note = ""
+        if not self.sw_mon.get_active() or not mon.can_monitor(iface):
+            return None
+        busy = isinstance(after, mon.MonitorScanner) and after.internet and after.internet.undo and after.iface == iface
+        to = None if busy else mon.Internet.needs(iface)
+        if to:
+            names = {i: n for i, n, _x in wd.wifi_radios()}
+            if not ui.confirm(self.app.win, "Move your internet to the other card?",
+                              f"You're online with the {names.get(iface, iface)}, and it can't be online in monitor mode. "
+                              f"Scan Lab can move you to the {names.get(to, to)} while it listens, and back when you stop. "
+                              "Your connection drops for a few seconds each way: a VPN has to reconnect, and hotel or "
+                              "guest Wi-Fi may ask you to sign in again.", ok="Move me and listen"):
+                self._monitor_off_quietly()
+                return None
+        elif to == "" and not ui.confirm(
+                self.app.win, "Go offline while listening?",
+                "This card is your only internet connection, and it can't be online in monitor mode. You'd be offline "
+                "until you stop (so no planes and no map).", ok="Go offline and listen"):
+            self._monitor_off_quietly()
+            return None
+        internet = after.internet if busy else mon.Internet(self.app.embeds.get("wifi_core"))
+        if busy:  # already moved: hand it over rather than hopping there and back
+            after.internet = None
+        s = mon.MonitorScanner(iface, every, self.mon_bands.get_active_id() or "25", self._wd._got, self._extras,
+                               self._mon_say, self._mon_dead, internet=internet, move_to=to or None,
+                               offline_ok=to == "", after=after)
+        return s
+
+    def _extras(self, found):
+        if self.scanning():
+            gps = getattr(self._wd, "gps", None)
+            self._got(found, gps.fresh() if gps else None)
+
+    def _mon_dead(self, why):
+        """It couldn't start, or the card went away: carry on with an ordinary scan and say why."""
+        self._monitor_off_quietly()
+        self._wd.fill_radios()  # it may be gone
+        if self.scanning():
+            self._wd.switch_wifi()
+        self._mon_say(why + " Scanning the normal way instead.")
+
+    def _unstick(self):
+        iface = mon.stuck()
+        if iface:
+            self.status("Putting the card back to normal…")
+            su.background(lambda: su.helper("wifi-monitor-off", iface),
+                          lambda r: (self.status(r[1] if isinstance(r, tuple) else str(r)), self._monitor_ui()))
+
+    def shutdown(self):
+        """Closing the app: the engine puts the card back by itself, but your internet still has to move back."""
+        s = getattr(self._wd, "scanner", None) or getattr(self._wd, "last_scanner", None)
+        if isinstance(s, mon.MonitorScanner) and s.internet and s.internet.undo_cmd and s.thread and s.thread.is_alive():
+            s.quitting = True
+            subprocess.Popen(["sh", "-c", 'sleep 5; exec "$@"', "sh", *s.internet.undo_cmd], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def scanning(self):
         return self._wd is not None and hasattr(self._wd, "running") and self._wd.running()
@@ -290,9 +445,10 @@ class ScanLabPage(ui.Page):
                 self.app.notify("jays-tech-station-scanlab", "Scan Lab spotted something", "\n".join(lines))
 
     def _my_gear(self):
-        """Your own paired Bluetooth devices never get flagged (asked at most every 30 s)."""
+        """Your own paired Bluetooth devices and this PC's cards never get flagged (asked at most every 30 s)."""
         if time.time() - self._mine[0] > 30:
-            self._mine = (time.time(), {(d.get("Address") or "").lower() for d in wd.own_devices()})
+            cards = {su.read(f"/sys/class/net/{i}/address").lower() for i in su.listdir("/sys/class/net")}
+            self._mine = (time.time(), {(d.get("Address") or "").lower() for d in wd.own_devices()} | cards - {""})
         return self._mine[1]
 
     def _cats(self):
@@ -315,7 +471,7 @@ class ScanLabPage(ui.Page):
     def _ignore(self, d):
         ig = su.conf_get("scanlab_ignore", []) or []
         su.conf_set("scanlab_ignore", ig + [d["mac"]])
-        self.status(f"Ignoring {d['hits'][0].label} ({d['mac']}) from now on.")
+        self.status(f"Ignoring {d['hits'][0].label} ({d['addr']}) from now on.")
         self._counters()
         self._redraw(force=True)
 
@@ -340,7 +496,7 @@ class ScanLabPage(ui.Page):
             for d in rows:
                 h = d["hits"][0]
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d[k])) for k in ("first", "last")] +
-                           [cell(x) for x in (h.label, sg.CAT[h.cat][1], h.score, h.why, d["name"], d["mac"])] +
+                           [cell(x) for x in (h.label, sg.CAT[h.cat][1], h.score, h.why, d["name"], d["addr"])] +
                            [d["best"], d["lat"], d["lon"]])
         self.status(f"Saved {len(rows)} to {path.replace(su.HOME, '~')}")
 
@@ -476,6 +632,12 @@ class ScanLabPage(ui.Page):
         super().hidden()
 
     def refresh(self):
+        ifaces = [i for i in su.listdir("/sys/class/net") if su.exists(f"/sys/class/net/{i}/phy80211")]
+        if ifaces != self._ifaces and hasattr(self._wd, "fill_radios"):
+            if self._ifaces is not None:
+                self._wd.fill_radios()  # something was plugged in or out
+            self._ifaces = ifaces
+        self._monitor_ui()
         self._counters()
         self._redraw()
 
@@ -487,9 +649,7 @@ class ScanLabPage(ui.Page):
         (ctx.add_class if on else ctx.remove_class)("danger")
         err = getattr(self._wd, "err", "") if on else ""
         self.note.set_text(err or ("A wardrive is running, and Scan Lab is checking everything it hears." if driving else
-                                   "Listening. Pick which Wi-Fi card and Bluetooth adapter to use on the Wardriving page." if on
-                                   else "Uses the Wi-Fi card and Bluetooth adapter picked on the Wardriving page. Nothing "
-                                        "gets saved. It asks for your password once."))
+                                   "Listening." if on else "Nothing gets saved. It asks for your password once."))
         rows = [d for d in self.watch.here() if d["hits"][0].cat in self._cats()] if on else []
         sure = sum(1 for d in rows if d["hits"][0].score >= sg.PROBABLE)
         v, s = self.tile["flag"]
@@ -553,7 +713,7 @@ class ScanLabPage(ui.Page):
         row.pack_start(ui.label(emoji, "big"), False, False, 0)
         head = ui.hbox(ui.label(h.label, "b"), ui.label(f"{s} · {h.score}/100", {"strong": "bad", "probable": "warnc"}.get(s, "dim"),
                                                         "small"))
-        kind = {"WIFI": "Wi-Fi", "BT": "Bluetooth", "BLE": "Bluetooth"}.get(d["type"], "")
+        kind = {"WIFI": "Wi-Fi", "PROBE": "Wi-Fi", "ATTACK": "Wi-Fi", "BT": "Bluetooth", "BLE": "Bluetooth"}.get(d["type"], "")
         name = f"\"{d['name']}\"" if d["name"] else "no name"
         lines = [head, ui.label(h.why, "small", wrap=True)]
         dr = d.get("drone")
@@ -566,7 +726,7 @@ class ScanLabPage(ui.Page):
                 m = pl.metres(here[0], here[1], dr["lat"], dr["lon"]) / pl.MILE
                 bits.append(f"{m:.1f} mi {pl.compass(pl.bearing(here[0], here[1], dr['lat'], dr['lon']))} of you")
             lines.append(ui.label(" · ".join(x for x in bits if x), "ok", "small", wrap=True))
-        lines.append(ui.label(f"{cat} · {kind} · {name} · {near(d['rssi'])} ({d['rssi']} dBm) · {ago(d['last'])} · {d['mac']}",
+        lines.append(ui.label(f"{cat} · {kind} · {name} · {near(d['rssi'])} ({d['rssi']} dBm) · {ago(d['last'])} · {d['addr']}",
                               "dim", "small", wrap=True, sel=True))
         row.pack_start(ui.vbox(*lines, gap=2), True, True, 0)
         b = ui.button("Ignore", lambda: self._ignore(d), tip="Never flag this exact device again (your own gear, a neighbour's…)")

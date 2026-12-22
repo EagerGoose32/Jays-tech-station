@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Jay's Tech Station — network engine. Runs as root (the helper execs it after checking its
-arguments). Two jobs, both ONLY on a local private network the user has said they own:
+arguments). Three jobs for a local private network the user has said they own, and one for a spare Wi-Fi card:
 
   sniff IFACE [host IP | port N | tcp | udp | icmp | dns | arp]
         Watch the packets this computer can see and print a live JSON summary (top talkers,
@@ -17,9 +17,17 @@ arguments). Two jobs, both ONLY on a local private network the user has said the
         exit it puts everyone's ARP back. This is a man-in-the-middle of your own LAN: the helper
         only starts it after you confirm you own/administer the network.
 
-Everything is confined to IFACE's own private subnet. Targets outside it, the gateway and this
+  monitor IFACE BANDS [offline-ok]
+        Put a spare Wi-Fi card in monitor mode and hop channels, passing on Wi-Fi *management* frames
+        only (beacons, probe requests, deauths). The kernel drops everything else before it gets here,
+        so nobody's actual traffic is ever read. BANDS is 2, 25 or 256 (2.4 / +5 / +6 GHz). The card
+        goes back to normal when the app stops reading.
+
+Everything but `monitor` is confined to IFACE's own private subnet. Targets outside it, the gateway and this
 host are refused. Nothing is uploaded.
 """
+import base64
+import ctypes
 import ipaddress
 import json
 import os
@@ -27,6 +35,7 @@ import re
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import time
 
@@ -413,6 +422,258 @@ def _forward(s, frame, p, my_mac, gateway, gw_mac, macs, targets, stats, buckets
         s.send(nexthop + my_mac + frame[12:])
 
 
+# ------------------------------------------------------------------ monitor mode (spare Wi-Fi card, listen only)
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+MAX_LINES = 400  # frames passed on per second, at most (a deauth flood can be thousands)
+
+
+def tool(*cmd, timeout=15):
+    """Run a fixed system tool (no shell). Returns (ok, output)."""
+    try:
+        p = subprocess.run(list(cmd), capture_output=True, text=True, env=ENV, timeout=timeout)
+        return p.returncode == 0, (p.stdout or "") + (p.stderr or "")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+
+
+def radiotap(b):
+    """The little header the card adds in monitor mode → (length, dBm or None, has checksum,
+    damaged, frequency or 0)."""
+    if len(b) < 8 or b[0] != 0:
+        return None
+    size = b[2] | b[3] << 8
+    if size < 8 or size > len(b):
+        return None
+    present, off = struct.unpack_from("<I", b, 4)[0], 8
+    more = present
+    while more & 0x80000000:  # extra "what's in here" words
+        if off + 4 > size:
+            return None
+        more = struct.unpack_from("<I", b, off)[0]
+        off += 4
+    dbm, flags, freq = None, 0, 0
+    for bit, (width, align) in enumerate(((8, 8), (1, 1), (1, 1), (4, 2), (2, 2), (1, 1))):
+        if not present & (1 << bit):
+            continue
+        off = (off + align - 1) // align * align
+        if off + width > size:
+            break
+        if bit == 1:
+            flags = b[off]
+        elif bit == 3:
+            freq = b[off] | b[off + 1] << 8
+        elif bit == 5:
+            dbm = b[off] - 256 if b[off] > 127 else b[off]
+        off += width
+    return size, dbm, bool(flags & 0x10), bool(flags & 0x40), freq
+
+
+def management_only(sock):
+    """A kernel filter on the socket: after the radiotap header, keep type 0 (management) frames, drop the rest."""
+    code = [(0x30, 0, 0, 3), (0x64, 0, 0, 8), (0x07, 0, 0, 0), (0x30, 0, 0, 2), (0x4C, 0, 0, 0), (0x07, 0, 0, 0),
+            (0x50, 0, 0, 0), (0x54, 0, 0, 0x0C), (0x15, 0, 1, 0), (0x06, 0, 0, 65535), (0x06, 0, 0, 0)]
+    raw = b"".join(struct.pack("HBBI", *c) for c in code)
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    prog = struct.pack("HP", len(code), ctypes.addressof(buf))
+    sock.setsockopt(socket.SOL_SOCKET, 26, prog)  # 26 = SO_ATTACH_FILTER
+
+
+def usable_freqs(info):
+    """Channel frequencies from `iw phy X info`, leaving out the ones switched off for this country."""
+    out = []
+    for m in re.finditer(r"^\s*\* (\d{4})(?:\.\d+)? MHz \[\d+\](.*)$", info, re.M):
+        if "disabled" not in m.group(2):
+            out.append(int(m.group(1)))
+    return sorted(set(out))
+
+
+def hop_plan(freqs, bands):
+    """The order to visit channels in. 2.4 GHz comes round much more often: that's where the action is."""
+    two = [f for f in freqs if f < 2500]
+    two = [f for i in range(5) for f in two[i::5]]  # 1, 6, 11, 2, 7…: neighbours overlap, so spread them out
+    rest = [f for f in freqs if 5000 < f < 5925] if "5" in bands else []
+    if "6" in bands:  # only the channels 6 GHz networks announce themselves on
+        rest += [f for f in freqs if f >= 5955 and (f - 5975) % 80 == 0]
+    if not two or not rest:
+        return two or rest
+    plan, i = [], 0
+    for f in rest:
+        plan += [two[i % len(two)], two[(i + 1) % len(two)], f]
+        i += 2
+    while i < len(two):
+        plan.append(two[i])
+        i += 1
+    return plan
+
+
+def default_routes():
+    """Interfaces that carry this PC's internet."""
+    try:
+        with open("/proc/net/route") as f:
+            rows = [l.split() for l in f.readlines()[1:]]
+    except OSError:
+        return set()
+    return {r[0] for r in rows if len(r) > 7 and r[1] == "00000000" and r[7] == "00000000"
+            and os.path.exists(f"/sys/class/net/{r[0]}/device")}  # real hardware: a VPN still rides on a card
+
+
+def iface_type(iface):
+    ok, out = tool("iw", "dev", iface, "info")
+    m = re.search(r"^\s*type (\S+)", out, re.M)
+    return m.group(1) if ok and m else ""
+
+
+def nm_managed(iface):
+    ok, out = tool("nmcli", "-t", "-f", "DEVICE,STATE", "device")
+    m = re.search(rf"^{re.escape(iface)}:(.*)$", out, re.M) if ok else None
+    return bool(m) and not m.group(1).startswith("unmanaged")
+
+
+def monitor_on(iface):
+    """Switch the card over. Returns an error message, or None."""
+    for cmd in (("ip", "link", "set", iface, "down"), ("iw", "dev", iface, "set", "type", "monitor"),
+                ("ip", "link", "set", iface, "up")):
+        ok, out = tool(*cmd)
+        if not ok:
+            return (out.strip().splitlines() or ["unknown error"])[-1]
+    return None if iface_type(iface) == "monitor" else "the driver ignored the request"
+
+
+def monitor_off(iface, up=True, managed=True):
+    """Back to an ordinary Wi-Fi card."""
+    if not os.path.isdir(f"/sys/class/net/{iface}"):
+        return  # unplugged: it comes back normal by itself
+    tool("ip", "link", "set", iface, "down")
+    ok, _ = tool("iw", "dev", iface, "set", "type", "managed")
+    if not ok:
+        time.sleep(1)
+        tool("iw", "dev", iface, "set", "type", "managed")
+    if up:
+        tool("ip", "link", "set", iface, "up")
+    if managed:
+        tool("nmcli", "device", "set", iface, "managed", "yes")
+
+
+class Thinner:
+    """Beacons repeat ten times a second. Pass each network on once in a while, everything else straight away."""
+    EVERY = 1.5
+
+    def __init__(self):
+        self.last, self.sec, self.sent = {}, 0, 0
+
+    def keep(self, frame, now):
+        if int(now) != self.sec:
+            self.sec, self.sent = int(now), 0
+        sub = frame[0] >> 4
+        if sub not in (4, 5, 8, 10, 12) or self.sent >= MAX_LINES:
+            return False  # joining chatter and the like: no use here
+        if sub in (5, 8):
+            key = (sub, frame[16:22])
+            if now - self.last.get(key, 0) < self.EVERY:
+                return False
+            if len(self.last) > 5000:
+                self.last = {k: t for k, t in self.last.items() if now - t < 10}
+            self.last[key] = now
+        self.sent += 1
+        return True
+
+
+def listen(sock, iface, plan, out, dwell=0.25, hop=None, stopped=lambda: False):
+    """Hop and pass frames on as text lines until the reader goes away. Lines: F freq dBm base64 / S freq total."""
+    hop = hop or (lambda f: tool("iw", "dev", iface, "set", "freq", str(f), timeout=5)[0])
+    thin, plan, i, total = Thinner(), list(plan), 0, 0
+    freq, next_hop, next_stat, fails = 0, 0.0, 0.0, {}
+    while not stopped():
+        now = time.time()
+        if now >= next_hop:
+            want = plan[i % len(plan)]
+            i += 1
+            if hop(want):
+                freq, fails[want] = want, 0
+            else:
+                fails[want] = fails.get(want, 0) + 1
+                if fails[want] >= 2:  # this card or country won't have it
+                    plan = [f for f in plan if f != want]
+                    if not plan:
+                        raise OSError("the card refused every channel")
+            next_hop = time.time() + dwell
+        if now >= next_stat:  # also how we notice the app has stopped listening
+            out.write(f"S {freq} {total}\n")
+            out.flush()
+            next_stat = now + 1
+        sock.settimeout(max(0.01, min(next_hop, next_stat) - time.time()))
+        try:
+            b = sock.recv(4096)
+        except socket.timeout:
+            continue
+        rt = radiotap(b)
+        if not rt or rt[3]:
+            continue
+        frame = b[rt[0]:len(b) - 4 if rt[2] else len(b)]
+        if len(frame) < 24 or frame[0] & 0x0C:
+            continue
+        total += 1
+        if thin.keep(frame, now):
+            # the card's own word for the channel: a frame can come out just after we've hopped
+            out.write(f"F {rt[4] or freq} {rt[1] if rt[1] is not None else '-'} {base64.b64encode(frame).decode()}\n")
+
+
+def run_monitor(iface, bands, offline_ok):
+    def fail(msg):
+        print("@@ERR " + msg, flush=True)
+        sys.exit(1)
+    if not iface_ok(iface) or not os.path.exists(f"/sys/class/net/{iface}/phy80211"):
+        fail(f"{iface} isn't a Wi-Fi card.")
+    if iface_type(iface) == "AP":
+        fail("This card is running your hotspot. Stop the hotspot first.")
+    with open(f"/sys/class/net/{iface}/phy80211/name") as f:
+        phy = f.read().strip()
+    ok, info = tool("iw", "phy", phy, "info")
+    modes = re.search(r"Supported interface modes:\n((?:\s+\* .*\n)+)", info)
+    if not ok or not modes or not re.search(r"\* monitor$", modes.group(1), re.M):
+        fail("This card's driver doesn't do monitor mode.")
+    routes = default_routes()
+    if iface in routes and not routes - {iface} and not offline_ok:
+        fail("This card is your only internet connection right now, so it was left alone.")
+    plan = hop_plan(usable_freqs(info), bands)
+    if not plan:
+        fail("This card has no usable channels in the bands you picked.")
+    managed = nm_managed(iface)
+    with open(f"/sys/class/net/{iface}/flags") as f:
+        up = bool(int(f.read().strip(), 16) & 1)
+    stop = {"v": False}
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, lambda *_: stop.update(v=True))
+    err = None
+    try:
+        if managed:
+            tool("nmcli", "device", "set", iface, "managed", "no")
+        err = monitor_on(iface)
+        if err:
+            err = "The card wouldn't switch to monitor mode: " + err
+        else:
+            s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)  # 0: nothing arrives until the filter is on
+            management_only(s)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
+            s.bind((iface, ETH_P_ALL))
+            print(f"@@READY {len(set(plan))}", flush=True)
+            listen(s, iface, plan, sys.stdout, stopped=lambda: stop["v"])
+    except BrokenPipeError:
+        pass  # the app closed its end: we're done
+    except OSError as e:
+        err = "The card was unplugged." if not os.path.isdir(f"/sys/class/net/{iface}") else str(e)
+    finally:
+        monitor_off(iface, up, managed)
+        try:
+            if err:
+                print("@@ERR " + err, flush=True)
+            else:
+                print("@@BACK", flush=True)
+        except OSError:
+            pass
+        os._exit(1 if err else 0)  # skip Python's own flush of the closed pipe
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("netmon must run as root (through the Tech Station helper).")
@@ -425,6 +686,16 @@ def main(argv):
         run_capture(a[0], a[1], int(a[2]), a[3:])
     elif cmd == "watch" and len(a) == 4 and iface_ok(a[0]):
         run_watch(a[0], a[1], a[2], a[3])
+    elif cmd == "monitor" and len(a) in (2, 3) and a[1] in ("2", "25", "256") \
+            and a[2:] in ([], ["offline-ok"]):
+        run_monitor(a[0], a[1], len(a) == 3)
+    elif cmd == "monitor-off" and len(a) == 1 and iface_ok(a[0]):
+        if iface_type(a[0]) != "monitor":
+            print("That card is already back to normal.")
+        else:
+            monitor_off(a[0])
+            print("The card is back to normal." if iface_type(a[0]) == "managed" else "It didn't switch back. Unplug it "
+                  "and plug it in again.")
     else:
         die("bad command")
 

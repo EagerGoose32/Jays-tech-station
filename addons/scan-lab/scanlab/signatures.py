@@ -27,6 +27,7 @@ CATS = [  # id, name, emoji, colour on the map, on by default, may pop up a noti
     ("DRONE", "Drones", "🛸", "#b48cff", True, True),
     ("GLASSES", "Camera glasses", "🕶", "#d86ad6", True, False),
     ("TRACKER", "Trackers away from owner", "📍", "#4fd1e8", True, False),
+    ("ATTACK", "Wi-Fi attacks", "💥", "#ff5a5f", True, True),
     ("SKIMMER", "Card skimmers", "💳", "#ff7b7f", True, True),
     ("HACKER", "Hacking tools", "🐬", "#7ee0a1", True, False),
     ("PRINTER", "Ticket printers", "🧾", "#a79fab", False, False),
@@ -281,6 +282,35 @@ def check_wifi(mac, ssid):
     return fuse(hits)
 
 
+# Wi-Fi modules found in Flock cameras. Ordinary gadgets use the same chips, so these only count together with the
+# "any networks here?" call below (RF Sentinel's list, without the blocks known to be all over the place).
+FLOCK_MODULES = set((
+    "00f48d 040d84 083a88 145afc 14b5cd 1c34f1 24b2b9 385b44 3c9180 4827ea 5800e3 588e81 5c93a2 646e69 "
+    "700894 70c94e 744ca1 803049 9035ea 940853 943469 9c2f9d b4e3f9 b81ea4 b83532 c03532 d03957 d8f3bc "
+    "e00af6 e04f43 e4aaea e8d0fc ec1bbd f082c0 f46add"
+).split())
+
+
+def check_probe(net):
+    """A device calling out for networks, heard in monitor mode."""
+    mac = net["mac"].lower()
+    if private_mac(mac):
+        return []
+    hits = []
+    if net.get("wildcard") and mac.replace(":", "")[:6] in FLOCK_MODULES:
+        if net.get("flock_ie"):
+            hits.append(Hit("ALPR", "Flock Safety camera", 75, "It calls out for networks the way Flock cameras do, from a "
+                                                               "Wi-Fi module they use"))
+        else:
+            hits.append(Hit("ALPR", "Possible Flock camera", 60, "It calls out for networks from a Wi-Fi module Flock uses. "
+                                                                 "In field tests that caught 11 of 12 cameras, with 2 false alarms"))
+    if not hits:  # (the maker list knows Flock's modules too: that would be counting one clue twice)
+        m = maker_hit(mac)
+        if m:
+            hits.append(m)
+    return hits
+
+
 def fuse(hits):
     """Two different clues that agree make each other likelier; one alone stays as it is. Best guess first."""
     hits = sorted(hits, key=lambda h: -h.score)
@@ -302,7 +332,19 @@ def check(net):
     """net: one entry from the Wardriving scanner. Returns [Hit], best first."""
     mac = (net.get("mac") or "").lower()
     if net.get("type") == "WIFI":
-        return check_wifi(mac, net.get("ssid"))
+        hits = check_wifi(mac, net.get("ssid"))
+        if is_remote_id(net.get("rid") or b""):
+            hits.insert(0, Hit("DRONE", "Drone broadcasting Remote ID", 95, "The ID signal US drones are required to send"))
+        if net.get("pwnagotchi"):
+            hits.insert(0, Hit("HACKER", "Pwnagotchi", 90, "A pocket gadget that collects Wi-Fi handshakes, saying hi to others"))
+        return hits
+    if net.get("type") == "PROBE":
+        return check_probe(net)
+    if net.get("type") == "ATTACK":
+        return [Hit("ATTACK", "Someone's kicking devices off Wi-Fi", 85,
+                    f"{net.get('count', 0)} \"get off this network\" messages in 30 seconds, aimed at "
+                    + (f"\"{net['ssid']}\"" if net.get("ssid") else "a network nearby")
+                    + ". Networks only ever send a few. If yours keeps dropping, this is why")]
     return check_bluetooth(mac, net.get("ssid"), net.get("raw") or {})
 
 
@@ -373,8 +415,8 @@ class Watcher:
         now = now or time.time()
         fresh = []
         for n in nets:
-            mac = (n.get("mac") or "").lower()
-            if not mac or mac in skip:
+            mac = n.get("key") or (n.get("mac") or "").lower()  # an attack isn't the network it's aimed at
+            if not mac or mac in skip or n.get("mac") in skip:
                 continue
             hits = check(n)
             d = self.seen.get(mac)
@@ -382,7 +424,7 @@ class Watcher:
                 continue
             rssi = n.get("rssi") if n.get("rssi") is not None else -100
             if d is None:
-                d = self.seen[mac] = {"mac": mac, "first": now, "best": -999, "lat": None, "lon": None, "drone": None,
+                d = self.seen[mac] = {"mac": mac, "addr": (n.get("mac") or "").lower(), "first": now, "best": -999, "lat": None, "lon": None, "drone": None,
                                       "name": "", "hits": [], "hit_t": 0}
             d["last"], d["rssi"], d["type"] = now, rssi, n.get("type")
             d["name"] = n.get("ssid") or d["name"]
@@ -395,8 +437,9 @@ class Watcher:
                     d["lat"], d["lon"] = fix["lat"], fix["lon"]  # where YOU were when it was loudest
             if d["hits"][0].cat == "DRONE":
                 sd = {short_uuid(k): _b(v) for k, v in ((n.get("raw") or {}).get("ServiceData") or {}).items()}
-                if is_remote_id(sd.get(0xFFFA, b"")):
-                    d["drone"] = remote_id(sd[0xFFFA], d["drone"])
+                rid = sd.get(0xFFFA) or n.get("rid") or b""
+                if is_remote_id(rid):
+                    d["drone"] = remote_id(rid, d["drone"])
             fresh.append(d)
         return fresh
 

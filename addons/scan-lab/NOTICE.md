@@ -6,6 +6,7 @@ Scan Lab is GPL-3.0 (see LICENSE), unlike the rest of Tech Station (MIT), becaus
 | Here | From RF Sentinel |
 |---|---|
 | `scanlab/signatures.py` | the matching rules and scores (`SignatureEngine.kt`, `HackerWatch.kt`), evidence fusion, Remote ID decoder. Trimmed to what BlueZ and `iw` can hear, reworded |
+| `scanlab/frames.py` | the deauth flood thresholds (`DeauthWatch.kt`) and the Flock probe rules. The frame parsing is written from the 802.11 format |
 | `scanlab/planes.py` | the circling check and the police / government owner patterns (`PoliceAircraft.kt`). Owner patterns tightened |
 | `scanlab/data/makers.tsv` | its MAC-prefix watchlist presets (global + US) and signature tables |
 | `scanlab/data/law_enforcement.tsv` | its list of law-enforcement aircraft, unmodified. Built from the FAA Aircraft Registry (public domain) and Transport Canada's CCARCS (open data) |

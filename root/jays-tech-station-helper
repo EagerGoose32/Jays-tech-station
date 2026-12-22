@@ -42,6 +42,9 @@ to a shell:
   net-capture IFACE FILE SECS [F…] save a .pcap of IFACE for Wireshark (read-only)
   net-watch IFACE SELFIP GW        measure/limit chosen devices on your OWN LAN (reads the control
                                    file); ARP man-in-the-middle, local subnet only, heals on exit
+  wifi-monitor IFACE 2|25|256 [offline-ok]   listen in monitor mode on a spare Wi-Fi card (management
+                                   frames only) until the app stops reading; the card goes back after
+  wifi-monitor-off IFACE           put a card stuck in monitor mode back to normal
   net-set IP watch|pause|throttle [KBPS]   manage one device (writes the control file)
   net-clear                        stop managing every device
   timeshift-list                   list system snapshots
@@ -1013,6 +1016,13 @@ def main(argv):
         if not os.path.exists(ctl):
             write(ctl, "{}")
         os.execv(NETMON, [NETMON, "watch", args[0], args[1], args[2], ctl])
+
+    elif verb == "wifi-monitor" and len(args) in (2, 3) and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
+            and args[1] in ("2", "25", "256") and args[2:] in ([], ["offline-ok"]):
+        os.execv(NETMON, [NETMON, "monitor", *args])
+
+    elif verb == "wifi-monitor-off" and len(args) == 1 and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]):
+        os.execv(NETMON, [NETMON, "monitor-off", args[0]])
 
     elif verb == "net-set" and len(args) >= 2 and valid_ip(args[0]) \
             and args[1] in ("watch", "pause", "throttle") \
