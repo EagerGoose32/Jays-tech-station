@@ -15,7 +15,7 @@ WORDS = {
     "graphics": "gpu nvidia geforce rtx gtx amd prime intel driver fps nvenc power limit tearing",
     "display": "monitor screen resolution refresh rate hz brightness night light tv hdmi scaling rotate",
     "network": "wifi wi-fi usb adapter dongle hotspot internet onboard built-in wlan swap access point ap tether share internet qr code password ssid devices connected clients",
-    "bluetooth": "pair pairing headphones bt bluez devices",
+    "bluetooth": "pair pairing connect disconnect unpair forget rename headphones earbuds speaker controller battery bt bluez devices",
     "netwatch": "network watch who is on my wifi devices lan scan bandwidth data usage hog kick off pause block throttle slow down limit arp device list freeloader mac address router my network parental controls netcut",
     "sniffer": "packet sniffer capture pcap wireshark tcpdump dns names traffic protocols top talkers monitor network analyze devices sites trackers ads privacy risk sort signal device type",
     "wardrive": "wigle wardriving war driving gadgets airpods earbuds buds airtag tracker trackers map gps scan "

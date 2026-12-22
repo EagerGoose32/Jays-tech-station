@@ -22,7 +22,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Display** | Resolution, refresh rate, rotation, brightness, night light, color, and presets. Changes undo themselves after 15 s unless you keep them. |
 | **Restart into…** | Boot Windows **just once** (normal or Safe Mode), or go straight to BIOS/UEFI setup. Next start is Linux again. |
 | **Wi-Fi** | Your connection, and a **Hotspot** tab: share your PC's internet with your phone, watch or console, with a QR code to join. |
-| **Bluetooth** | Paired devices with battery levels, connect/disconnect, pick the built-in or USB adapter. |
+| **Bluetooth** | Connect and disconnect your devices, see their status and battery, find and pair new ones, rename or forget them, and pick the built-in or USB adapter. If something won't connect, it says why. |
 | **Network watch** | Who's on your Wi‑Fi (IP, MAC, maker, name), how much data each device is using live, and — on a network you own — **pause or slow a device that's hogging the connection**. Locked behind a "this is my network" confirmation; refuses on public/guest Wi‑Fi. |
 | **Packet sniffer** | Every device and site this PC can see, **sorted by privacy risk**, device type, signal, traffic or name, with the reasons spelled out. Works on VPN connections too. Plus **save a .pcap for Wireshark**. Read‑only. |
 | **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
