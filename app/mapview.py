@@ -42,9 +42,14 @@ def project(lat, lon, z):
     return x, y
 
 
+def wrap(lon):
+    """The map repeats sideways, so a click can land on a copy of the world: -434 is really -74."""
+    return (lon + 180.0) % 360.0 - 180.0
+
+
 def unproject(x, y, z):
     n = TILE * (2 ** z)
-    lon = x / n * 360.0 - 180.0
+    lon = wrap(x / n * 360.0 - 180.0)
     lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
     return lat, lon
 
@@ -226,6 +231,7 @@ class MapView(Gtk.DrawingArea):
 
     def _draw(self, _w, cr):
         w, h = self.get_allocated_width(), self.get_allocated_height()
+        self.cx %= TILE * 2 ** self.z  # dragged onto a copy of the world? Back to the real one, where the dots are
         ox, oy = self.cx - w / 2, self.cy - h / 2
         cr.set_source_rgb(0.055, 0.055, 0.065)
         cr.paint()

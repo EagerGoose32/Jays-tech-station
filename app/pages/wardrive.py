@@ -1044,7 +1044,7 @@ class WardrivePage(ui.Page):
             self._fill_gadgets()
         if name == "map" and not self._map_loaded:
             self._fill_map()
-            home = su.conf_get("wd_home")
+            home = wd.my_spot()
             if not self.map.points and home:
                 self.map.center_on(home["lat"], home["lon"], 16)
                 self.map.set_me(home["lat"], home["lon"], None)
@@ -1095,7 +1095,7 @@ class WardrivePage(ui.Page):
             fix, how = r if isinstance(r, tuple) else (None, str(r))
             if fix:
                 return self._show_me(fix, how)
-            home = su.conf_get("wd_home")
+            home = wd.my_spot()
             if home:
                 self._show_me({"lat": home["lat"], "lon": home["lon"], "acc": 0}, "your saved spot")
                 return self.status(f"Couldn't place you from Wi-Fi ({how}), so this is your saved spot.")
