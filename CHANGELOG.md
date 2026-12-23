@@ -2,6 +2,16 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.23.0
+- Scan Lab: **nameless Bluetooth devices get names** like "Apple device", "Android phone or tablet" or "Samsung device", going by what they broadcast
+- **Click anything** in Around you to read everything it's sending in plain words: who made it, what it can do, whether its address is real or made up, and the raw bytes. All from lists on your PC, nothing is looked up online
+- More makers are recognised: Tech Station now also uses the maker lists that come with Linux
+- Fixed: some Bluetooth devices with a made-up address were shown with the wrong maker
+- Scan Lab settings: **Keep this card for listening**. Your internet stays on your other card, and nothing connects with this one, even after a replug or a restart. For USB adapters that get stuck on the last network they joined, like the ALFA AXM
+- Scan Lab notices when the card is stuck on one channel while your other card hears more, and walks you through fixing it
+- Fixed: Wi-Fi Hub put your internet straight back on the USB adapter whenever you plugged it in, even if you only use it for scanning
+- Fixed: a scan didn't pick up again if the card was unplugged and came back switched off
+
 ## 3.22.0
 - Home: **a kind word a day**. One line at the top, a new one each day. They're built in, so nothing goes online. Settings → Home & page list turns it off
 - Home: **your weather**. Temperature, the next day's low and high, and when rain or snow starts or stops. **Off until you turn it on**, because it has to go online. Pick a town, or let this PC go by the places it already knows

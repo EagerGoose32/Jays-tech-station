@@ -24,7 +24,7 @@ NAMES = {g: n for g, n, _e in GROUPS}
 # the Gadgets tab's kinds (app/gadgets.py) → our groups
 KIND = {"phone": "phone", "tablet": "phone", "computer": "phone", "input": "phone", "earbuds": "audio",
         "headphones": "audio", "speaker": "audio", "watch": "wear", "fitness": "wear", "health": "wear",
-        "tracker": "tracker", "tv": "tv", "gaming": "game", "car": "car"}
+        "tracker": "tracker", "tv": "tv", "gaming": "game", "car": "car", "smart": "smart"}
 
 SMART = (r"\bmelk\b|triones|\belk-|ledble|ihoment|govee|\bhue\b|lifx|switchbot|tuya|smart ?life|\besp[_-]|espressif|"
          r"tasmota|shelly|\bring[ -]|\bblink-|wyze|\bnest\b|ecobee|\barlo\b|\bwemo|kasa|\btapo|irobot|roomba|"
@@ -157,7 +157,7 @@ class Sorter:
                 key = ("wifi", title)
             else:
                 title = title or gad.get("model") or "Unnamed device"
-                key = ("bt", title) if title not in ("Unnamed device",) else ("bt", n["mac"])
+                key = ("bt", title)  # nameless ones share a row too: open it to see what each one sends
             r = out.setdefault(g, {}).setdefault(key, {
                 "key": (g, *key), "title": title, "level": -999.0, "devs": [], "first": now, "flag": f, "box": box})
             r["level"] = max(r["level"], lvl)
@@ -179,7 +179,8 @@ class Sorter:
         devs, n = r["devs"], r["devs"][0]
         maker = short(n.get("maker") or "") or (n.get("gadget") or {}).get("maker") or ""
         if n["type"] in ("BT", "BLE"):
-            bits = ["Bluetooth", f"{len(devs)} of them" if len(devs) > 1 else ""]
+            bits = ["Bluetooth", f"{len(devs)} of them" if len(devs) > 1 else "",
+                    "gives almost nothing away" if r["title"] == "Unnamed device" else ""]
         else:
             bits = [f"looks like the same box as {r['box']}" if r["box"] else "",
                     f"{len(devs)} signals" if len(devs) > 1 else "", bands(devs)]

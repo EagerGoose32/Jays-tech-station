@@ -70,9 +70,12 @@ class ScanLabPage(ui.Page):
         self.no_place = False    # looked, and the Wi-Fi around here couldn't say
         self.elsewhere = False   # the Wi-Fi here has nothing in common with your saved spot
         self.asked = 0           # when it last asked online
+        self.others = 0          # how many Wi-Fi channels Linux hears with your other card
+        self.told_replug = False
         self.p_blocked = ""      # planes aren't being asked for, because you said not to go online
         self.visible = False
         self.sel = None          # selected plane's hex
+        self._only_quiet = self._only_busy = False
         self._drawn = None
         self._wd = None
         self._mine = (0, set())
@@ -160,6 +163,10 @@ class ScanLabPage(ui.Page):
                                     "while this page is open or a scan is running. They see your internet address and a "
                                     "box about 15 miles wide that you're somewhere inside, never your spot. Off = nothing "
                                     "is sent."), False, False, 0)
+        self.stuck_l = ui.label("", "warnc", wrap=True)
+        self.stuck_b = ui.hideable(ui.button("Keep it for listening", lambda: self._listen_only(True), "go"))
+        self.stuck_box = ui.hideable(ui.hbox(self.stuck_l, self.stuck_b, expand_first=True))
+        warn.pack_start(self.stuck_box, False, False, 0)
         self.where_l = ui.label("", "warnc", "small", wrap=True)
         self.where_yes = ui.hideable(ui.button("Yes, I'm there", self._at_spot, tip="Remembers the Wi-Fi here, on this PC only"))
         self.where_ask = ui.hideable(ui.button("Look it up once", self._look_up, tip="Sends the addresses of routers near you "
@@ -411,6 +418,12 @@ class ScanLabPage(ui.Page):
         self.radios.pack_start(ui.setting_row("Listen with this Wi-Fi card", self.wifi,
                                               "Switches right away, even mid-scan. This is only for listening: which card "
                                               "your internet uses is on the Wi-Fi page."), False, False, 0)
+        self.sw_only = ui.switch(False, lambda on: None if self._only_quiet else self._listen_only(on))
+        self.only_row = ui.setting_row("Keep this card for listening", self.sw_only,
+                                       "Your internet stays on your other card, and nothing connects with this one, even after "
+                                       "you unplug it or restart. Best for USB adapters like the ALFA AXM, which can get stuck on "
+                                       "the last network they joined.")
+        self.radios.pack_start(self.only_row, False, False, 0)
         self.radios.pack_start(ui.setting_row("Listen with this Bluetooth adapter", self.bt,
                                               "Pick the one your headphones aren't on, or their sound can stutter."),
                                False, False, 0)
@@ -430,6 +443,7 @@ class ScanLabPage(ui.Page):
     def _monitor_ui(self):
         """Grey the switch out for cards that can't, and show what monitor mode is up to."""
         iface = self.wifi.get_active_id() if hasattr(self, "wifi") else ""
+        self._only_ui()
         able = bool(iface) and mon.can_monitor(iface)
         self.sw_mon.set_sensitive(able or self._monitoring())
         self.mon_bands.set_sensitive(able)
@@ -441,6 +455,50 @@ class ScanLabPage(ui.Page):
         last = getattr(self._wd, "last_scanner", None)
         busy = self._monitoring() or (isinstance(last, mon.MonitorScanner) and last.thread and last.thread.is_alive())
         self.fix_box.set_visible(not busy and mon.stuck() is not None)
+
+    def _listen_only(self, on):
+        """Set the card aside for scanning (or give it back). If your internet is on it, that moves over first."""
+        iface = self.wifi.get_active_id() or ""
+        to = mon.Internet.needs(iface) if on and iface else None
+        names = {i: n for i, n, _x in wd.wifi_radios()}
+        if not iface or self._only_busy:
+            return self._only_ui()
+        if to and not ui.confirm(self.app.win, "Move your internet to the other card?",
+                                 f"You're online with the {names.get(iface, iface)}. Tech Station will move you to the "
+                                 f"{names.get(to, to)} for good, and keep this one for listening. Your connection drops for a few "
+                                 "seconds: a VPN has to reconnect, and hotel or guest Wi-Fi may ask you to sign in again.",
+                                 ok="Move me over"):
+            return self._only_ui()
+        if to == "" and not ui.confirm(self.app.win, "Go offline?", "This card is your only internet connection, so you'd be offline "
+                                       "until you switch this off again.", ok="Go offline"):
+            return self._only_ui()
+        self._only_busy = True
+        self.status("Moving your internet to the other card…" if to else "One moment…")
+
+        def work():
+            if to:
+                ok, msg = mon.Internet(self.app.embeds.get("wifi_core")).move(iface, to, for_good=True)
+                if not ok:
+                    return False, f"Your internet couldn't move to the other card ({msg}), so nothing was changed."
+            return su.helper("wifi-listen-only", iface, "on" if on else "off")
+
+        def done(r):
+            self._only_busy = False
+            ok, msg = r if isinstance(r, tuple) else (False, str(r))
+            self.told_replug = on and ok
+            self.status(msg)
+            self._only_ui()
+            self._counters()
+        su.background(work, done)
+
+    def _only_ui(self):
+        """Show the switch the way things really are."""
+        if hasattr(self, "sw_only") and not self._only_busy:
+            iface = self.wifi.get_active_id() or ""
+            self._only_quiet = True
+            self.sw_only.set_active(wd.listen_only(iface))
+            self._only_quiet = False
+            self.sw_only.set_sensitive(bool(iface))
 
     def _mon_say(self, text):
         self._mon_note = text
@@ -673,7 +731,9 @@ class ScanLabPage(ui.Page):
         online = ask or (su.conf_get("wd_online", False) and time.time() - self.asked > ASK_EVERY)
 
         def work():
+            mine = {n["mac"] for n in list(getattr(self._wd, "live", {}).values()) if time.time() - n["seen"] < 45}
             nets = self._nets()
+            self.others = len({n.get("channel") for n in nets if n["mac"] not in mine} - {None})
             fix, how = wd.locate(nets)
             if not fix and online:
                 self.asked = time.time()
@@ -883,6 +943,12 @@ class ScanLabPage(ui.Page):
         s.set_text(hr.planes_line(pl_on, bool(self.p_time), len(up), self._lost(), self.p_err,
                                   int(self.p_next - time.time()), ago(self.p_time), self.p_blocked))
         s.set_tooltip_text(self.p_err if pl_on and self.p_err else None)  # the exact reason
+        chan = self._one_channel() if on and hear[4] >= hr.WARMUP and not self._monitoring() else None
+        text, button = hr.stuck_text(chan, self.others, wd.listen_only(self.wifi.get_active_id() or "") if chan else False,
+                                     self.told_replug)
+        self.stuck_l.set_text(text)
+        self.stuck_b.set_visible(button)
+        self.stuck_box.set_visible(bool(text))
         text, button = self._where_text()
         self.where_l.set_text(text)
         self.where_yes.set_visible(button == "yes")
@@ -949,7 +1015,7 @@ class ScanLabPage(ui.Page):
                    and (weak or d["hits"][0].score >= sg.PROBABLE)}
         live = list(self._wd.live.values())
         for n in live:
-            n.setdefault("maker", wd.vendor(n["mac"]))
+            n.setdefault("maker", wd.maker(n))
         rows, kind = hr.around(live, flagged, self.a_find.get_text(), time.time()), self.a_kind.get_active_id()
         return rows if kind == "all" else [r for r in rows if (r[0]["type"] in ("BT", "BLE")) == (kind == "bt")]
 

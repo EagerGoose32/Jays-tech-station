@@ -23,6 +23,7 @@ import urllib.request
 
 from gi.repository import GLib
 
+import broadcast
 import places
 import privacy
 import sysutil as su
@@ -140,7 +141,12 @@ def vendor(mac):
                     break
             except OSError:
                 continue
-    return _oui.get(mac.replace(":", "")[:6].upper(), "")
+    return _oui.get(mac.replace(":", "")[:6].upper(), "") or broadcast.maker_of(mac)
+
+
+def maker(n):
+    """The same for a device we heard. Bluetooth says outright when an address is made up; the address alone can't tell."""
+    return "(private address)" if n.get("random") else vendor(n["mac"])
 
 
 def haversine(a, b):
@@ -287,6 +293,16 @@ def wifi_radios():
         out.append((iface, nice, {"driver": drv, "state": state}))
     out.sort(key=lambda r: 0 if r[1].startswith("USB") else 1)  # a USB adapter is usually the better ear
     return out
+
+
+LISTEN_RULES = "/etc/udev/rules.d/90-jays-tech-station-listen-only.rules"
+
+
+def listen_only(iface):
+    """Is this card kept for listening, so nothing connects with it? (The root helper writes the rule.)"""
+    phy = su.read(f"/sys/class/net/{iface}/phy80211/name").strip() if iface else ""
+    mac = su.read(f"/sys/class/ieee80211/{phy}/macaddress").strip().lower() if phy else ""
+    return bool(mac) and f'"{mac}"' in su.read(LISTEN_RULES)
 
 
 def _has_6ghz(iface):
@@ -906,7 +922,7 @@ def _row(n, t, fix):
     return (n["mac"], n["type"], n.get("ssid") or "", n.get("auth") or "", sec_class(n.get("auth"), n["type"]),
             n.get("channel"), int(n.get("freq") or 0), t, t, int(n.get("rssi", -100)),
             lat, fix["lon"] if fix else None, fix.get("alt") if fix else None, fix.get("acc") if fix else None,
-            vendor(n["mac"]), n.get("mfgr"))
+            maker(n), n.get("mfgr"))
 
 
 class Drive:

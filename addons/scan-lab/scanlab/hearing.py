@@ -81,6 +81,18 @@ def around(live, flagged, q="", now=0):
     return sorted(out, key=lambda r: (-(r[1]["hits"][0].score if r[1] else 0), -(r[0].get("rssi") or -100), r[0]["mac"]))
 
 
+def stuck_text(channel, others, listening, told):
+    """The scanning card only hears one channel while another card hears several: it's stuck on the last network it joined
+    (the MediaTek MT7921 driver does that). → (what to say, show the fix button?)"""
+    if not channel or others < 2:
+        return "", False
+    say = f"This Wi-Fi card is stuck on channel {channel}. Your other card hears {others} channels right now. "
+    if listening:
+        return say + ("Now unplug it, wait 5 seconds and plug it back in. It'll carry on by itself." if told else
+                      "Unplug it, wait 5 seconds and plug it back in."), False
+    return say + "It gets stuck like this after joining a network, so keep it for listening only.", True
+
+
 def planes_line(on, answered, flying, lost, err, wait, age, blocked=""):
     """The small print under "Planes nearby". A feed that isn't answering mustn't look like it's still loading."""
     if not on:

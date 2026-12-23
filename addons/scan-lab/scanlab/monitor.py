@@ -63,8 +63,8 @@ class Internet:
             return None
         return next((i for i, _n, _x in wd.wifi_radios() if i != iface), "")
 
-    def move(self, src, dst):
-        """(ok, message). Takes a few seconds: not on the GTK thread."""
+    def move(self, src, dst, for_good=False):
+        """(ok, message). Takes a few seconds: not on the GTK thread. for_good: Wi-Fi Hub should prefer dst from now on."""
         roles = {}
         if self.hub:
             try:
@@ -72,7 +72,7 @@ class Internet:
             except Exception as e:  # noqa: BLE001
                 print("scan-lab: wifi hub:", e)
         if src in roles and dst in roles:
-            ok, msg = self.hub.swap_to(roles[dst], remember=False)
+            ok, msg = self.hub.swap_to(roles[dst], remember=for_good)
             if ok:
                 self.undo = lambda: self.hub.swap_to(roles[src], remember=False)
                 self.undo_cmd = [HUB, "--use", roles[src]]
