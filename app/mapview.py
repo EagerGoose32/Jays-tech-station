@@ -152,6 +152,7 @@ class MapView(Gtk.DrawingArea):
         self.picked = None
         self.on_pick = on_pick
         self.on_menu = on_menu  # right-click: on_menu(lat, lon, event)
+        self.ask = None         # while set, the next click gives its place to ask(lat, lon) instead of picking a dot
         self.style = style
         self.tiles = _Tiles(style, self.queue_draw)
         self._drag = None
@@ -316,11 +317,14 @@ class MapView(Gtk.DrawingArea):
         return False
 
     # ------------------------------------------------------------ input
+    def _at(self, ev):
+        """The (lat, lon) under the pointer."""
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        return unproject(self.cx - w / 2 + ev.x, self.cy - h / 2 + ev.y, self.z)
+
     def _press(self, _w, ev):
         if ev.button == 3 and self.on_menu:
-            w, h = self.get_allocated_width(), self.get_allocated_height()
-            lat, lon = unproject(self.cx - w / 2 + ev.x, self.cy - h / 2 + ev.y, self.z)
-            self.on_menu(lat, lon, ev)
+            self.on_menu(*self._at(ev), ev)
             return True
         if ev.button == 1:
             self._drag = (ev.x, ev.y, self.cx, self.cy, False)
@@ -338,7 +342,11 @@ class MapView(Gtk.DrawingArea):
 
     def _release(self, _w, ev):
         if self._drag and not self._drag[4]:
-            self._pick(ev.x, ev.y)
+            if self.ask:
+                ask, self.ask = self.ask, None
+                ask(*self._at(ev))
+            else:
+                self._pick(ev.x, ev.y)
         self._drag = None
         return True
 

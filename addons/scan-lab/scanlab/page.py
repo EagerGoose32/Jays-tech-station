@@ -61,6 +61,7 @@ class ScanLabPage(ui.Page):
         self.place = None        # (lat, lon, how, time)
         self.place_next = 0
         self.place_busy = False
+        self.no_place = False    # looked, and the Wi-Fi around here couldn't say
         self.visible = False
         self.sel = None          # selected plane's hex
         self._drawn = None
@@ -144,6 +145,11 @@ class ScanLabPage(ui.Page):
                                     "Asks adsb.fi (or adsb.lol if it's down) which planes are near you, every 10 seconds "
                                     "while this page is open or a scan is running. They see your internet address and "
                                     "your position rounded to about 1 km. Off = nothing is sent."), False, False, 0)
+        self.where_box = ui.hbox(ui.label("Planes need to know where you are, and the Wi-Fi around you isn't in any location "
+                                          "list. Mark your spot once and it's remembered on this PC.", "warnc", "small", wrap=True),
+                                 ui.button("Set my spot", self._ask_spot), expand_first=True)
+        ui.hideable(self.where_box)
+        b.pack_start(self.where_box, False, False, 0)
         self.sw_alert = ui.switch(su.conf_get("scanlab_alert", True), lambda v: su.conf_set("scanlab_alert", v))
         b.pack_start(ui.setting_row("Tell me when something shows up", self.sw_alert,
                                     "A desktop notification for probable and strong flags, and for police or government "
@@ -250,6 +256,8 @@ class ScanLabPage(ui.Page):
         self.map.set_size_request(-1, 540)
         row.pack_start(ui.button("Fit everything", lambda: self.map.fit()), False, False, 0)
         row.pack_start(ui.button("Back to me", self._map_me), False, False, 0)
+        self.spot_b = ui.button("Set my spot", self._ask_spot, tip="Used when there's no GPS and Wi-Fi can't place you")
+        row.pack_start(self.spot_b, False, False, 0)
         b.pack_start(row, False, False, 0)
         b.pack_start(self.map, False, False, 0)
         legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=10)
@@ -455,6 +463,12 @@ class ScanLabPage(ui.Page):
         return (wifi, len(now) - wifi, bool(self._wd.wifi.get_active_id()), bool(self._wd.bt_combo.get_active_id()),
                 t - self._since if self._since else 0)
 
+    def _one_channel(self):
+        """The Wi-Fi channel, if everything heard right now is on the same one (a sign the card isn't really scanning)."""
+        t = time.time()
+        chans = {n.get("channel") for n in list(self._wd.live.values()) if n["type"] == "WIFI" and t - n["seen"] < 45}
+        return chans.pop() if len(chans) == 1 else None
+
     def _empty_text(self):
         if not self.scanning():
             return "Press Start scanning and anything interesting nearby shows up here."
@@ -464,7 +478,7 @@ class ScanLabPage(ui.Page):
             and d["mac"] not in ignored)
         return hr.empty(*self._hearing(), hidden=hidden, monitor=self._monitoring(),
                         no_password=getattr(self._wd, "err", "").startswith("No password"),
-                        busy="busy with another scan" in getattr(self._wd, "err", ""))
+                        busy="busy with another scan" in getattr(self._wd, "err", ""), channel=self._one_channel())
 
     def _got(self, nets, fix):
         ignored = set(su.conf_get("scanlab_ignore", []) or [])
@@ -572,11 +586,36 @@ class ScanLabPage(ui.Page):
         def done(r):
             self.place_busy = False
             fix = r[0] if isinstance(r, tuple) else None
+            self.no_place = not fix
             if fix:
                 self.place = (fix["lat"], fix["lon"], "the Wi-Fi around you", time.time())
             else:
                 self.place_next = time.time() + 60
         su.background(lambda: wd.locate(wd.nm_scan(), online=online), done)
+
+    def _lost(self):
+        """It has looked, and still can't tell where you are."""
+        return self.no_place and not self._where()
+
+    def _ask_spot(self):
+        if self.map.ask:  # pressed again: never mind
+            self.map.ask = None
+            self.spot_b.set_label("Set my spot")
+            return self.m_info.set_text("Left your spot as it was.")
+        self.tabs.set_visible_child_name("map")
+        self.map.ask = self._set_spot
+        self.spot_b.set_label("Cancel")
+        self.m_info.set_text("Scroll to zoom in, drag to move, then click where you are.")
+
+    def _set_spot(self, lat, lon):
+        su.conf_set("wd_home", {"lat": lat, "lon": lon})  # the same spot the Wardriving map uses
+        self.spot_b.set_label("Set my spot")
+        self.map.set_me(lat, lon, None)
+        self._fitted = True
+        self.m_info.set_text("Saved as your spot, on this PC only. It's used when GPS and Wi-Fi can't place you.")
+        self.p_next = 0
+        self._plane_tick()
+        self._counters()
 
     def _plane_tick(self):
         """Every 2 s; only actually asks when it's time, wanted, and someone's looking."""
@@ -704,7 +743,9 @@ class ScanLabPage(ui.Page):
         up = [p for p in self.planes if not p["ground"]]
         v, s = self.tile["plane"]
         v.set_text(str(len(self.planes)) if pl_on and self.p_time else "–")
-        s.set_text("Off" if not pl_on else (f"{len(up)} in the air" if self.p_time else "Looking…"))
+        s.set_text("Off" if not pl_on else (f"{len(up)} in the air" if self.p_time else
+                                             "Needs to know where you are" if self._lost() else "Looking…"))
+        self.where_box.set_visible(pl_on and self._lost())
         cops = [p for p in self.planes if p["kind"] in ("police", "gov")]
         v, s = self.tile["cop"]
         v.set_text(str(len(cops)) if pl_on and self.p_time else "–")
@@ -713,8 +754,8 @@ class ScanLabPage(ui.Page):
         here = self._where()
         v, s = self.tile["me"]
         v.set_text("Known" if here else "Unknown")
-        s.set_text(f"From {here[2]}" if here else "Turn on 'Show planes' or start scanning to work it out, or right-click "
-                                                  "your spot on the Wardriving map")
+        s.set_text(f"From {here[2]}" if here else "Turn on 'Show planes' or start scanning to work it out, or use 'Set my "
+                                                  "spot' on the Map tab")
         self.unignore.set_visible(bool(su.conf_get("scanlab_ignore")))
 
     def _redraw(self, force=False):
@@ -740,7 +781,7 @@ class ScanLabPage(ui.Page):
         for c in self.flags.get_children():
             self.flags.remove(c)
         if not rows:
-            deaf = self.scanning() and hr.deaf(*self._hearing())
+            deaf = self.scanning() and (hr.deaf(*self._hearing()) or "on one channel" in self._empty_text())
             self.flags.pack_start(ui.label(self._empty_text(), "warnc" if deaf else "dim", wrap=True), False, False, 0)
         for d in rows[:60]:
             self.flags.pack_start(self._flag_row(d), False, False, 0)
@@ -802,7 +843,7 @@ class ScanLabPage(ui.Page):
             t = f"No answer from the plane feeds ({self.p_err}). Trying again in {max(0, int(self.p_next - time.time()))} s."
         elif not self._where():
             t = "Working out where you are…" if self.place_busy else \
-                "Can't tell where you are yet. On the Wardriving map, right-click your spot and save it."
+                "Can't tell where you are yet. Press 'Set my spot' above."
         elif self.p_time:
             t = f"{self.p_store.iter_n_children(None)} shown · updated {ago(self.p_time)} from {self.p_feed}"
         else:

@@ -423,16 +423,20 @@ def wifi_scan(iface, every):
     try:
         while True:
             nets, err = scan_once(iface)
+            # Busy, and nothing but the router we're on (its channel is always heard)? Then that other scan isn't
+            # getting anywhere. A few rounds of that means it has hung, and it'd block the card until it's called off
+            hung = "(-16)" in err and len(set(re.findall(r"(?m)^\s*freq: (\d+)", nets or ""))) < 2
+            stuck = stuck + 1 if hung else 0
             if nets is not None:
-                stuck = 0
                 sys.stdout.write("@@SCAN\n" + nets + ("" if nets.endswith("\n") else "\n") + "@@END\n")
-            else:
-                stuck = stuck + 1 if "(-16)" in err else 0
+            if nets is None or hung:
                 sys.stdout.write("@@ERR " + err + "\n")
             sys.stdout.flush()
-            if stuck >= 3:  # busy for ages and nothing to show for it: that other scan has hung, so call it off
+            if stuck >= 2:
                 run("iw", "dev", iface, "scan", "abort", check=False)
                 stuck = 0
+                time.sleep(1)
+                continue  # get in before anything else does
             time.sleep(every)
     except (BrokenPipeError, KeyboardInterrupt):
         pass

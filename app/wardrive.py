@@ -346,7 +346,8 @@ def bluez_objects():
         return {}
 
 
-def _bluez_call(path, iface, method, args=None):
+def _bluez_call(path, iface, method, args=None, fine=None):
+    """True if it worked. fine: part of an error that's as good as a yes (e.g. it was already on)."""
     if su.FAKE:
         return True
     try:
@@ -354,6 +355,8 @@ def _bluez_call(path, iface, method, args=None):
         _system_bus().call_sync("org.bluez", path, iface, method, args, None, Gio.DBusCallFlags.NONE, 3000, None)
         return True
     except Exception as e:  # noqa: BLE001
+        if fine and fine in str(e):
+            return True
         print("bluez", method, e)
         return False
 
@@ -363,18 +366,34 @@ class BtScanner:
 
     def __init__(self, adapter):
         self.adapter = adapter
+        self.address = ""     # tells adapters apart: Linux can hand out hci0, hci1… differently after a replug
         self.on = False
+        self._quiet = 0
 
     def start(self):
         from gi.repository import GLib as G
-        if not bluez_objects().get(self.adapter, {}).get("org.bluez.Adapter1", {}).get("Powered", True):
+        me = bluez_objects().get(self.adapter, {}).get("org.bluez.Adapter1", {})
+        self.address = me.get("Address", "") or self.address
+        if not me.get("Powered", True):
             _bluez_call(self.adapter, "org.freedesktop.DBus.Properties", "Set",
                         G.Variant("(ssv)", ("org.bluez.Adapter1", "Powered", G.Variant("b", True))))
         flt = G.Variant("(a{sv})", ({"Transport": G.Variant("s", "auto"),
                                       "DuplicateData": G.Variant("b", True)},))
         _bluez_call(self.adapter, "org.bluez.Adapter1", "SetDiscoveryFilter", flt)
-        self.on = _bluez_call(self.adapter, "org.bluez.Adapter1", "StartDiscovery")
+        self.on = _bluez_call(self.adapter, "org.bluez.Adapter1", "StartDiscovery", fine="InProgress")
         return self.on
+
+    def present(self, objs):
+        """Is the adapter we started on still there, under the same name?"""
+        a = objs.get(self.adapter, {}).get("org.bluez.Adapter1")
+        return a is not None and (not self.address or a.get("Address") == self.address)
+
+    def keep_going(self, objs):
+        """Bluetooth restarting (or being switched off and on) ends our search without a word: start it again."""
+        self._quiet = 0 if objs[self.adapter]["org.bluez.Adapter1"].get("Discovering", True) else self._quiet + 1
+        if self._quiet >= 2:  # it can say no for a moment between rounds
+            self._quiet = 0
+            self.start()
 
     def stop(self):
         if self.on:
@@ -383,9 +402,9 @@ class BtScanner:
             _bluez_call(self.adapter, "org.bluez.Adapter1", "SetDiscoveryFilter", G.Variant("(a{sv})", ({},)))
         self.on = False
 
-    def poll(self):
+    def poll(self, objs=None):
         out = []
-        for path, ifs in bluez_objects().items():
+        for path, ifs in (bluez_objects() if objs is None else objs).items():
             d = ifs.get("org.bluez.Device1")
             if not d or not path.startswith(self.adapter + "/") or "RSSI" not in d:
                 continue
@@ -1063,7 +1082,10 @@ def export_session(db, sid, folder=EXPORT_DIR, gz=True):
 def export_kml(db, folder=EXPORT_DIR, only_open=False):
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"TechStation_networks_{time.strftime('%Y%m%d')}.kml")
-    from xml.sax.saxutils import escape
+    from xml.sax.saxutils import escape as esc
+
+    def escape(text):  # a network can put anything in its name, and some characters aren't allowed in this file at all
+        return esc(re.sub("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "\ufffd", text))
     q = "SELECT mac, ssid, sec, lat, lon, type, best_rssi FROM networks WHERE lat IS NOT NULL"
     if only_open:
         q += " AND sec IN ('Open','OWE')"
