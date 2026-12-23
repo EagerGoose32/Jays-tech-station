@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.10.0
+- Packet sniffer: a Packets tab that reads the packets themselves on your own network, explained in plain English, with search, whole conversations and raw bytes. Off until you switch on "This is my own network"
+
 ## 3.9.0
 - Settings → Updates: check GitHub for a new version, by hand or once a day, see what changed, and update with one button
 
