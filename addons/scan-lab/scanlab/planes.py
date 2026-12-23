@@ -98,7 +98,9 @@ def fetch(lat, lon, miles, timeout=12):
                 return rows, name
             errs.append(f"{name}: unexpected answer")
         except urllib.error.HTTPError as e:
-            errs.append(f"{name}: " + ("asked us to slow down" if e.code == 429 else f"error {e.code}"))
+            errs.append(f"{name}: " + (
+                "asked us to slow down" if e.code == 429 else "didn't accept your position (error 400)" if e.code == 400
+                else f"error {e.code}"))
         except (OSError, ValueError) as e:
             errs.append(f"{name}: {getattr(e, 'reason', e)}")
     raise OSError("; ".join(errs))

@@ -66,6 +66,7 @@ levelbar.bat.lowbat block.filled { background: #ff5a5f; }
 menu, popover, .background.csd menu { background: #1c1a1f; color: #eeeaec; }
 menuitem:hover { background: #c9252d; color: #ffffff; }
 combobox button { padding: 4px 10px; }
+expander combobox arrow { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }
 dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #0c0b0d; color: #eeeaec; }
 checkbutton check, radiobutton radio { background: #100f12; border: 1px solid #5a5460; color: #ffffff; }
 checkbutton check:checked, radiobutton radio:checked { background: #c9252d; border-color: #e5484d; }

@@ -612,7 +612,7 @@ class ScanLabPage(ui.Page):
             return f["lat"], f["lon"], "GPS" if f["src"] != "wifi" else "the Wi-Fi around you"
         if self.place and time.time() - self.place[3] < PLACE_EVERY * 3:
             return self.place[:3]
-        home = su.conf_get("wd_home")
+        home = wd.my_spot()
         return (home["lat"], home["lon"], "your saved spot") if home else None
 
     def _find_place(self):

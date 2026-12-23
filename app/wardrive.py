@@ -48,6 +48,19 @@ def now():
     return time.time()
 
 
+def my_spot():
+    """Your saved spot as {"lat", "lon"}, or None. Older versions could save one from a repeat of the map, with a
+    longitude no other program understands, so it's put right here."""
+    s = su.conf_get("wd_home")
+    try:
+        lat, lon = float(s["lat"]), float(s["lon"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    if not (abs(lat) <= 90 and abs(lon) < 1e6):  # also catches "not a number"
+        return None
+    return {"lat": lat, "lon": (lon + 180) % 360 - 180}
+
+
 def utc_text(t):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t))
 

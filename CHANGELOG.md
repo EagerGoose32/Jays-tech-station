@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.17.4
+- Fixed: Scan Lab couldn't show planes (error 400) if you'd marked your spot on a repeat of the world map. That saved a position that doesn't exist. A spot saved that way is put right by itself
+- Maps: dots and your position no longer go missing after dragging sideways past the edge of the world
+- Fixed: the dropdown arrows in Scan Lab's settings pointed sideways
+
 ## 3.17.3
 - Scan Lab: a new first tab, **Around you**, lists every Wi-Fi network and Bluetooth device it hears, with anything flagged at the top. Before, you only saw flagged things, so a working scan looked empty
 - Scan Lab: the settings fold away, so results aren't at the bottom of the page
