@@ -12,6 +12,7 @@ import sysutil as su
 import ui
 import wardrive as wd
 
+from . import hearing as hr
 from . import monitor as mon
 from . import planes as pl
 from . import signatures as sg
@@ -69,6 +70,7 @@ class ScanLabPage(ui.Page):
         self._mon_note = ""
         self._mon_quiet = False
         self._ifaces = None
+        self._since = 0          # when this scan started
 
         self.header("Scan Lab", "Spots police, surveillance, drone and tracker signals around you, and the planes "
                                 "overhead. The Wi-Fi and Bluetooth side only listens; it never connects to anything.")
@@ -112,6 +114,10 @@ class ScanLabPage(ui.Page):
         row.pack_start(self.go, False, False, 0)
         self.note = ui.label("", "dim", "small", wrap=True)
         row.pack_start(self.note, True, True, 0)
+        self.all_b = ui.button("See everything it hears", self._see_all, tip="The full list, on the Wardriving page")
+        self.all_b.set_valign(Gtk.Align.CENTER)
+        ui.hideable(self.all_b)
+        row.pack_end(self.all_b, False, False, 0)
         b.pack_start(row, False, False, 0)
         self.radios = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)  # filled in _hook
         b.pack_start(self.radios, False, False, 0)
@@ -437,6 +443,28 @@ class ScanLabPage(ui.Page):
             self._wd.start()
         self.refresh()
 
+    def _see_all(self):
+        self._wd.tabs.set_visible_child_name("live")
+        self.app.open_page("wardrive")
+
+    def _hearing(self):
+        """(Wi-Fi networks, Bluetooth devices, is Wi-Fi on, is Bluetooth on, seconds scanning) right now."""
+        t = time.time()
+        now = [n["type"] for n in list(getattr(self._wd, "live", {}).values()) if t - n["seen"] < 45]
+        wifi = now.count("WIFI")
+        return (wifi, len(now) - wifi, bool(self._wd.wifi.get_active_id()), bool(self._wd.bt_combo.get_active_id()),
+                t - self._since if self._since else 0)
+
+    def _empty_text(self):
+        if not self.scanning():
+            return "Press Start scanning and anything interesting nearby shows up here."
+        ignored = set(su.conf_get("scanlab_ignore", []) or [])
+        hidden = 0 if self.weak.get_active() else sum(
+            1 for d in self.watch.here() if d["hits"][0].cat in self._cats() and d["hits"][0].score < sg.PROBABLE
+            and d["mac"] not in ignored)
+        return hr.empty(*self._hearing(), hidden=hidden, monitor=self._monitoring(),
+                        no_password=getattr(self._wd, "err", "").startswith("No password"))
+
     def _got(self, nets, fix):
         ignored = set(su.conf_get("scanlab_ignore", []) or [])
         found = self.watch.feed(nets, fix, skip=self._my_gear() | ignored)
@@ -651,18 +679,25 @@ class ScanLabPage(ui.Page):
 
     def _counters(self):
         on, driving = self.scanning(), getattr(self._wd, "drive", None) is not None
+        self._since = (self._since or time.time()) if on else 0
+        hear = self._hearing() if on else None
         self.go.set_label("Stop the drive" if driving else ("Stop scanning" if on else "Start scanning"))
         ctx = self.go.get_style_context()
         (ctx.remove_class if on else ctx.add_class)("go")
         (ctx.add_class if on else ctx.remove_class)("danger")
         err = getattr(self._wd, "err", "") if on else ""
-        self.note.set_text(err or ("A wardrive is running, and Scan Lab is checking everything it hears." if driving else
-                                   "Listening." if on else "Nothing gets saved. It asks for your password once."))
+        note = hr.listening(*hear) if on else "Nothing gets saved. It asks for your password once."
+        if driving:
+            note = "A wardrive is running, and Scan Lab is checking everything it hears. " + note
+        self.note.set_text(f"{err}\n{note}" if err else note)
+        self.all_b.set_visible(on)
         rows = [d for d in self.watch.here() if d["hits"][0].cat in self._cats()] if on else []
         sure = sum(1 for d in rows if d["hits"][0].score >= sg.PROBABLE)
         v, s = self.tile["flag"]
-        v.set_text(str(sure) if on else "–")
-        s.set_text(f"{len(rows) - sure} more weak guesses" if on else "Not scanning")
+        silent = on and not rows and not hear[0] and not hear[1]  # a 0 here would look like an all-clear
+        v.set_text(str(sure) if on and not silent else "–")
+        s.set_text("Not scanning" if not on else (hr.listening(*hear) if silent else
+                                                  hr.plural(len(rows) - sure, "more weak guess", "more weak guesses")))
 
         pl_on = self.sw_planes.get_active()
         up = [p for p in self.planes if not p["ground"]]
@@ -688,7 +723,8 @@ class ScanLabPage(ui.Page):
         tab = self.tabs.get_visible_child_name()
         if tab == "flags":
             rows = self._listed()
-            key = (self.scanning(), tuple((d["mac"], d["hits"][0], d["rssi"] // 6, int(d["last"] // 20)) for d in rows))
+            key = (self.scanning(), tuple((d["mac"], d["hits"][0], d["rssi"] // 6, int(d["last"] // 20)) for d in rows),
+                   "" if rows else self._empty_text())
             if force or key != self._drawn:
                 self._drawn = key
                 self._draw_flags(rows)
@@ -703,9 +739,8 @@ class ScanLabPage(ui.Page):
         for c in self.flags.get_children():
             self.flags.remove(c)
         if not rows:
-            text = ("Nothing suspicious in range. That's a good thing (mostly: see 'What it can't see')." if self.scanning()
-                    else "Press Start scanning and anything interesting nearby shows up here.")
-            self.flags.pack_start(ui.label(text, "dim", wrap=True), False, False, 0)
+            deaf = self.scanning() and hr.deaf(*self._hearing())
+            self.flags.pack_start(ui.label(self._empty_text(), "warnc" if deaf else "dim", wrap=True), False, False, 0)
         for d in rows[:60]:
             self.flags.pack_start(self._flag_row(d), False, False, 0)
         if len(rows) > 60:
