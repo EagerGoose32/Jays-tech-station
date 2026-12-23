@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
+import privacy
 import sysutil as su
 
 REPO = "https://github.com/EagerGoose32/Jays-tech-station"
@@ -45,7 +46,7 @@ def fetch():
             text = f.read()
     else:
         req = urllib.request.Request(FEED, headers={"User-Agent": "JaysTechStation"})
-        with urllib.request.urlopen(req, timeout=12) as r:
+        with privacy.urlopen(req, "updates", timeout=12) as r:
             text = r.read(200_000).decode("utf-8", "replace")
     entries = parse(text)
     if not entries:
@@ -56,6 +57,8 @@ def fetch():
 def explain(err):
     if isinstance(err, urllib.error.HTTPError):
         return f"GitHub answered with an error ({err.code}). Try again later."
+    if isinstance(err, privacy.Blocked):
+        return f"Didn't check. {err}."
     if isinstance(err, OSError):
         return "Couldn't reach GitHub. Are you online?"
     return f"Couldn't check: {err}"

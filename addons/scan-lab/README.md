@@ -20,7 +20,7 @@ It shows up under **Wireless → Scan Lab**. Remove it with `bash addons/scan-la
 
 ## What it does
 
-- **Around you:** every Wi-Fi network and Bluetooth device it hears, with anything flagged at the top.
+- **Around you:** every Wi-Fi network and Bluetooth device it hears, sorted live by type (phones, cars, TVs, smart home, open Wi-Fi…) with anything flagged at the top. Types go by names and makers, so they're good guesses. A full list with every address is one click away.
 - **Flagged:** checks every Wi-Fi network and Bluetooth device the Wardriving scanner hears for body cameras, plate readers, gunshot sensors, police and EMS gear, drones (with their Remote ID), camera glasses, trackers away from their owner, skimmer-style modules and hacking tools. Each flag has a score and a plain reason. Ordinary gear isn't flagged, so an empty list is normal: the page shows how many networks and devices it's hearing, and says so if a radio has gone quiet.
 - **Planes:** what's flying near you, who owns it, how high and how fast. Police aircraft are matched against about 1,400 known ones, and planes going in circles are marked.
 - **Adapters:** pick which Wi-Fi card and Bluetooth adapter to listen with. Switches right away, even mid-scan.
@@ -59,7 +59,7 @@ You need a card whose driver supports it (the switch is greyed out if yours does
 
 ## Privacy
 
-Scanning only listens. **Planes are off until you switch them on**, because that asks adsb.fi (or adsb.lol) over the internet, which shows them your IP address and a position rounded to about 1 km. Nothing you scan is uploaded. To know where you are without GPS it uses the same Wi-Fi lookup as the Wardriving page, with the same off switch.
+Scanning only listens. **Planes are off until you switch them on**, because that asks adsb.fi (or adsb.lol) over the internet, which shows them your IP address and a box about 15 miles wide that you're somewhere inside. Nothing you scan is uploaded. Mark your spot once and it recognises the place by its Wi-Fi from then on, all on this PC. Asking online about a place it doesn't know is off by default.
 
 ## Tests
 

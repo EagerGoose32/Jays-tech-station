@@ -2,6 +2,21 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.19.0
+- New **Privacy** page (under Security). See everything Tech Station may send, switch it off piece by piece, and see what went out since you opened it. One setting makes the whole app go online **only while your VPN is on**, or **never**
+- **It knows where you are without asking anyone.** Mark your spot once and it learns the Wi-Fi around it. From then on it recognises the place by itself, with nothing sent. Works for as many places as you like, and it notices when you're somewhere new instead of pretending you're at your saved spot
+- Looking up places online is now **off by default**. If you want it for somewhere new, there's a "Look it up once" button, and the answer is remembered so nobody gets asked twice
+- Scan Lab: the plane sites no longer get your position to within about 1 km. They get a box about 15 miles wide that you're somewhere inside
+- **Forget where I've been**: one button for places, saved spot, remembered lookups, headphone locations and map pictures
+- Fixed: your settings (with your saved spot and WiGLE token) and wardriving database could be read by other accounts on the same PC. Now only you can
+- Network safety and Security scan respect the new setting too
+
+## 3.18.0
+- Scan Lab: **Around you** now sorts everything by type, with a live count for each: phones, headphones, watches, cars, TVs, smart home, open Wi-Fi, hidden Wi-Fi and more, with anything on the watch list first. Click a type to open it
+- Copies are folded together, so a hotel's nine access points are one row, and a hidden network says which box it looks like it comes from
+- Closest things rise to the top as you move, without jumping around on every scan. Things that just showed up are marked "new"
+- Show only Wi-Fi or only Bluetooth, sort by closest, newest or name, or switch back to the full list with every address
+
 ## 3.17.4
 - Fixed: Scan Lab couldn't show planes (error 400) if you'd marked your spot on a repeat of the world map. That saved a position that doesn't exist. A spot saved that way is put right by itself
 - Maps: dots and your position no longer go missing after dragging sideways past the edge of the world

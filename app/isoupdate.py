@@ -8,13 +8,14 @@ import os
 import re
 import urllib.request
 
+import privacy
 import sysutil as su
 
 UA = {"User-Agent": "JaysTechStation (ISO updater)"}
 
 
 def _get(url, timeout=20):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+    with privacy.urlopen(urllib.request.Request(url, headers=UA), "downloads", timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
 
 
@@ -108,7 +109,7 @@ def download(row, folder, progress=None, cancel=lambda: False):
     part = dst + ".part"
     h = hashlib.sha256()
     req = urllib.request.Request(row["url"], headers=UA)
-    with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
+    with privacy.urlopen(req, "downloads", timeout=60) as r, open(part, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done = 0
         while True:

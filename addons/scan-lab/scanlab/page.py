@@ -8,18 +8,23 @@ import time
 from gi.repository import GLib, GObject, Gtk, Pango
 
 import mapview
+import places
+import privacy
 import sysutil as su
 import ui
 import wardrive as wd
 
+from . import groups as gr
 from . import hearing as hr
 from . import monitor as mon
 from . import planes as pl
 from . import signatures as sg
+from . import sorting as so
 
 PLANE_EVERY = 10        # seconds between plane updates (the feeds allow 1 a second; no need to push it)
 BANDS = [("2", "2.4 GHz only (quickest, best for Flock)"), ("25", "2.4 + 5 GHz"), ("256", "2.4 + 5 + 6 GHz")]
-PLACE_EVERY = 5 * 60    # how often to work out where you are from Wi-Fi when there's no GPS
+PLACE_EVERY = 45        # how often to work out where you are from Wi-Fi when there's no GPS (on this PC)
+ASK_EVERY = 10 * 60     # how often it may ask online about a place it doesn't know, if you allowed that
 DOCS = os.path.join(su.HOME, "Documents", "Scan Lab")
 
 
@@ -49,6 +54,7 @@ class ScanLabPage(ui.Page):
     def __init__(self, app):
         super().__init__(app)
         self.watch = sg.Watcher()
+        self.sorter = so.Sorter()
         self.loiter = pl.Loiter()
         self.planes = []
         self.p_time = 0          # when the plane list was last updated
@@ -62,6 +68,9 @@ class ScanLabPage(ui.Page):
         self.place_next = 0
         self.place_busy = False
         self.no_place = False    # looked, and the Wi-Fi around here couldn't say
+        self.elsewhere = False   # the Wi-Fi here has nothing in common with your saved spot
+        self.asked = 0           # when it last asked online
+        self.p_blocked = ""      # planes aren't being asked for, because you said not to go online
         self.visible = False
         self.sel = None          # selected plane's hex
         self._drawn = None
@@ -147,12 +156,16 @@ class ScanLabPage(ui.Page):
         warn.pack_start(self.fix_box, False, False, 0)
         self.sw_planes = ui.switch(su.conf_get("scanlab_planes", False), self._planes_on)
         inner.pack_start(ui.setting_row("Show planes", self.sw_planes,
-                                    "Asks adsb.fi (or adsb.lol if it's down) which planes are near you, every 10 seconds "
-                                    "while this page is open or a scan is running. They see your internet address and "
-                                    "your position rounded to about 1 km. Off = nothing is sent."), False, False, 0)
-        self.where_box = ui.hbox(ui.label("Planes need to know where you are, and the Wi-Fi around you isn't in any location "
-                                          "list. Mark your spot once and it's remembered on this PC.", "warnc", "small", wrap=True),
-                                 ui.button("Set my spot", self._ask_spot), expand_first=True)
+                                    "Asks adsb.fi (or adsb.lol if it's down) which planes are around, every 10 seconds "
+                                    "while this page is open or a scan is running. They see your internet address and a "
+                                    "box about 15 miles wide that you're somewhere inside, never your spot. Off = nothing "
+                                    "is sent."), False, False, 0)
+        self.where_l = ui.label("", "warnc", "small", wrap=True)
+        self.where_yes = ui.hideable(ui.button("Yes, I'm there", self._at_spot, tip="Remembers the Wi-Fi here, on this PC only"))
+        self.where_ask = ui.hideable(ui.button("Look it up once", self._look_up, tip="Sends the addresses of routers near you "
+                                               "to beaconDB, this one time, and remembers the answer"))
+        self.where_box = ui.hbox(self.where_l, self.where_yes, ui.button("Set my spot", self._ask_spot), self.where_ask,
+                                 expand_first=True)
         ui.hideable(self.where_box)
         warn.pack_start(self.where_box, False, False, 0)
         self.sw_alert = ui.switch(su.conf_get("scanlab_alert", True), lambda v: su.conf_set("scanlab_alert", v))
@@ -163,10 +176,35 @@ class ScanLabPage(ui.Page):
 
     def _around_tab(self):
         """Everything it hears, flagged or not, so a working scan never looks like a dead one."""
-        box, b = ui.card(None)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        again = lambda *_: self._redraw(force=True)  # noqa: E731
+        row = Gtk.Box(spacing=8)
         self.a_find = Gtk.SearchEntry(placeholder_text="Filter by name, address, maker or flag")
-        self.a_find.connect("search-changed", lambda *_: self._redraw(force=True))
-        b.pack_start(self.a_find, False, False, 0)
+        self.a_find.connect("search-changed", again)
+        row.pack_start(self.a_find, True, True, 0)
+        self.a_kind = ui.combo([("all", "Wi-Fi and Bluetooth"), ("wifi", "Wi-Fi only"), ("bt", "Bluetooth only")], "all", again)
+        self.a_order = ui.combo([("signal", "Closest first"), ("new", "Newest first"), ("name", "A–Z")],
+                                su.conf_get("scanlab_around_sort", "signal"),
+                                lambda v: (su.conf_set("scanlab_around_sort", v), again()))
+        self.a_as = ui.combo([("groups", "By type"), ("list", "Full list")], su.conf_get("scanlab_around_as", "groups"),
+                             lambda v: (su.conf_set("scanlab_around_as", v), again()))
+        for w in (self.a_kind, self.a_order, self.a_as):
+            row.pack_start(w, False, False, 0)
+        outer.pack_start(row, False, False, 0)
+        row = Gtk.Box(spacing=10)
+        self.a_note = ui.label("", "dim", "small", wrap=True)
+        row.pack_start(self.a_note, True, True, 0)
+        self.a_all = ui.button("Open all", self._groups_all)
+        self.a_empty = Gtk.CheckButton(label="Show empty types", active=su.conf_get("scanlab_empty_groups", False))
+        self.a_empty.connect("toggled", lambda w: (su.conf_set("scanlab_empty_groups", w.get_active()), again()))
+        for w in (self.a_all, self.a_empty):
+            row.pack_end(ui.hideable(w), False, False, 0)
+        outer.pack_start(row, False, False, 0)
+        self.groups = ui.hideable(gr.Groups())
+        outer.pack_start(self.groups, False, False, 0)
+        box, b = ui.card(None)
+        self.a_box = box
+        outer.pack_start(box, False, False, 0)
         # rank (flagged first, then signal), flag, flag colour, signal, dBm text, name, address, maker, where, security,
         # security colour, type
         self.a_store = Gtk.ListStore(float, str, str, int, str, str, str, str, str, str, str, str)
@@ -195,9 +233,12 @@ class ScanLabPage(ui.Page):
         self.a_scroll.set_size_request(-1, 460)
         self.a_scroll.add(tv)
         b.pack_start(self.a_scroll, False, False, 0)
-        self.a_note = ui.label("", "dim", "small", wrap=True)
-        b.pack_start(self.a_note, False, False, 0)
-        return box
+        ui.hideable(box)
+        return outer
+
+    def _groups_all(self):
+        self.groups.open_all(not self.groups.any_open())
+        self._redraw(force=True)
 
     def _flag_tab(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -605,32 +646,86 @@ class ScanLabPage(ui.Page):
         self._redraw(force=True)
 
     def _where(self):
-        """(lat, lon, how): GPS if the scanner has it, else worked out from Wi-Fi, else your saved spot."""
+        """(lat, lon, how): GPS if the scanner has it, else a place this PC knows by its Wi-Fi, else your saved spot
+        (unless the Wi-Fi says you're clearly not there)."""
         gps = getattr(self._wd, "gps", None)
         f = gps.fresh() if gps else None
-        if f:
-            return f["lat"], f["lon"], "GPS" if f["src"] != "wifi" else "the Wi-Fi around you"
-        if self.place and time.time() - self.place[3] < PLACE_EVERY * 3:
+        if f and f["src"] != "wifi":
+            return f["lat"], f["lon"], "GPS"
+        if self.place and time.time() - self.place[3] < 240:
             return self.place[:3]
-        home = wd.my_spot()
+        home = None if self.elsewhere else wd.my_spot()
         return (home["lat"], home["lon"], "your saved spot") if home else None
 
-    def _find_place(self):
-        """No GPS: ask the Wi-Fi around you, the same way (and with the same switch) as Wardriving's 'Find me'."""
-        if self.place_busy or time.time() < self.place_next:
+    def _nets(self):
+        """The Wi-Fi around right now: what this scan hears plus what Linux heard by itself."""
+        t = time.time()
+        live = [n for n in list(getattr(self._wd, "live", {}).values()) if n["type"] == "WIFI" and t - n["seen"] < 45]
+        have = {n["mac"] for n in live}
+        return live + [n for n in wd.nm_scan() if n["mac"] not in have]
+
+    def _find_place(self, ask=False):
+        """No GPS: go by the Wi-Fi around you. That's worked out on this PC. It only asks online if you switched that on
+        (or pressed the button), it's been a while, and this PC doesn't know the place."""
+        if self.place_busy or (not ask and time.time() < self.place_next):
             return
         self.place_busy, self.place_next = True, time.time() + PLACE_EVERY
-        online = su.conf_get("wd_online", True)
+        online = ask or (su.conf_get("wd_online", False) and time.time() - self.asked > ASK_EVERY)
+
+        def work():
+            nets = self._nets()
+            fix, how = wd.locate(nets)
+            if not fix and online:
+                self.asked = time.time()
+                fix, how = wd.locate(nets, online=True)
+            return fix, how, not fix and wd.somewhere_new(nets)
 
         def done(r):
             self.place_busy = False
-            fix = r[0] if isinstance(r, tuple) else None
-            self.no_place = not fix
+            fix, how, new = r if isinstance(r, tuple) else (None, str(r), False)
+            self.no_place, self.elsewhere = not fix, new
             if fix:
-                self.place = (fix["lat"], fix["lon"], "the Wi-Fi around you", time.time())
-            else:
-                self.place_next = time.time() + 60
-        su.background(lambda: wd.locate(wd.nm_scan(), online=online), done)
+                self.place = (fix["lat"], fix["lon"], how, time.time())
+            elif new:
+                self.place = None
+            if ask:
+                self.status(f"Found you: {how}. It's remembered on this PC now." if fix else f"Couldn't tell: {how}.")
+                self.p_next = 0
+            self._counters()
+        su.background(work, done)
+
+    def _look_up(self):
+        self.status("Asking beaconDB about the Wi-Fi around you…")
+        self._find_place(ask=True)
+
+    def _learn(self, lat, lon):
+        def done(n):
+            n = n if isinstance(n, int) else 0
+            self.elsewhere = False
+            self.place = (lat, lon, "your spot", time.time())
+            self.p_next = self.place_next = 0
+            self.status(f"Saved, on this PC only. It'll know this place by its Wi-Fi from now on ({hr.plural(n, 'router', 'routers')})."
+                        if n else "Saved, on this PC only. No steady Wi-Fi around to know it by, though.")
+            self._plane_tick()
+            self._counters()
+        su.background(lambda: wd.save_spot(lat, lon, self._nets()), done)
+
+    def _at_spot(self):
+        home = wd.my_spot()
+        if home:
+            self._learn(home["lat"], home["lon"])
+
+    def _where_text(self):
+        """What to ask you about your location, if anything: (text, which button)."""
+        home, now = wd.my_spot(), time.time()
+        if self.elsewhere:
+            return "You're somewhere this PC doesn't know, so it isn't using your saved spot.", "ask"
+        if not self._where():
+            return ("This PC doesn't know this place yet. Mark your spot once, and it'll recognise the Wi-Fi here next time.", "ask") \
+                if self.no_place else ("", "")
+        if home and not (self.place and now - self.place[3] < 240) and self.no_place and not places.known_at(home["lat"], home["lon"]):
+            return "Are you at your saved spot right now? If so, it can learn the Wi-Fi here and find you by itself from now on.", "yes"
+        return "", ""
 
     def _lost(self):
         """It has looked, and still can't tell where you are."""
@@ -647,29 +742,31 @@ class ScanLabPage(ui.Page):
         self.m_info.set_text("Scroll to zoom in, drag to move, then click where you are.")
 
     def _set_spot(self, lat, lon):
-        su.conf_set("wd_home", {"lat": lat, "lon": lon})  # the same spot the Wardriving map uses
         self.spot_b.set_label("Set my spot")
         self.map.set_me(lat, lon, None)
         self._fitted = True
-        self.m_info.set_text("Saved as your spot, on this PC only. It's used when GPS and Wi-Fi can't place you.")
-        self.p_next = 0
-        self._plane_tick()
-        self._counters()
+        self.m_info.set_text("Saved as your spot, on this PC only.")
+        self._learn(lat, lon)
 
     def _plane_tick(self):
         """Every 2 s; only actually asks when it's time, wanted, and someone's looking."""
-        if not self.sw_planes.get_active() or not (self.visible or self.scanning()):
+        if not (self.visible or self.scanning()):
             return True
-        gps = getattr(self._wd, "gps", None)
-        if not (gps and gps.fresh()):
-            self._find_place()
+        self._find_place()
+        if not self.sw_planes.get_active():
+            return True
         here = self._where()
         if not here or self.p_busy or time.time() < self.p_next:
             return True
+        self.p_blocked = privacy.why_not("planes")
+        if self.p_blocked:
+            self.planes, self.p_time, self.p_err, self.p_next = [], 0, "", time.time() + 5
+            self._counters()
+            return self._redraw(force=True) or True
         self.p_busy = True
         self.p_next = time.time() + PLANE_EVERY
         miles = su.conf_get("scanlab_miles", 25)
-        su.background(lambda: pl.fetch(here[0], here[1], miles), lambda r: self._got_planes(r, here, miles))
+        su.background(lambda: pl.fetch(here[0], here[1], miles, lambda q, t: privacy.urlopen(q, "planes", t)), lambda r: self._got_planes(r, here, miles))
         return True
 
     def _got_planes(self, r, here, miles):
@@ -784,9 +881,13 @@ class ScanLabPage(ui.Page):
         v, s = self.tile["plane"]
         v.set_text(str(len(self.planes)) if pl_on and self.p_time else "–")
         s.set_text(hr.planes_line(pl_on, bool(self.p_time), len(up), self._lost(), self.p_err,
-                                  int(self.p_next - time.time()), ago(self.p_time)))
+                                  int(self.p_next - time.time()), ago(self.p_time), self.p_blocked))
         s.set_tooltip_text(self.p_err if pl_on and self.p_err else None)  # the exact reason
-        self.where_box.set_visible(pl_on and self._lost())
+        text, button = self._where_text()
+        self.where_l.set_text(text)
+        self.where_yes.set_visible(button == "yes")
+        self.where_ask.set_visible(button == "ask" and not privacy.why_not("place"))
+        self.where_box.set_visible(bool(text))
         cops = [p for p in self.planes if p["kind"] in ("police", "gov")]
         v, s = self.tile["cop"]
         v.set_text(str(len(cops)) if pl_on and self.p_time else "–")
@@ -795,8 +896,8 @@ class ScanLabPage(ui.Page):
         here = self._where()
         v, s = self.tile["me"]
         v.set_text("Known" if here else "Unknown")
-        s.set_text(f"From {here[2]}" if here else "Turn on 'Show planes' or start scanning to work it out, or use 'Set my "
-                                                  "spot' on the Map tab")
+        s.set_text(f"From {here[2]}" if here else "Somewhere new" if self.elsewhere else "Use 'Set my spot' once, and it's "
+                   "recognised from then on")
         self.unignore.set_visible(bool(su.conf_get("scanlab_ignore")))
 
     def _redraw(self, force=False):
@@ -805,7 +906,19 @@ class ScanLabPage(ui.Page):
             return  # still building
         tab = self.tabs.get_visible_child_name()
         if tab == "around":
-            rows = self._around()
+            rows, grouped = self._around(), self.a_as.get_active_id() != "list"
+            self.groups.set_visible(grouped)
+            self.a_box.set_visible(not grouped)
+            for w in (self.a_order, self.a_all, self.a_empty):  # the full list sorts by clicking a column
+                w.set_visible(grouped)
+            if not self.scanning():
+                self.sorter.reset()
+            if grouped:
+                self._drawn = None
+                got = self.sorter.sort(rows, self._my_gear() if rows else (), self.a_order.get_active_id(), time.time())
+                self.groups.update(got, self.a_empty.get_active())
+                self.a_all.set_label("Close all" if self.groups.any_open() else "Open all")
+                return self._around_note(rows)
             key = ("around", tuple((n["mac"], n["type"], n.get("ssid"), n.get("rssi"), n.get("channel"),
                                     f["hits"][0] if f else None) for n, f in rows))
             if force or key != self._drawn:
@@ -837,7 +950,8 @@ class ScanLabPage(ui.Page):
         live = list(self._wd.live.values())
         for n in live:
             n.setdefault("maker", wd.vendor(n["mac"]))
-        return hr.around(live, flagged, self.a_find.get_text(), time.time())
+        rows, kind = hr.around(live, flagged, self.a_find.get_text(), time.time()), self.a_kind.get_active_id()
+        return rows if kind == "all" else [r for r in rows if (r[0]["type"] in ("BT", "BLE")) == (kind == "bt")]
 
     def _draw_around(self, rows):
         adj = self.a_scroll.get_vadjustment()
@@ -859,10 +973,8 @@ class ScanLabPage(ui.Page):
         if not self.scanning():
             t = "Press Start scanning to see every Wi-Fi network and Bluetooth gadget it hears."
         elif rows:
-            n = sum(1 for _n, f in rows if f)
-            t = f"{hr.plural(len(rows), 'thing', 'things')} heard in the last {hr.FRESH} seconds. " + (
-                f"{n} are flagged, at the top." if n > 1 else
-                "The flagged one is at the top." if n else "Nothing here is on the watch list.")
+            n, bt = sum(1 for _n, f in rows if f), sum(1 for d, _f in rows if d["type"] in ("BT", "BLE"))
+            t = f"{len(rows) - bt} Wi-Fi · {bt} Bluetooth · " + (f"{n} on the watch list" if n else "none on the watch list")
         elif self.a_find.get_text().strip():
             t = "Nothing it hears matches that."
         else:
@@ -934,6 +1046,8 @@ class ScanLabPage(ui.Page):
     def _plane_note(self):
         if not self.sw_planes.get_active():
             t = "Planes are off. Flip 'Show planes' in Settings above to see what's up there."
+        elif self.p_blocked:
+            t = self.p_blocked + "."
         elif self.p_err:
             t = f"No answer from the plane feeds ({self.p_err}). Trying again in {max(0, int(self.p_next - time.time()))} s."
         elif not self._where():

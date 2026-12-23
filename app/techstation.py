@@ -35,7 +35,7 @@ import longterm  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.17.4"
+VERSION = "3.19.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -810,6 +810,7 @@ class App(Gtk.Application):
         from pages.backups import BackupsPage
         from pages.boot import BootPage
         from pages.safety import SafetyPage
+        from pages.privacy import PrivacyPage
         from pages.androiddev import AndroidDevPage
         from pages.devlogs import DevLogsPage
         from pages.devapp import DevAppPage
@@ -847,6 +848,7 @@ class App(Gtk.Application):
                 "backups": lambda: BackupsPage(self),
                 "boot": lambda: BootPage(self),
                 "safety": lambda: SafetyPage(self),
+                "privacy": lambda: PrivacyPage(self),
                 "androiddev": lambda: AndroidDevPage(self),
                 "devlogs": lambda: DevLogsPage(self),
                 "devapp": lambda: DevAppPage(self),

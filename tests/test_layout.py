@@ -26,7 +26,8 @@ class Sidebar(unittest.TestCase):
 
     def test_default_has_a_security_category(self):
         g = layout.load(ALL)
-        self.assertEqual(self._ids(g, "security"), ["netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox", "wallet"])
+        self.assertEqual(self._ids(g, "security"), ["netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox", "wallet",
+                                                    "privacy"])
         self.assertNotIn("crypto", self._ids(g, "wireless"))
 
     # what 3.15 had, before pages became tabs
@@ -45,7 +46,7 @@ class Sidebar(unittest.TestCase):
 
     def test_every_page_has_one_spot(self):
         old = {p for _i, _n, pages in self.OLD for p in pages.split()}
-        new = {"headphones"}  # added since then
+        new = {"headphones", "privacy"}  # added since then
         self.assertEqual(old | new, set(ALL) | set(layout.INSIDE) | layout.OFF_SIDEBAR)
         self.assertEqual(len(ALL), len(set(ALL)))
         self.assertFalse(set(ALL) & (set(layout.INSIDE) | layout.OFF_SIDEBAR))

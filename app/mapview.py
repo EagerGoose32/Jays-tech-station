@@ -13,6 +13,7 @@ import urllib.request
 import cairo
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
+import privacy
 import sysutil as su
 
 TILE = 256
@@ -66,6 +67,7 @@ class _Tiles:
         self.failed = {}
         self.q = queue.Queue()
         self.offline = False
+        self.blocked = ""   # why map pictures aren't being fetched, if you said not to
         for _ in range(2):
             threading.Thread(target=self._worker, daemon=True).start()
 
@@ -82,6 +84,11 @@ class _Tiles:
             if surf:
                 self._keep(key, surf)
                 return surf
+        was, self.blocked = self.blocked, privacy.why_not("maps")
+        if self.blocked:
+            return None
+        if was:
+            self.failed.clear()
         if key not in self.pending and self.failed.get(key, 0) < 2:
             self.pending.add(key)
             self.q.put(key)
@@ -131,7 +138,7 @@ class _Tiles:
             p = self.path(z, x, y)
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=12) as r:
+                with privacy.urlopen(req, "maps", timeout=12) as r:
                     data = r.read()
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 with open(p + ".part", "wb") as f:
@@ -302,8 +309,8 @@ class MapView(Gtk.DrawingArea):
             cr.fill()
         # attribution + offline note
         txt = STYLES[self.style][2]
-        if missing and self.tiles.offline:
-            txt = "Map tiles need internet (dots still work) · " + txt
+        if missing and (self.tiles.blocked or self.tiles.offline):
+            txt = f"{self.tiles.blocked or 'Map tiles need internet'} (dots still work) · " + txt
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(10.5)
         ext = cr.text_extents(txt)
