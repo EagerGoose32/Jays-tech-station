@@ -20,7 +20,7 @@ It shows up under **Wireless → Scan Lab**. Remove it with `bash addons/scan-la
 
 ## What it does
 
-- **Flagged:** checks every Wi-Fi network and Bluetooth device the Wardriving scanner hears for body cameras, plate readers, gunshot sensors, police and EMS gear, drones (with their Remote ID), camera glasses, trackers away from their owner, skimmer-style modules and hacking tools. Each flag has a score and a plain reason.
+- **Flagged:** checks every Wi-Fi network and Bluetooth device the Wardriving scanner hears for body cameras, plate readers, gunshot sensors, police and EMS gear, drones (with their Remote ID), camera glasses, trackers away from their owner, skimmer-style modules and hacking tools. Each flag has a score and a plain reason. Ordinary gear isn't flagged, so an empty list is normal: the page shows how many networks and devices it's hearing, and says so if a radio has gone quiet.
 - **Planes:** what's flying near you, who owns it, how high and how fast. Police aircraft are matched against about 1,400 known ones, and planes going in circles are marked.
 - **Adapters:** pick which Wi-Fi card and Bluetooth adapter to listen with. Switches right away, even mid-scan.
 - **Monitor mode:** see below.

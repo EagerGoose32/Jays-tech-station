@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from scanlab import frames as fr  # noqa: E402
+from scanlab import hearing as hr  # noqa: E402
 from scanlab import planes as pl  # noqa: E402
 from scanlab import signatures as sg  # noqa: E402
 
@@ -268,6 +269,35 @@ class Planes(unittest.TestCase):
                   for a in (i * math.radians(15) for i in range(60))]
         self.assertTrue(self.fly(circle))
         self.assertFalse(self.fly([(40.5 + i * 0.004, -74.4, 0) for i in range(60)]))
+
+
+class Hearing(unittest.TestCase):
+    def test_silence_is_never_an_all_clear(self):
+        t = hr.empty(0, 0, True, True, 60)
+        self.assertIn("NOT an all-clear", t)
+        self.assertIn("Wi-Fi:", t)
+        self.assertIn("Bluetooth:", t)
+        self.assertEqual(hr.listening(0, 0, True, True, 60), "Not hearing anything.")
+
+    def test_give_it_a_moment_first(self):
+        self.assertIn("few seconds", hr.empty(0, 0, True, True, 5))
+        self.assertEqual(hr.deaf(0, 0, True, True, 5), [])
+
+    def test_heard_plenty_but_nothing_flagged(self):
+        t = hr.empty(14, 1, True, True, 60)
+        self.assertIn("14 Wi-Fi networks and 1 Bluetooth device.", t)
+        self.assertIn("nothing to flag", t)
+        self.assertNotIn("isn't hearing", t)
+
+    def test_hidden_weak_guesses_are_mentioned(self):
+        self.assertIn("1 weak guess is hidden", hr.empty(3, 3, True, True, 60, hidden=1))
+        self.assertIn("2 weak guesses are hidden", hr.empty(3, 3, True, True, 60, hidden=2))
+
+    def test_one_silent_radio(self):
+        self.assertIn("isn't hearing any Wi-Fi", hr.empty(0, 5, True, True, 60))
+        self.assertEqual(hr.deaf(0, 5, False, True, 60), [])  # switched off on purpose
+        self.assertIn("Monitor mode", hr.empty(0, 5, True, True, 60, monitor=True))
+        self.assertIn("password", hr.empty(0, 5, True, True, 60, no_password=True))
 
 
 if __name__ == "__main__":

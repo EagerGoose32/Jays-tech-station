@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.16.1
+- Scan Lab: shows **what it's hearing** while it scans ("Hearing 14 Wi-Fi networks and 23 Bluetooth devices"), with a button to see the full list
+- Scan Lab: tells you when weak guesses are hidden, instead of only saying nothing's there
+- Fixed: Scan Lab said "Nothing suspicious in range" even when a radio wasn't hearing anything at all. Now it says so, and what to try
+
 ## 3.16.0
 - **A shorter sidebar**: 29 pages in 5 categories, down from 37 in 7. Nothing was removed; pages that belong together are now tabs of one page:
   - **Display & graphics**, **Power & restart** (Restart into… lives here), **Jobs** (with Customers), **Android dev** (all four pages, now under Devices), and the channel planner is a tab in **Wi-Fi**
