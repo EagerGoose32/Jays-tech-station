@@ -309,6 +309,29 @@ class Hearing(unittest.TestCase):
         self.assertIn("Still waiting for the first Wi-Fi", t)
         self.assertNotIn("nothing to flag", t)
 
+    def test_around_lists_everything_flagged_first(self):
+        live = [dict(wifi("Cafe", mac="02:00:00:00:00:01", rssi=-40), seen=100),
+                dict(ble(mac="02:00:00:00:00:02", rssi=-80), seen=100, maker="Acme"),
+                dict(wifi("Gone", mac="02:00:00:00:00:03"), seen=10)]
+        hit = [sg.Hit("BODY_CAM", "Body camera", 90, "test")]
+        f = {"mac": "02:00:00:00:00:02", "addr": "02:00:00:00:00:02", "type": "BLE", "name": "", "rssi": -80,
+             "last": 100, "hits": hit}
+        attack = dict(f, mac="attack:1", addr="02:00:00:00:00:09", type="ATTACK")
+        rows = hr.around(live, {f["mac"]: f, "attack:1": attack}, now=110)
+        self.assertEqual([n["mac"][-2:] for n, _f in rows], ["02", "09", "01"])  # flags first, the old one gone
+        self.assertIsNone(rows[-1][1])
+        self.assertEqual(len(hr.around(live, {}, "acme", 110)), 1)
+        self.assertEqual(len(hr.around(live, {}, "zzz", 110)), 0)
+
+    def test_planes_that_dont_answer_arent_still_loading(self):
+        self.assertEqual(hr.planes_line(True, False, 0, False, "", 0, ""), "Looking…")
+        t = hr.planes_line(True, False, 0, False, "adsb.fi: error 403", 40, "")
+        self.assertIn("aren't answering", t)
+        self.assertIn("40 s", t)
+        self.assertIn("5 min ago", hr.planes_line(True, True, 3, False, "timed out", 0, "5 min ago"))
+        self.assertEqual(hr.planes_line(True, True, 3, False, "", 0, ""), "3 in the air")
+        self.assertEqual(hr.planes_line(False, True, 3, False, "x", 0, ""), "Off")
+
 
 if __name__ == "__main__":
     unittest.main()

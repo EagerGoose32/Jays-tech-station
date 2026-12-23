@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.17.3
+- Scan Lab: a new first tab, **Around you**, lists every Wi-Fi network and Bluetooth device it hears, with anything flagged at the top. Before, you only saw flagged things, so a working scan looked empty
+- Scan Lab: the settings fold away, so results aren't at the bottom of the page
+- Fixed: Scan Lab said "Looking…" forever when the plane sites weren't answering. Now it says so and when it'll try again. Point at it for the exact reason
+
 ## 3.17.2
 - Fixed: Encryption couldn't make new keys when Tech Station was opened from the menu ("cannot open /dev/tty")
 - Fixed: new RSA 4096 keys could sign but nobody could encrypt a message to them. RSA keys made before this need replacing if you want to receive encrypted messages

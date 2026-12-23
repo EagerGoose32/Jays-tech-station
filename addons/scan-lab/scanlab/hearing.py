@@ -24,7 +24,7 @@ def listening(wifi, bt, wifi_on, bt_on, secs):
     if not wifi and not bt:
         return "Listening. The first results take a few seconds." if secs < WARMUP else "Not hearing anything."
     off = [name for name, on in (("Wi-Fi", wifi_on), ("Bluetooth", bt_on)) if not on]
-    return f"Hearing {heard(wifi, bt)}." + (f" {off[0]} is set to Off below." if off else "")
+    return f"Hearing {heard(wifi, bt)}." + (f" {off[0]} is set to Off in Settings." if off else "")
 
 
 def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=False, busy=False, channel=None):
@@ -45,16 +45,49 @@ def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=F
     if channel and wifi and secs >= WARMUP and not monitor:
         out.append(f"All that Wi-Fi is on one channel ({channel}). Unless you're somewhere remote, the card isn't really "
                    "scanning, only hearing the router you're on. Unplug the adapter, plug it back in and press Look again, "
-                   "or pick the other card above.")
+                   "or pick the other card in Settings above.")
     if silent:
         out.append(("It isn't hearing anything at all, so this is NOT an all-clear." if not wifi and not bt else
                     f"It isn't hearing any {silent[0]}, so it could be missing things."))
         if "Wi-Fi" in silent:
             out.append("Wi-Fi: turn off Monitor mode, some Linux versions break it on some cards." if monitor else
                        "Wi-Fi: it needs your password to scan properly. Press Stop, then Start, and type it in." if no_password else
-                       "Wi-Fi: the card has been busy with another scan the whole time. Pick the other card above, or unplug "
+                       "Wi-Fi: the card has been busy with another scan the whole time. Pick the other card in Settings above, or unplug "
                        "the adapter, plug it back in and press Look again." if busy else
-                       "Wi-Fi: try the other card above, and check airplane mode is off.")
+                       "Wi-Fi: try the other card in Settings above, and check airplane mode is off.")
         if "Bluetooth" in silent:
-            out.append("Bluetooth: check it's switched on (Bluetooth page), or try the other adapter above.")
+            out.append("Bluetooth: check it's switched on (Bluetooth page), or try the other adapter in Settings above.")
     return "\n".join(out)
+
+
+FRESH = 45  # seconds a device stays in the "Around you" list after it was last heard
+
+
+def around(live, flagged, q="", now=0):
+    """Everything heard lately, flagged things first and then strongest first: [(device, its flag or None)].
+    live = the scanner's devices. flagged = {address: flagged device}. Some flags (an attack, a camera that's only
+    calling out) aren't networks or gadgets of their own, so those are added from the flagged side."""
+    out, used, q = [], set(), q.strip().lower()
+    for n in live:
+        if now - n["seen"] <= FRESH:
+            f = flagged.get(n["mac"])
+            used.add(n["mac"] if f else "")
+            out.append((n, f))
+    out += [({"mac": f["addr"], "type": f["type"], "ssid": f["name"], "rssi": f["rssi"], "seen": f["last"]}, f)
+            for k, f in flagged.items() if k not in used]
+    if q:
+        out = [(n, f) for n, f in out if q in " ".join(
+            (n.get("ssid") or "", n["mac"], n.get("maker") or "", f["hits"][0].label if f else "")).lower()]
+    return sorted(out, key=lambda r: (-(r[1]["hits"][0].score if r[1] else 0), -(r[0].get("rssi") or -100), r[0]["mac"]))
+
+
+def planes_line(on, answered, flying, lost, err, wait, age):
+    """The small print under "Planes nearby". A feed that isn't answering mustn't look like it's still loading."""
+    if not on:
+        return "Off"
+    if err:
+        again = f"Trying again in {wait} s." if wait > 0 else "Trying again…"
+        return (f"Last answer was {age}. " if answered else "The plane sites aren't answering. ") + again
+    if answered:
+        return f"{flying} in the air"
+    return "Needs to know where you are" if lost else "Looking…"
