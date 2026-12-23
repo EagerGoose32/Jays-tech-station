@@ -5,7 +5,7 @@ import json
 import re
 import shutil
 
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 import audiocodec as ac
 import sysutil as su
@@ -13,6 +13,7 @@ import ui
 
 JDSP_SINK = "jamesdsp_sink"
 FLATPAK_ID = "me.timschneeberger.jdsp4linux"
+STATES = {"RUNNING": "Playing", "IDLE": "Ready", "SUSPENDED": "Ready"}
 
 
 def pj(kind):
@@ -57,6 +58,21 @@ def nice(o):
     return d.replace("Comet Lake PCH cAVS ", ""), "🔈"
 
 
+def unused_port(s, dsink):
+    """An HDMI/DisplayPort output with nothing on it (laptops list several)."""
+    return bool(re.search(r"HDMI / DisplayPort \d", s.get("description", ""))
+                and s.get("state") == "SUSPENDED" and s["name"] != dsink)
+
+
+def one_line(text, *classes):
+    """A label that ends in … instead of pushing the controls off the page. Hover for the full text."""
+    l = ui.label(text, *classes)
+    l.set_ellipsize(Pango.EllipsizeMode.END)
+    l.set_width_chars(16)  # never squash below this
+    l.set_tooltip_text(text)
+    return l
+
+
 def jdsp_cmd():
     if shutil.which("jamesdsp"):
         return ["jamesdsp"]
@@ -83,8 +99,7 @@ class AudioPage(ui.Page):
 
         c, self.out_box = ui.card("Output")
         self.body.pack_start(c, False, False, 0)
-        c, self.codec_box = ui.card("Codecs", "The codec each output is using (Bluetooth: SBC / AAC / aptX / LDAC…) "
-                                    "and the format it's actually running at.")
+        c, self.codec_box = ui.card("Codecs", "How sound is sent to each output, and the quality it's running at.")
         self.body.pack_start(c, False, False, 0)
         c, self.app_box = ui.card("Apps playing")
         self.body.pack_start(c, False, False, 0)
@@ -102,19 +117,21 @@ class AudioPage(ui.Page):
         sinks, sources, inputs = pj("sinks"), pj("sources"), pj("sink-inputs")
         dsink, dsrc = default("sink"), default("source")
         cards = pj("cards")
-        csig = json.dumps([(s.get("name"), s.get("sample_specification")) for s in sinks]
-                          + [(c.get("name"), c.get("active_profile")) for c in cards])
+        shown = [s for s in sinks if s["name"] != JDSP_SINK and (self.show_all_ports or not unused_port(s, dsink))]
+        csig = json.dumps([[(s["name"], s.get("sample_specification"),
+                             (s.get("properties") or {}).get("api.bluez5.codec")) for s in shown],
+                           [(c.get("name"), c.get("active_profile"), c.get("profiles")) for c in cards]])
         if csig != self._csig:
             self._csig = csig
-            self._fill_codecs(sinks, cards)
-        sig = json.dumps([[(s["name"], vol_pct(s), s.get("mute")) for s in sinks],
+            self._fill_codecs(shown, cards)
+        sig = json.dumps([[(s["name"], vol_pct(s), s.get("mute"), s.get("state")) for s in sinks],
                           [(i["index"], vol_pct(i), i.get("mute"), i.get("sink")) for i in inputs],
                           [(s["name"], vol_pct(s), s.get("mute")) for s in sources], dsink, dsrc, self.show_all_ports])
         if sig == self._sig:
             return
         self._sig = sig
         self._fill_outputs(sinks, dsink)
-        self._fill_apps(inputs, sinks)
+        self._fill_apps(inputs, sinks, dsink)
         self._fill_inputs(sources, dsrc)
 
     def _clear(self, box, keep=1):
@@ -137,32 +154,47 @@ class AudioPage(ui.Page):
         s.connect("value-changed", lambda w: self._dragging and on_set(w.get_value()))
         return s
 
+    def _mute(self, obj, cmd, target, icons="🔇🔈"):
+        m = Gtk.ToggleButton(label=icons[0] if obj.get("mute") else icons[1])
+        m.set_active(bool(obj.get("mute")))
+        m.set_size_request(46, -1)  # emoji widths differ; this keeps the sliders lined up
+        m.set_tooltip_text("Unmute" if obj.get("mute") else "Mute")
+        m.connect("toggled", lambda _w: su.run(["pactl", cmd, str(target), "toggle"]))
+        return m
+
+    def _icon(self, emoji):
+        l = ui.label(emoji, "h", x=0.5)
+        l.set_size_request(26, -1)
+        return l
+
+    def _device_row(self, s, current, group, on_pick, kind, note=""):
+        """One output or microphone: pick it, its name, volume, mute. Returns (row, radio group)."""
+        n = s["name"]
+        name, icon = nice(s)
+        rb = Gtk.RadioButton.new_from_widget(group)
+        rb.set_active(n == current)
+        rb.connect("toggled", lambda w: w.get_active() and on_pick(n))
+        text = [one_line(name, "b")] + ([ui.label(note, "dim", "small")] if note else [])
+        names = ui.vbox(*text, gap=0)
+        names.set_valign(Gtk.Align.CENTER)
+        row = Gtk.Box(spacing=10)
+        row.pack_start(rb, False, False, 0)
+        row.pack_start(self._icon(icon), False, False, 0)
+        row.pack_start(names, True, True, 0)
+        row.pack_end(self._mute(s, f"set-{kind}-mute", n, "🔇🔈" if kind == "sink" else "🚫🎙"), False, False, 0)
+        row.pack_end(self._slider(vol_pct(s), lambda v: self._vol(f"set-{kind}-volume", n, v)), False, False, 0)
+        return row, group or rb
+
     def _fill_outputs(self, sinks, dsink):
         b = self.out_box
         self._clear(b)
         real = [s for s in sinks if s["name"] != JDSP_SINK]
-        hidden = [s for s in real if re.search(r"HDMI / DisplayPort \d", s.get("description", ""))
-                  and s.get("state") == "SUSPENDED" and s["name"] != dsink]
+        hidden = [s for s in real if unused_port(s, dsink)]
         group = None
         for s in real:
             if s in hidden and not self.show_all_ports:
                 continue
-            name, icon = nice(s)
-            rb = Gtk.RadioButton.new_from_widget(group)
-            group = group or rb
-            rb.set_active(s["name"] == dsink)
-            rb.connect("toggled", lambda w, n=s["name"]: w.get_active() and self.set_default_sink(n))
-            row = Gtk.Box(spacing=10)
-            row.pack_start(rb, False, False, 0)
-            row.pack_start(ui.label(icon, "h"), False, False, 0)
-            row.pack_start(ui.vbox(ui.label(name, "b"), ui.label(s.get("state", "").lower(), "dim", "small"), gap=0),
-                           True, True, 0)
-            mute = Gtk.ToggleButton(label="🔇" if s.get("mute") else "🔈")
-            mute.set_active(bool(s.get("mute")))
-            mute.connect("toggled", lambda w, n=s["name"]: su.run(["pactl", "set-sink-mute", n, "toggle"]))
-            row.pack_end(mute, False, False, 0)
-            row.pack_end(self._slider(vol_pct(s), lambda v, n=s["name"]: self._vol("set-sink-volume", n, v)),
-                         False, False, 0)
+            row, group = self._device_row(s, dsink, group, self.set_default_sink, "sink", STATES.get(s.get("state"), ""))
             b.pack_start(row, False, False, 0)
         if hidden:
             t = Gtk.CheckButton(label=f"Show {len(hidden)} unused HDMI/DisplayPort outputs")
@@ -186,13 +218,12 @@ class AudioPage(ui.Page):
         self._sig = None
         self.refresh()
 
-    def _fill_apps(self, inputs, sinks):
+    def _fill_apps(self, inputs, sinks, dsink):
         b = self.app_box
         self._clear(b)
         if not inputs:
             b.pack_start(ui.label("Nothing is playing right now.", "dim"), False, False, 0)
-        opts = [(str(s["index"]), nice(s)[0]) for s in sinks
-                if not (re.search(r"HDMI / DisplayPort \d", s.get("description", "")) and s.get("state") == "SUSPENDED")]
+        opts = [(str(s["index"]), nice(s)[0]) for s in sinks if not unused_port(s, dsink)]
         for i in inputs:
             p = i.get("properties") or {}
             name = p.get("application.name") or p.get("media.name") or "App"
@@ -201,14 +232,11 @@ class AudioPage(ui.Page):
             icon = p.get("application.icon_name")
             row.pack_start(Gtk.Image.new_from_icon_name(icon or "audio-x-generic", Gtk.IconSize.LARGE_TOOLBAR),
                            False, False, 0)
-            row.pack_start(ui.vbox(ui.label(name, "b"), ui.label(media[:60], "dim", "small"), gap=0), True, True, 0)
+            row.pack_start(ui.vbox(one_line(name, "b"), one_line(media, "dim", "small"), gap=0), True, True, 0)
             where = ui.combo(opts, str(i.get("sink")),
                              lambda v, idx=i["index"]: su.run(["pactl", "move-sink-input", str(idx), v]))
             row.pack_end(where, False, False, 0)
-            mute = Gtk.ToggleButton(label="🔇" if i.get("mute") else "🔈")
-            mute.set_active(bool(i.get("mute")))
-            mute.connect("toggled", lambda w, idx=i["index"]: su.run(["pactl", "set-sink-input-mute", str(idx), "toggle"]))
-            row.pack_end(mute, False, False, 0)
+            row.pack_end(self._mute(i, "set-sink-input-mute", i["index"]), False, False, 0)
             row.pack_end(self._slider(vol_pct(i), lambda v, idx=i["index"]: self._vol("set-sink-input-volume", idx, v)),
                          False, False, 0)
             b.pack_start(row, False, False, 0)
@@ -221,21 +249,7 @@ class AudioPage(ui.Page):
         for s in sources:
             if s["name"].endswith(".monitor") or s.get("monitor_source"):
                 continue
-            name, icon = nice(s)
-            rb = Gtk.RadioButton.new_from_widget(group)
-            group = group or rb
-            rb.set_active(s["name"] == dsrc)
-            rb.connect("toggled", lambda w, n=s["name"]: w.get_active() and su.run(["pactl", "set-default-source", n]))
-            row = Gtk.Box(spacing=10)
-            row.pack_start(rb, False, False, 0)
-            row.pack_start(ui.label(icon, "h"), False, False, 0)
-            row.pack_start(ui.label(name, "b"), True, True, 0)
-            mute = Gtk.ToggleButton(label="🚫" if s.get("mute") else "🎙")
-            mute.set_active(bool(s.get("mute")))
-            mute.connect("toggled", lambda w, n=s["name"]: su.run(["pactl", "set-source-mute", n, "toggle"]))
-            row.pack_end(mute, False, False, 0)
-            row.pack_end(self._slider(vol_pct(s), lambda v, n=s["name"]: self._vol("set-source-volume", n, v)),
-                         False, False, 0)
+            row, group = self._device_row(s, dsrc, group, lambda n: su.run(["pactl", "set-default-source", n]), "source")
             b.pack_start(row, False, False, 0)
         b.show_all()
 
@@ -254,39 +268,52 @@ class AudioPage(ui.Page):
 
     def _fill_codecs(self, sinks, cards):
         b = self.codec_box
-        self._clear(b, 0)
-        chips = ac.parse_hda(self._read_hda())
-        if chips:
-            b.pack_start(ui.label("Sound chip: " + ", ".join(chips), "dim", "small"), False, False, 0)
+        self._clear(b, 2)  # keep the title and the line under it
         bt = {(c.get("properties") or {}).get("api.bluez5.address"): c
               for c in cards if str(c.get("name", "")).startswith("bluez_card.")}
-        real = [s for s in sinks if s.get("name") != JDSP_SINK]
-        if not real:
+        if sinks:
+            grid = Gtk.Grid(column_spacing=48, row_spacing=8, halign=Gtk.Align.START)  # stay together on wide screens
+            for col, head in enumerate(("Output", "Codec", "Format")):
+                grid.attach(ui.label(head, "dim", "small"), col, 0, 1, 1)
+            for n, s in enumerate(sinks, 1):
+                self._codec_row(grid, n, s, bt)
+            b.pack_start(grid, False, False, 0)
+        else:
             b.pack_start(ui.label("No outputs detected.", "dim"), False, False, 0)
-            return b.show_all()
-        for s in real:
-            name, icon = nice(s)
-            fmt = ac.pretty_format(s.get("sample_specification", ""))
-            props = s.get("properties") or {}
-            card = bt.get(props.get("api.bluez5.address"))
-            if card is None and str(s.get("name", "")).startswith("bluez_") and len(bt) == 1:
-                card = next(iter(bt.values()))
-            if card is not None:
-                codec = ac.codec_name(card.get("active_profile")) or "—"
-                note = ac.quality_note(codec)
-                others = [c for c in ac.available_codecs(card.get("profiles")) if c != codec]
-                detail = f"<b>codec: {codec}</b>" + (f" — {note}" if note else "")
-                detail += f"  ·  {fmt}" if fmt else ""
-                if others:
-                    detail += "  ·  also supports: " + ", ".join(others)
-            else:
-                detail = fmt or "format unknown"
-            row = ui.vbox(ui.label(f"{icon} {name}", "b"), ui.label(detail, "dim", "small", wrap=True, markup=True), gap=0)
-            b.pack_start(row, False, False, 0)
-        b.pack_start(ui.label("Bluetooth codec is set by the headphones and the connection. To force one, change the "
-                              "device's profile in your Bluetooth/PipeWire settings.", "dim", "small", wrap=True),
-                     False, False, 0)
+        if any(s["name"].startswith("bluez_") for s in sinks):
+            b.pack_start(ui.label("Your headphones and the connection pick the Bluetooth codec. To force one, change the "
+                                  "device's profile in your Bluetooth/PipeWire settings.", "dim", "small", wrap=True),
+                         False, False, 0)
+        chips = ac.parse_hda(self._read_hda())
+        if chips:
+            b.pack_start(ui.label(("Sound chips: " if len(chips) > 1 else "Sound chip: ") + ", ".join(chips),
+                                  "dim", "small", wrap=True), False, False, 0)
         b.show_all()
+
+    def _codec_row(self, grid, n, s, bt):
+        name, icon = nice(s)
+        props = s.get("properties") or {}
+        codec, note, others = "—", "", []
+        if s["name"].startswith("bluez_"):
+            card = bt.get(props.get("api.bluez5.address")) or (next(iter(bt.values())) if len(bt) == 1 else {})
+            codec = ac.active_codec(card, props.get("api.bluez5.codec", "")) or "Unknown"
+            note = ac.quality_note(codec)
+            others = [c for c in ac.available_codecs(card.get("profiles")) if c != codec]
+        elif s["name"].startswith("alsa_"):
+            codec = "Not needed (wired)"
+        title = Gtk.Box(spacing=8)
+        title.pack_start(self._icon(icon), False, False, 0)
+        names = [one_line(name, "b")]
+        if others:
+            names.append(ui.label("Also supports " + ", ".join(others), "dim", "small", wrap=True))
+        title.pack_start(ui.vbox(*names, gap=0), True, True, 0)
+        cell = ui.vbox(ui.label(codec, "b" if s["name"].startswith("bluez_") else "dim"), gap=0)
+        if note:
+            cell.pack_start(ui.label(note, "dim", "small"), False, False, 0)
+        fmt = ui.label(ac.pretty_format(s.get("sample_specification", "")) or "Unknown")
+        for col, w in enumerate((title, cell, fmt)):
+            w.set_valign(Gtk.Align.START)
+            grid.attach(w, col, n, 1, 1)
 
     # ------------------------------------------------------------ JamesDSP
     def _build_fx(self):

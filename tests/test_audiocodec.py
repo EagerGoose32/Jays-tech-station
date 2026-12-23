@@ -27,6 +27,25 @@ class Codecs(unittest.TestCase):
         self.assertEqual(ac.codec_name("headset-head-unit-msbc"), "mSBC (call)")
         self.assertEqual(ac.codec_name("off"), "")
 
+    def test_bare_profile_is_the_best_codec(self):
+        """PipeWire names the headphones' top codec plain 'a2dp-sink'; only the description says which it is."""
+        card = {"active_profile": "a2dp-sink", "profiles": {
+            "off": {"description": "Off", "available": True},
+            "a2dp-sink-sbc": {"description": "High Fidelity Playback (A2DP Sink, codec SBC)", "available": True},
+            "a2dp-sink-aptx_hd": {"description": "High Fidelity Playback (A2DP Sink, codec aptX HD)", "available": False},
+            "a2dp-sink": {"description": "High Fidelity Playback (A2DP Sink, codec LDAC)", "available": True},
+            "headset-head-unit": {"description": "Headset Head Unit (HSP/HFP, codec mSBC)", "available": True}}}
+        self.assertEqual(ac.active_codec(card), "LDAC")
+        self.assertEqual(ac.available_codecs(card["profiles"]), ["SBC", "LDAC"])  # aptX HD: available is false
+        self.assertEqual(ac.active_codec({**card, "active_profile": "headset-head-unit"}), "mSBC (call)")
+        self.assertEqual(ac.active_codec({**card, "active_profile": "off"}), "")
+        self.assertEqual(ac.active_codec({}), "")
+
+    def test_codec_id_fallback(self):
+        self.assertEqual(ac.codec_name("a2dp-sink", "", "ldac"), "LDAC")   # description missing or translated
+        self.assertEqual(ac.codec_name("a2dp-sink", "(A2DP Sink, codec aptX-LL)"), "aptX LL")
+        self.assertEqual(ac.codec_name("a2dp-sink", "(A2DP Sink, codec Shiny New)"), "Shiny New")
+
     def test_available(self):
         profiles = {"a2dp-sink-sbc": {"available": "yes"}, "a2dp-sink-aac": {"available": "yes"},
                     "a2dp-sink-ldac": {"available": "no"}, "headset-head-unit": {"available": "yes"},
