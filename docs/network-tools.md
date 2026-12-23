@@ -67,3 +67,26 @@ card, your own traffic is one encrypted tunnel.
 Station writes the pcap itself). Unlike the lists, a .pcap holds the packets themselves, so be careful who you send it to.
 
 It sends nothing and uploads nothing.
+
+## Pentest
+
+Look-only security tools for a network you own or are allowed to test. The whole tab is locked behind one checkbox —
+*I own these systems, or I have written permission to test them.* That box is the only gate: Tech Station doesn't test
+which network you're on, and it stays how you left it, even after a restart. It's an authorization check, not a
+liability disclaimer — the thing that actually matters is whether you're allowed to test the target, and only you know
+that. Everything here connects and reads; nothing logs in, guesses passwords, or sends an exploit.
+
+**Scan ports** finds what's listening — on everything on your network, on your public address (this one asks an outside
+server for your address, and a home router usually hides what's behind it), or on a specific address you type. It names
+each service from its port and banner, and flags the ones worth a look: plaintext services (Telnet, FTP, plain HTTP)
+and things you rarely want reachable (RDP, VNC, exposed databases, SMB). It runs a full **connect** scan — no admin
+rights, works everywhere, and the target logs it as a normal connection. The Method box explains the quieter scans
+(half-open SYN, stealth FIN) and what they'd cost; those need nmap and admin rights, which this build doesn't drive.
+
+**Encryption (TLS)** opens a secure connection to a site or one of your own https devices and reports the protocol,
+cipher and certificate: expired, self-signed, name mismatch, weak protocol, or expiring soon.
+
+**My Wi-Fi** reads the security of the network this PC is on: open, WEP (broken), old WPA, TKIP, or WPA2/WPA3.
+
+Scanning or probing systems you don't own or aren't allowed to test is illegal in most places. A checkbox doesn't
+change that — it just records that the choice, and the responsibility, are yours.

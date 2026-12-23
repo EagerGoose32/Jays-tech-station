@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.11.0
+- New **Pentest** tab (Wireless): scan your own network for open ports and risky/plaintext services, check any site or device's TLS certificate and encryption, and read your Wi-Fi's security. Look-only — it connects and reads, never logs in or attacks. Locked behind one box: you confirm you own the systems or are allowed to test them
+- Packet sniffer: **open a saved .pcap** in the Packets tab
+
 ## 3.10.0
 - Packet sniffer: a Packets tab that reads the packets themselves on your own network, explained in plain English, with search, whole conversations and raw bytes. Off until you switch on "This is my own network"
 
