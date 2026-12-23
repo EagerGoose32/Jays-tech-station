@@ -45,6 +45,12 @@ class Broadcast(unittest.TestCase):
         self.assertEqual(self.model(), ("Unnamed device", "other"))
         self.assertEqual(self.model(mfg={0: [1]})[0], "Unnamed device")  # a borrowed number proves nothing
 
+    def test_it_says_what_it_is(self):
+        self.assertEqual(self.model(mfg={0x75: [1]}, Appearance=5 << 6), ("Samsung TV or streamer", "tv"))
+        self.assertEqual(self.model(Class=0x20C), ("Phone", "phone"))
+        self.assertEqual(self.model(mfg={0x4C: [0x0C, 1, 0]}, Appearance=1 << 6)[0], "Apple device")
+        self.assertEqual(self.model(data={"FEF3": [1]}, Appearance=1 << 6)[0], "Android phone or tablet")
+
     def test_a_real_name_always_wins(self):
         self.assertEqual(self.model(Name="Kitchen", mfg={0x75: [1]})[0], "Kitchen")
 

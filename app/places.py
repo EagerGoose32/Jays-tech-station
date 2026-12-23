@@ -114,7 +114,8 @@ def all_places():
 
 # Settings that say where you've been: your spot, routers by Wi-Fi name, networks you called yours, signal walks, names you
 # gave devices, and where your headphones were. A new setting like that belongs here too.
-TRACES = {"wd_home": None, "safety_gw": {}, "my_networks": [], "walk_spots": [], "lan_names": {}, "headphones_seen": {}}
+TRACES = {"wd_home": None, "safety_gw": {}, "my_networks": [], "walk_spots": [], "lan_names": {}, "air_names": {},
+          "headphones_seen": {}}
 
 
 def forget_everything(tiles):

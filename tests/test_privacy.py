@@ -279,7 +279,7 @@ class Places(Base):
         copy = os.path.join(self.dir, "copy.db")
         os.makedirs(tiles)
         places.learn(40.0, -74.0, [ap(1), ap(2)], "a")
-        self.conf.update(wd_home={"lat": 40.0}, safety_gw={"Hotel": "aa:bb"}, my_networks=["aa:bb"], lan_names={"aa:bb": "TV"},
+        self.conf.update(wd_home={"lat": 40.0}, safety_gw={"Hotel": "aa:bb"}, my_networks=["aa:bb"], lan_names={"aa:bb": "TV"}, air_names={"aa:bb": "TV"},
                          walk_spots=[{"ssid": "Hotel"}], headphones_seen={"x": 1}, accent="red",
                          weather_place={"name": "Town", "lat": 40.0, "lon": -74.0})
         real = wd.connect

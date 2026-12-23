@@ -7,6 +7,7 @@ import time
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 import adb
+import devnames as dn
 import gadgets as gd
 import mapview
 import sysutil as su
@@ -1016,7 +1017,7 @@ class WardrivePage(ui.Page):
     def _fill_live(self):
         q = self.filter.get_text().strip().lower()
         self.store.clear()
-        t = time.time()
+        t, called = time.time(), dn.saved()
         for n in self.live.values():
             if t - n["seen"] > 45:
                 continue
@@ -1029,7 +1030,7 @@ class WardrivePage(ui.Page):
             if self.f_open.get_active() and sec not in ("Open", "OWE"):
                 continue
             maker = wd.maker(n)
-            name = n.get("ssid") or ("(hidden)" if kind == "WIFI" else "(no name)")
+            name = dn.title(n, called.get(n["mac"]))
             if q and q not in name.lower() and q not in n["mac"] and q not in maker.lower():
                 continue
             pct = max(0, min(100, int((n.get("rssi", -100) + 95) * 100 / 60)))

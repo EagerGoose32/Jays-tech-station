@@ -97,6 +97,18 @@ def sibling(n, named):
     return min(near)[1] if near else ""
 
 
+def named_boxes(rows):
+    """What sibling() needs, from [(device, its flag or None)]."""
+    out = []
+    for n, _f in rows:
+        if n["type"] == "WIFI" and n.get("ssid"):
+            try:
+                out.append((*_split(n["mac"]), n.get("channel"), n["ssid"]))
+            except ValueError:
+                pass
+    return out
+
+
 def bands(devs):
     """'2.4 GHz ch 6 · 5 GHz ch 48, 153'"""
     by = {}
@@ -134,13 +146,7 @@ class Sorter:
         {key, title, sub, level, devs, new, flag}."""
         if self.began is None and rows:
             self.began = now
-        named = []
-        for n, _f in rows:
-            if n["type"] == "WIFI" and n.get("ssid"):
-                try:
-                    named.append((*_split(n["mac"]), n.get("channel"), n["ssid"]))
-                except ValueError:
-                    pass
+        named = named_boxes(rows)
         out = {}
         for n, f in rows:
             lvl = self._remember((n["mac"], n["type"]), n, now)
@@ -150,6 +156,8 @@ class Sorter:
             if f:
                 title = f["hits"][0].label
                 key = ("flag", n["mac"], n["type"])
+            elif n.get("called"):  # you named it, so it gets a row to itself
+                title, key = n["called"], ("named", n["mac"], n["type"])
             elif wifi and not title:
                 box = sibling(n, named)
                 title, key = "Hidden network", ("hidden", box or n["mac"])
@@ -184,7 +192,7 @@ class Sorter:
         else:
             bits = [f"looks like the same box as {r['box']}" if r["box"] else "",
                     f"{len(devs)} signals" if len(devs) > 1 else "", bands(devs)]
-        if r["flag"]:
+        if r["flag"] or n.get("called"):
             bits = [f"\"{n['ssid']}\"" if n.get("ssid") else ""] + bits
         return " · ".join(b for b in bits + [maker] if b)
 

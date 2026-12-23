@@ -361,6 +361,13 @@ class Sorting(unittest.TestCase):
         self.assertIn("2 signals · 5 GHz ch 36, 48", got["wifi"][0]["sub"])
         self.assertEqual(sorted(r["box"] for r in got["hidden"]), ["", "Inn"])  # the other one is on another channel
 
+    def test_a_name_you_gave_gets_its_own_row(self):
+        a, b = self.net("Inn", "00:19:92:00:00:0a"), dict(self.net("Inn", "00:19:92:00:01:0a"), called="Lobby box")
+        got = so.Sorter().sort([(a, None), (b, None)], now=100)["wifi"]
+        self.assertEqual({r["title"]: len(r["devs"]) for r in got}, {"Inn": 1, "Lobby box": 1})
+        self.assertIn('"Inn"', next(r["sub"] for r in got if r["title"] == "Lobby box"))
+        self.assertEqual(len(hr.around([a, b], {}, "lobby", 100)), 1)
+
     def test_closest_first_without_the_jitter(self):
         s = so.Sorter()
         order = lambda a, b, t: [r["title"] for r in s.sort([  # noqa: E731
