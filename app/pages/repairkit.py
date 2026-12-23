@@ -14,7 +14,7 @@ import sysutil as su
 import ui
 
 KIT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kit")
-KIT_FILES = ("station-diag.py", "station-diag.sh", "station-diag.ps1", "Diagnose.cmd", "README.txt")
+KIT_FILES = ("station-diag.py", "checkup.py", "station-diag.sh", "station-diag.ps1", "Diagnose.cmd", "README.txt")
 
 
 def kit_folder():

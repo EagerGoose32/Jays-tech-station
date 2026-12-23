@@ -35,7 +35,9 @@ fee still applies when they decline the repair. Every quote and invoice applies 
 
 Toolkit stick → *Put the kit on the stick*. On a client's Windows PC: open the stick's kit folder,
 double-click **Diagnose.cmd**, say Yes. It only reads; nothing is installed or changed. On a PC that
-won't boot: boot a live Linux from the stick and run `bash station-diag.sh`. Reports land in the kit's
+won't boot: boot a live Linux from the stick and run `bash station-diag.sh`. Add `--checkup` to also work the PC hard for
+3 minutes (heat, speed, memory and processor errors): run it before and after a cleaning and the report says things like
+"11°C cooler under load". Charger in first, and never on a PC whose drive is dying: rescue the files first. Reports land in the kit's
 `reports` folder.
 
 It checks drives (SMART), RAM, battery wear, temperatures, **BitLocker**, start-up time, apps that start

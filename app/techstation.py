@@ -31,10 +31,11 @@ except (ValueError, ImportError):
 
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
+import longterm  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.14.1"
+VERSION = "3.15.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -774,7 +775,8 @@ class App(Gtk.Application):
         self.tray = None
         self.pages = []
         self.embeds = {}
-        self.vitals, self._noting = vitals.History(), False  # the Health page's last hour
+        self.vitals, self._noting = vitals.History(longterm.Diary()), False  # what the Health page remembers
+        self._saved = self._warned = 0
         show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
         show.connect("activate", lambda _a, v: self.win and self.open_page(v.get_string()))
         self.add_action(show)
@@ -911,11 +913,34 @@ class App(Gtk.Application):
 
     def _note_vitals(self):
         """Every few seconds, tray or not: temperatures, CPU and memory for the Health page's graphs."""
-        if not self._noting:
-            self._noting = True
-            su.background(self.vitals.take, lambda r: (setattr(self, "_noting", False),
-                                                       isinstance(r, Exception) and print("vitals:", r)))
+        if self._noting:
+            return True
+        self._noting = True
+
+        def work():
+            self.vitals.take()
+            if time.time() - self._saved > 600:
+                self._saved = time.time()
+                self.vitals.diary.save()
+
+        def done(r):
+            self._noting = False
+            if isinstance(r, Exception):
+                print("vitals:", r)
+            elif self.vitals.full and time.time() - self._warned > 900:
+                self._warned = time.time()
+                self._memory_warning()
+        su.background(work, done)
         return True
+
+    def _memory_warning(self):
+        """Before Linux starts closing things: say who's holding the memory while there's still time to save."""
+        import apps
+        big = apps.top(self.vitals.apps[-1][1], 1, 3) if self.vitals.apps else []
+        self.notify("jays-tech-station-memory", "Memory is almost full",
+                    "Save your work and close something, or Linux will pick an app and close it for you. Biggest: " +
+                    ", ".join(f"{n} ({su.human(b)})" for n, b in big) + "." if big else
+                    "Save your work and close something, or Linux will pick an app and close it for you.", page="health")
 
     # ------------------------------------------------------------ new versions
     def _update_tick(self):
@@ -1047,6 +1072,10 @@ class App(Gtk.Application):
                     p.shutdown()
                 except Exception as e:  # noqa: BLE001
                     print("shutdown", getattr(p, "id", "?"), e)
+        try:
+            self.vitals.diary.save()
+        except OSError as e:
+            print("health history:", e)
         ds4 = self.embeds.get("ds4_win")
         if ds4 and hasattr(ds4, "flush"):
             ds4.flush()

@@ -50,9 +50,11 @@ class Pile:
         f = self.items.get(key)
         if f is None:
             self.items[key] = {"key": key, "first": when, "last": when, "count": 1, "level": level, "title": title,
-                               "detail": detail, "page": page, "raw": raw}
+                               "detail": detail, "page": page, "raw": raw, "times": [when] if when else []}
         else:
             f["count"] += 1
+            if when is not None:
+                f["times"] = (f["times"] + [when])[-50:]
             if when is not None and (f["last"] is None or when >= f["last"]):
                 f.update(last=when, raw=raw)
 

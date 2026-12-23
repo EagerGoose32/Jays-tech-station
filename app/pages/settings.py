@@ -11,6 +11,7 @@ import sys
 from gi.repository import Gtk
 
 import layout
+import longterm
 import sysutil as su
 import ui
 import updates
@@ -25,13 +26,14 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
          ("ffmpeg", "Capture"), ("mpv", "Capture preview"), ("rsync", "Backups"), ("ufw", "Firewall"),
          ("timeshift", "System snapshots")]
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
-                ("scanlab", "Scan Lab: something spotted nearby"), ("update", "New version of Tech Station")]
+                ("scanlab", "Scan Lab: something spotted nearby"), ("memory", "Memory is almost full"),
+                ("update", "New version of Tech Station")]
 
 
 def data_places():
     return [("Settings", su.CONF_PATH), ("Wardriving database", os.path.join(su.HOME, ".local", "share", "jays-tech-station",
                                                                             "wardrive.db")),
-            ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
+            ("Health history", longterm.FILE), ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
             ("Wipe certificates", su.repair_dir("Wipes")), ("Client diagnostics", su.repair_dir("Diagnostics")),
             ("Wardriving exports", os.path.join(su.HOME, "Documents", "Wardriving")),
             ("Captures", os.path.join(su.HOME, "Videos", "Capture")),

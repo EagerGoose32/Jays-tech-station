@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Repair kit diagnostics (Linux live USB). Read-only: it looks, it never changes anything.
-Writes reports/<date>_<machine>.json (+ .txt) next to this file, for Tech Station's job report."""
+Writes reports/<date>_<machine>.json (+ .txt) next to this file, for Tech Station's job report.
+
+  --checkup         also run the 3-minute checkup (checkup.py, next to this file): works the PC hard to see how it copes
+  --checkup-file F  add a checkup that was already run        --out DIR  write the report there instead"""
 import datetime
 import glob
 import json
@@ -9,6 +12,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "reports")
@@ -33,7 +37,8 @@ def gb(n):
     return round(n / 1e9, 1)
 
 
-def main():
+def main(argv=()):
+    argv = list(argv)
     r = {"tool": "station-diag", "version": 2, "source": "linux-live",
          "when": datetime.datetime.now().isoformat(timespec="seconds"), "findings": []}
     dmi = "/sys/class/dmi/id/"
@@ -133,7 +138,24 @@ def main():
         r["findings"].append(f"Running hot at idle ({max(t['c'] for t in hot)}°C): clean the fans, redo thermal paste.")
     if r["ram"]["total_gb"] and r["ram"]["total_gb"] < 7.5:
         r["findings"].append(f"Only {r['ram']['total_gb']} GB of RAM: Windows 10/11 will be sluggish; 16 GB recommended.")
-    out = OUT
+    if "--checkup-file" in argv:
+        with open(argv[argv.index("--checkup-file") + 1]) as f:
+            r["checkup"] = json.load(f)
+    elif "--checkup" in argv:
+        sys.path.insert(0, HERE)
+        import checkup
+        if checkup.plugged_in():
+            print("Running the 3-minute checkup. The fans will get loud, that's the point.")
+            r["checkup"] = checkup.run(tell=lambda phase, left, now: print(
+                f"\r  {checkup.NAMES[phase]:22} {max(0, left):4.0f} s left  {now['c']:.0f}°C  " if now.get("c") else
+                f"\r  {checkup.NAMES[phase]:22} {max(0, left):4.0f} s left        ", end="", flush=True))
+            print()
+        else:
+            print("Skipping the checkup: it's on battery. Plug it in and run this again.")
+    for level, title, text in (r.get("checkup") or {}).get("findings") or []:
+        if level in ("bad", "warn"):
+            r["findings"].append(f"{title}. {text}")
+    out = argv[argv.index("--out") + 1] if "--out" in argv else OUT
     try:
         os.makedirs(out, exist_ok=True)
         open(os.path.join(out, ".w"), "w").close()
@@ -161,4 +183,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

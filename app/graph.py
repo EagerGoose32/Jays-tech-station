@@ -1,4 +1,4 @@
-"""A small line graph of the last hour, drawn with cairo. Point at it to read off any moment."""
+"""A small line graph over time, drawn with cairo. Point at it to read off any moment, click to pick one."""
 import math
 import time
 
@@ -20,17 +20,22 @@ def rgb(h):
 
 class LineGraph(Gtk.DrawingArea):
     """series: [(name, colour)]. Feed it with show_lines([[run, run…], …]), one list of runs per series,
-    where a run is [(when, value), …] and the space between two runs is left empty."""
+    where a run is [(when, value), …] and the space between two runs is left empty.
+    ticks: [(seconds ago, text)] along the bottom. clock: how a moment is written. on_pick(when): it was clicked."""
 
-    def __init__(self, series, lo, hi, unit, step, span=3600, mark=None, height=150):
+    def __init__(self, series, lo, hi, unit, step, span=3600, mark=None, height=150, ticks=None, clock="%H:%M:%S", on_pick=None, dots=False):
         super().__init__()
         self.series, self.lo, self.hi, self.unit, self.step, self.span, self.mark = series, lo, hi, unit, step, span, mark
         self.data, self.now, self.at = [[] for _s in series], time.time(), None
+        self.ticks, self.clock, self.on_pick, self.dots = ticks or [(3600, "1 hour ago"), (1800, "30 min ago"), (0, "now")], clock, on_pick, dots
+        self.marks, self.picked = [], None  # [(when, text)]: things that happened; the moment you clicked
+        self.empty = "Collecting… the line starts in a few seconds."
         self.set_size_request(-1, height)
-        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("draw", self._draw)
         self.connect("motion-notify-event", lambda _w, e: self._point(e.x))
         self.connect("leave-notify-event", lambda *_: self._point(None))
+        self.connect("button-press-event", lambda _w, e: self._click(e.x))
 
     def show_lines(self, data, now=None):
         self.data, self.now = data, now or time.time()
@@ -39,6 +44,14 @@ class LineGraph(Gtk.DrawingArea):
     def _point(self, x):
         self.at = x
         self.queue_draw()
+        return False
+
+    def _when(self, x):
+        return self.now - self.span * (1 - (x - LEFT) / max(1, self.get_allocated_width() - LEFT - RIGHT))
+
+    def _click(self, x):
+        if self.on_pick and any(self.data) and LEFT <= x <= self.get_allocated_width() - RIGHT:
+            self.on_pick(self._when(x))
         return False
 
     # ------------------------------------------------------------ where things go
@@ -73,9 +86,8 @@ class LineGraph(Gtk.DrawingArea):
             cr.stroke()
             self._text(cr, f"{v:g}{self.unit}", LEFT - 6, y, anchor=1.0)
             v += self.step
-        for mins, name in ((60, "1 hour ago"), (30, "30 min ago"), (0, "now")):
-            x = self._x(self.now - mins * 60)
-            self._text(cr, name, x, bottom + 13, anchor={60: 0.0, 30: 0.5, 0: 1.0}[mins])
+        for ago, name in self.ticks:
+            self._text(cr, name, self._x(self.now - ago), bottom + 13, anchor=0.0 if ago == self.span else 1.0 if not ago else 0.5)
         if self.mark:
             value, name = self.mark
             y = math.floor(self._y(value)) + 0.5
@@ -87,7 +99,7 @@ class LineGraph(Gtk.DrawingArea):
             cr.set_dash([])
             self._text(cr, name, right + 6, y)
         if not any(self.data):
-            self._text(cr, "Collecting… the line starts in a few seconds.", (LEFT + right) / 2, (TOP + bottom) / 2, anchor=0.5)
+            self._text(cr, self.empty, (LEFT + right) / 2, (TOP + bottom) / 2, anchor=0.5)
             return False
         cr.save()
         cr.rectangle(LEFT, 0, right - LEFT + 6, height)
@@ -103,7 +115,25 @@ class LineGraph(Gtk.DrawingArea):
                 if len(run) == 1:
                     cr.line_to(self._x(run[0][0]), self._y(run[0][1]))
                 cr.stroke()
+                for t, val in run if self.dots else []:
+                    cr.arc(self._x(t), self._y(val), 3, 0, 2 * math.pi)
+                    cr.fill()
         cr.restore()
+        for t, _text in self.marks:  # little flags on the bottom line
+            if 0 <= self.now - t <= self.span:
+                x = self._x(t)
+                cr.set_source_rgb(*rgb(INK))
+                cr.move_to(x, bottom - 9)
+                cr.line_to(x - 5, bottom)
+                cr.line_to(x + 5, bottom)
+                cr.fill()
+        if self.picked is not None and 0 <= self.now - self.picked <= self.span:
+            x = math.floor(self._x(self.picked)) + 0.5
+            cr.set_line_width(1)
+            cr.set_source_rgb(*rgb(INK))
+            cr.move_to(x, TOP)
+            cr.line_to(x, bottom)
+            cr.stroke()
         if self.at is not None and LEFT <= self.at <= right:
             self._readout(cr, bottom, right)
         return False
@@ -120,7 +150,7 @@ class LineGraph(Gtk.DrawingArea):
         return out
 
     def _readout(self, cr, bottom, right):
-        when = self.now - self.span * (1 - (self.at - LEFT) / (right - LEFT))
+        when = self._when(self.at)
         hits = self.nearest(when, max(30, self.span / 60))
         if not hits:
             return
@@ -144,7 +174,7 @@ class LineGraph(Gtk.DrawingArea):
         cr.fill_preserve()
         cr.set_source_rgb(*rgb("#3d3843"))
         cr.stroke()
-        self._text(cr, time.strftime("%H:%M:%S", time.localtime(hits[0][2])), bx + 10, TOP + 13)
+        self._text(cr, time.strftime(self.clock, time.localtime(hits[0][2])), bx + 10, TOP + 13)
         for i, (name, colour, _t, v) in enumerate(hits):
             y = TOP + 31 + 18 * i
             cr.rectangle(bx + 10, y - 1, 10, 2)
@@ -152,6 +182,9 @@ class LineGraph(Gtk.DrawingArea):
             cr.fill()
             self._text(cr, name, bx + 26, y)
             self._text(cr, f"{v:.0f}{self.unit}", bx + w - 10, y, INK, 1.0)
+        close = min(self.marks, key=lambda m: abs(self._x(m[0]) - self.at), default=None)
+        if close and abs(self._x(close[0]) - self.at) <= 8:
+            self._text(cr, "▲ " + close[1], min(max(self.at, LEFT + 90), right - 90), bottom - 18, INK, 0.5)
 
 
 def key(name, colour):

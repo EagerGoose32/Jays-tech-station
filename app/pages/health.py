@@ -1,5 +1,6 @@
-"""Health page. Overview: what went wrong lately, live temperatures and their last hour, crash protection.
-Details: CPU and memory over the last hour, every sensor, and the apps using the most memory."""
+"""Health page. Overview: what went wrong lately, live temperatures and their last hour, what's holding it back, crash
+protection. Details: CPU and memory over the last hour, every sensor, and the apps using the most memory. Over time and Checkup are
+in healthtabs.py."""
 import glob
 import os
 import re
@@ -7,12 +8,15 @@ import time
 
 from gi.repository import GLib, Gtk
 
+import apps
 import graph
 import hwinfo
+import slowdown
 import sysutil as su
 import trouble
 import ui
 import vitals
+from pages import healthtabs as ht
 
 try:
     import psutil
@@ -55,7 +59,7 @@ def service_active(name):
     return out.strip() == "active"
 
 
-MARKS = {"bad": ("✖", "bad"), "warn": ("⚠", "warnc"), "info": ("ℹ", "dim"), "ok": ("✔", "ok")}
+MARKS = ht.MARKS
 LOOK_EVERY = 300  # seconds between looks at the logs while the page is open
 SHOW = 3          # findings shown before "Show all"
 
@@ -79,6 +83,11 @@ class HealthPage(ui.Page):
         self.more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         self.tabs.add_titled(self.over, "overview", "Overview")
         self.tabs.add_titled(self.more, "details", "Details")
+        self.time, self.check = ht.OverTime(self), ht.Checkup(self)
+        self.tabs.add_titled(self.time, "time", "Over time")
+        self.tabs.add_titled(self.check, "checkup", "Checkup")
+        self.tabs.connect("notify::visible-child-name", lambda *_: self._tab())
+        self.picked = None
         self.found, self.readable = [], True
         self.looking, self.looked, self.every, self.cleared = False, 0, False, False
         self._toggling, self._slow = False, 0
@@ -86,13 +95,17 @@ class HealthPage(ui.Page):
         self._tiles()
         self._trouble_card()
         self._temps_card()
+        self._slow_card()
         self._protection_card()
         self._busy_card()
         c, self.sensor_box = ui.card("Sensors")
         self.sensor_grid = Gtk.Grid(column_spacing=24, row_spacing=6)
         self.sensor_box.pack_start(self.sensor_grid, False, False, 0)
         self.more.pack_start(c, False, False, 0)
-        c, b = ui.card("Memory hogs", "Biggest RAM users right now.")
+        c, b = ui.card("Memory hogs", "Biggest RAM users right now, and any app that keeps growing. You get a notification before memory runs out.")
+        self.grow = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        b.pack_start(self.grow, False, False, 0)
+        self._grow_key = None
         self.hogs = Gtk.Grid(column_spacing=24, row_spacing=4)
         b.pack_start(self.hogs, False, False, 0)
         self.more.pack_start(c, False, False, 0)
@@ -142,22 +155,45 @@ class HealthPage(ui.Page):
             box, notes[hk] = graph.key(name, colour)
             keys.pack_start(box, False, False, 0)
         b.pack_start(keys, False, False, 0)
-        g = graph.LineGraph([(name, colour) for _h, name, colour in series], **k)
+        g = graph.LineGraph([(name, colour) for _h, name, colour in series], on_pick=self._pick, **k)
         b.pack_start(g, False, False, 0)
+        who = ui.hideable(ui.label("", "note", "small", wrap=True, sel=True))
+        b.pack_start(who, False, False, 0)
         where.pack_start(c, False, False, 0)
-        return g, [s[0] for s in series], notes, k["unit"]
+        return g, [s[0] for s in series], notes, k["unit"], who
 
     def _temps_card(self):
         self.graphs = [self._graph_card(
-            self.over, "Temperature, last hour", "Kept while Tech Station runs, in the tray too. Point at the line to see any "
-            "moment. Up to about 85°C is normal when it's working hard.",
+            self.over, "Temperature, last hour", "Kept while Tech Station runs, in the tray too. Click a moment to see "
+            "which apps were behind it. Up to about 85°C is normal when it's working hard.",
             [("cpu_t", "CPU", graph.BLUE), ("gpu_t", "Graphics card", graph.ORANGE)],
             lo=20, hi=100, unit="°", step=20, mark=(90, "hot"))]
 
     def _busy_card(self):
         self.graphs.append(self._graph_card(
-            self.more, "CPU and memory, last hour", "How much of each was in use.",
+            self.more, "CPU and memory, last hour", "How much of each was in use. Click a moment to see which apps.",
             [("cpu", "CPU", graph.BLUE), ("ram", "Memory", graph.ORANGE)], lo=0, hi=100, unit="%", step=25))
+
+    def _slow_card(self):
+        c, b = ui.card("Is it being held back?")
+        self.slow_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        b.pack_start(self.slow_box, False, False, 0)
+        self.over.pack_start(c, False, False, 0)
+        self._slow_key = None
+
+    def _fill_slow(self, h):
+        rows = []
+        for what, key in (("cpu", "cpu_slow"), ("gpu", "gpu_slow")):
+            if what == "gpu" and not h.lines("gpu_t"):
+                continue  # no graphics card that says anything
+            now = h.notes[-1][1].get(key) if h.notes else None
+            rows.append(slowdown.tell(what, now, slowdown.minutes(list(h.notes), key, vitals.EVERY)))
+        if rows != self._slow_key:
+            self._slow_key = rows
+            ht.clear(self.slow_box)
+            for r in rows:
+                self.slow_box.pack_start(ht.point(*r), False, False, 0)
+            self.slow_box.show_all()
 
     def _protection_card(self):
         c, b = ui.card("Crash protection")
@@ -183,6 +219,7 @@ class HealthPage(ui.Page):
     # ------------------------------------------------------------ what went wrong
     def shown(self):
         super().shown()
+        self._tab()
         if time.time() - self.looked > LOOK_EVERY:
             self.look()
 
@@ -263,12 +300,56 @@ class HealthPage(ui.Page):
         self.cleared = not self.cleared
         self._fill_found()
 
+    def _tab(self):
+        name = self.tabs.get_visible_child_name()
+        if name == "time":
+            self.time.fill()
+        elif name == "checkup":
+            self.check.fill()
+
+    def shutdown(self):
+        self.check.stop()
+
     # ------------------------------------------------------------ the last hour
+    def _pick(self, when):
+        """A moment on a graph was clicked: what was going on? Clicking it again lets go."""
+        got = self.app.vitals.at(when)
+        self.picked = None if got is None or (self.picked and abs(self.picked[0] - got[0]) < vitals.EVERY) else got
+        self._show_pick()
+
+    def _show_pick(self):
+        for g, _k, _n, _u, who in self.graphs:
+            g.picked = self.picked[0] if self.picked else None
+            g.queue_draw()
+            who.set_visible(bool(self.picked))
+        if not self.picked:
+            return
+        when, note, found = self.picked
+        bits = [f"{name} {note[k]:.0f}{u}" for k, name, u in (("cpu_t", "CPU", "°C"), ("cpu", "busy", "%"), ("gpu_t", "graphics card", "°C"),
+                                                             ("ram", "memory", "% full")) if note.get(k) is not None]
+        text = f"<b>{time.strftime('%H:%M:%S', time.localtime(when))}</b> · {', '.join(bits)}"
+        for by, word, fmt in ((0, "Busiest", lambda v: f"{v:.0f}%"), (1, "Most memory", su.human)):
+            rows = apps.top(found or {}, by, 4, 1 if by == 0 else 0)
+            text += f"\n{word}: " + (GLib.markup_escape_text(", ".join(f"{n} ({fmt(v)})" for n, v in rows)) or "nothing much")
+        for _t, what in [m for m in self._marks() if abs(m[0] - when) <= 60]:
+            text += f"\n▲ {GLib.markup_escape_text(what)}"
+        for *_x, who in self.graphs:
+            who.set_markup(text)
+
+    def _marks(self):
+        return [(t, f["title"]) for f in self.found for t in f["times"] if time.time() - t < vitals.KEEP]
+
     def _fill_graphs(self):
         h = getattr(self.app, "vitals", None)
         if h is None:
             return
-        for g, keys, notes, unit in self.graphs:
+        self._fill_slow(h)
+        self._fill_growing(h)
+        if self.picked and time.time() - self.picked[0] > vitals.KEEP:
+            self.picked = None
+            self._show_pick()
+        for g, keys, notes, unit, _who in self.graphs:
+            g.marks = self._marks()
             g.show_lines([h.lines(k) for k in keys])
             for k in keys:
                 top = h.peak(k)
@@ -289,7 +370,7 @@ class HealthPage(ui.Page):
         v, s, lv = self.tiles["gpu"]
         if g:
             v.set_text(f"{g['temp']}°C")
-            s.set_text(f"{g['util']}% busy · {g['power']} W")
+            s.set_text(f"{g['util']}% busy · {g['power']} W" + (f" · {g['used'] / 1024:.1f} of {g['total'] / 1024:.0f} GB used" if g.get("total") else ""))
             try:
                 lv.set_value(min(1, float(g["temp"]) / 95))
             except ValueError:
@@ -345,9 +426,27 @@ class HealthPage(ui.Page):
             self._fill_hogs()
             self.refresh_protection()
 
+    def _fill_growing(self, h):
+        rows = apps.growing(list(h.track))[:3]
+        if rows != self._grow_key:
+            self._grow_key = rows
+            ht.clear(self.grow)
+            for name, a, b, secs in rows:
+                self.grow.pack_start(ht.point("warn", f"{name} keeps growing: {su.human(a)} → {su.human(b)} in {ui.fmt_secs(secs)}",
+                                              "It may be leaking memory. Closing and reopening it gives the memory back."), False, False, 0)
+            self.grow.show_all()
+
     def _fill_hogs(self):
         for ch in self.hogs.get_children():
             self.hogs.remove(ch)
+        h = getattr(self.app, "vitals", None)
+        if h is not None and h.apps:  # helpers counted with their app
+            rows, total = apps.top(h.apps[-1][1], 1, 6, 10 * 2**20), psutil.virtual_memory().total if psutil else 16 * 2**30
+            for i, (n, size) in enumerate(rows):
+                self.hogs.attach(ui.label(n, "b"), 0, i, 1, 1)
+                self.hogs.attach(ui.label(su.human(size), "dim"), 1, i, 1, 1)
+                self.hogs.attach(ui.level(size / total * 2), 2, i, 1, 1)
+            return self.hogs.show_all()
         if not psutil:
             self.hogs.attach(ui.label("python3-psutil isn't installed", "dim"), 0, 0, 1, 1)
             return

@@ -13,6 +13,7 @@ to a shell:
   zram on|off                      compressed RAM swap
   earlyoom on|off                  kill the biggest app before a freeze
   smart DEV                        read drive health (smartctl -j), read-only
+  drive-log on|off                 the once-a-day, read-only note of how worn the built-in drives are
   write-iso DEV SERIAL SIZE ISO [big]          raw-write an image to a USB stick
   ventoy DEV SERIAL SIZE install|update [big]  Ventoy from /opt/ventoy
   format DEV SERIAL SIZE FS LABEL SCHEME [big] one partition, exfat|fat32|ntfs|ext4
@@ -671,6 +672,18 @@ def main(argv):
             print(json.dumps(json.loads(p.stdout), separators=(",", ":")))
         except ValueError:
             die("No health data from this drive.")
+
+    elif verb == "drive-log" and args in (["on"], ["off"]):
+        unit = "jays-tech-station-drivelog"
+        if not os.path.exists(f"/etc/systemd/system/{unit}.timer"):
+            die("That part isn't installed yet. Run install.sh again.")
+        if args == ["on"]:
+            run("systemctl", "enable", "--now", unit + ".timer")
+            run("systemctl", "start", unit + ".service")  # the first note right away
+            print("On. It takes a note once a day.")
+        else:
+            run("systemctl", "disable", "--now", unit + ".timer")
+            print("Off. The notes so far are kept.")
 
     elif verb in ("write-iso", "ventoy", "format", "wipe", "f3probe") and len(args) >= 3:
         big = args[-1] == "big"
