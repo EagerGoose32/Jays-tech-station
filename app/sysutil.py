@@ -145,13 +145,20 @@ def load_conf():
 _conf_lock = threading.RLock()
 
 
+def write_private(path, text):
+    """Replace a file in one go, readable by you alone (it's never readable by others, not even for a moment)."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def save_conf(cfg):
     os.makedirs(CONF_DIR, exist_ok=True)
     with _conf_lock:  # pages save from background threads too
-        tmp = f"{CONF_PATH}.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp, "w") as f:
-            json.dump(cfg, f, indent=2)
-        os.replace(tmp, CONF_PATH)
+        write_private(CONF_PATH, json.dumps(cfg, indent=2))  # it can hold your saved spot and WiGLE token
 
 
 def conf_get(key, default=None):

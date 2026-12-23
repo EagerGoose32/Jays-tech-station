@@ -59,7 +59,7 @@ You need a card whose driver supports it (the switch is greyed out if yours does
 
 ## Privacy
 
-Scanning only listens. **Planes are off until you switch them on**, because that asks adsb.fi (or adsb.lol) over the internet, which shows them your IP address and a position rounded to about 1 km. Nothing you scan is uploaded. To know where you are without GPS it uses the same Wi-Fi lookup as the Wardriving page, with the same off switch.
+Scanning only listens. **Planes are off until you switch them on**, because that asks adsb.fi (or adsb.lol) over the internet, which shows them your IP address and a box about 15 miles wide that you're somewhere inside. Nothing you scan is uploaded. Mark your spot once and it recognises the place by its Wi-Fi from then on, all on this PC. Asking online about a place it doesn't know is off by default.
 
 ## Tests
 

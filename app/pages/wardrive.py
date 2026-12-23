@@ -174,12 +174,12 @@ class WardrivePage(ui.Page):
                                     "GPS stays on. A USB GPS puck (~$15) with gpsd works with no phone at all. With "
                                     "neither, it works out a rough spot from the Wi-Fi around you."),
                      False, False, 0)
-        self.online = ui.switch(su.conf_get("wd_online", True), lambda v: su.conf_set("wd_online", v))
+        self.online = ui.switch(su.conf_get("wd_online", False), lambda v: su.conf_set("wd_online", v))
         b.pack_start(ui.setting_row("Look up Wi-Fi positions online", self.online,
-                                    "Without GPS, sends the addresses of nearby routers (never names, never yours "
-                                    "alone) to beaconDB, then WiGLE with your token, to get a rough location. "
-                                    "Networks you've logged with GPS are checked first, offline. Your VPN doesn't "
-                                    "matter for this."), False, False, 0)
+                                    "Off by default. Places this PC knows and networks you've logged always come first, "
+                                    "and nothing is sent for those. For somewhere new, this sends the addresses of nearby "
+                                    "routers (never names) to beaconDB, then WiGLE with your token. That tells them where "
+                                    "you are, even with a VPN. The answer is remembered, so each place is asked about once."), False, False, 0)
         self.every = ui.spin(su.conf_get("wd_every", 4), 2, 30, 1, lambda v: su.conf_set("wd_every", int(v)))
         b.pack_start(ui.setting_row("Scan every (seconds)", self.every,
                                     "Shorter catches more networks at speed."), False, False, 0)
@@ -1122,9 +1122,9 @@ class WardrivePage(ui.Page):
             it = Gtk.MenuItem(label=text)
             it.connect("activate", lambda *_: fn())
             m.append(it)
-        item("I'm here (save as my spot)", lambda: (su.conf_set("wd_home", {"lat": lat, "lon": lon}),
+        item("I'm here (save as my spot)", lambda: (su.background(lambda: wd.save_spot(lat, lon, self._wifi_now())),
                                                      self.map.set_me(lat, lon, None),
-                                                     self.status("Saved as your spot. 'Find me' falls back to it.")))
+                                                     self.status("Saved as your spot. This PC will know it by its Wi-Fi from now on.")))
         if su.conf_get("wd_home"):
             item("Forget my saved spot", lambda: (su.conf_set("wd_home", None), self.status("Saved spot forgotten.")))
         item("Copy coordinates", lambda: (Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(f"{lat:.6f}, {lon:.6f}", -1),

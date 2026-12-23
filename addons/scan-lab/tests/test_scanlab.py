@@ -255,9 +255,8 @@ class Planes(unittest.TestCase):
 
     def test_position_is_rounded(self):
         for _n, u in pl.urls(40.812345, -74.456789, 25):
-            self.assertIn("40.81/", u)
-            self.assertNotIn("40.812", u)
-            self.assertNotIn("74.456", u)
+            self.assertIn("40.75/", u)  # the middle of the box, not you
+            self.assertIn("-74.50/", u)
 
     def fly(self, path):
         lo, got = pl.Loiter(), False
@@ -332,6 +331,7 @@ class Hearing(unittest.TestCase):
         self.assertIn("5 min ago", hr.planes_line(True, True, 3, False, "timed out", 0, "5 min ago"))
         self.assertEqual(hr.planes_line(True, True, 3, False, "", 0, ""), "3 in the air")
         self.assertEqual(hr.planes_line(False, True, 3, False, "x", 0, ""), "Off")
+        self.assertEqual(hr.planes_line(True, False, 0, False, "", 0, "", "Waiting for your VPN"), "Waiting for your VPN")
 
 
 class Sorting(unittest.TestCase):

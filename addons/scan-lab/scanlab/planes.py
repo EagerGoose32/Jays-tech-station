@@ -19,6 +19,7 @@ FEEDS = [  # both answer in the same format; adsb.fi also knows owners and full 
     ("adsb.lol", "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"),
 ]
 MILE = 1609.344
+BOX, SLACK = 0.25, 13  # the feeds are asked about the middle of a box this many degrees wide; you're within this many miles
 
 KINDS = {  # id: (name, emoji, colour on the map)
     "police": ("Police", "🚨", "#ff5a5f"),
@@ -80,18 +81,21 @@ def compass(deg):
 
 # ---------------------------------------------------------------- the feeds
 def urls(lat, lon, miles):
-    """The position is rounded to 2 decimals (about 1 km): the feeds don't need your exact spot."""
-    nm = max(1, min(250, math.ceil(miles / 1.15078)))
-    return [(n, u.format(lat=f"{lat:.2f}", lon=f"{lon:.2f}", nm=nm)) for n, u in FEEDS]
+    """The feeds don't get your spot, only the middle of the box (about 15 miles wide) you're in, and a circle wide enough
+    to cover you anywhere in it. The circle is always the same size for a given range: if it shrank when you're near the
+    middle, that would give you away. parse() then measures from where you really are."""
+    nm = max(1, min(250, math.ceil((miles + SLACK) / 1.15078)))
+    la, lo = (max(-hi, min(hi, round(v / BOX) * BOX)) for v, hi in ((lat, 90), (lon, 180)))
+    return [(n, u.format(lat=f"{la:.2f}", lon=f"{lo:.2f}", nm=nm)) for n, u in FEEDS]
 
 
-def fetch(lat, lon, miles, timeout=12):
-    """(raw aircraft list, feed name). Raises OSError with a readable message if neither feed answers."""
+def fetch(lat, lon, miles, opener, timeout=12):
+    """opener(request, timeout) does the asking (the app's privacy gate). → (raw aircraft list, feed name). Raises OSError with a readable message if neither feed answers."""
     errs = []
     for name, url in urls(lat, lon, miles):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with opener(req, timeout) as r:
                 d = json.load(r)
             rows = d.get("ac") if isinstance(d.get("ac"), list) else d.get("aircraft")
             if isinstance(rows, list):

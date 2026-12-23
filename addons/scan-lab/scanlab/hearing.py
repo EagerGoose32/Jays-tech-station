@@ -81,10 +81,12 @@ def around(live, flagged, q="", now=0):
     return sorted(out, key=lambda r: (-(r[1]["hits"][0].score if r[1] else 0), -(r[0].get("rssi") or -100), r[0]["mac"]))
 
 
-def planes_line(on, answered, flying, lost, err, wait, age):
+def planes_line(on, answered, flying, lost, err, wait, age, blocked=""):
     """The small print under "Planes nearby". A feed that isn't answering mustn't look like it's still loading."""
     if not on:
         return "Off"
+    if blocked:
+        return blocked
     if err:
         again = f"Trying again in {wait} s." if wait > 0 else "Trying again…"
         return (f"Last answer was {age}. " if answered else "The plane sites aren't answering. ") + again

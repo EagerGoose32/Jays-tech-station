@@ -12,6 +12,7 @@ from gi.repository import Gtk
 
 import layout
 import longterm
+import places
 import sysutil as su
 import ui
 import updates
@@ -33,7 +34,7 @@ NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot o
 def data_places():
     return [("Settings", su.CONF_PATH), ("Wardriving database", os.path.join(su.HOME, ".local", "share", "jays-tech-station",
                                                                             "wardrive.db")),
-            ("Health history", longterm.FILE), ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
+            ("Places this PC knows", places.PATH), ("Health history", longterm.FILE), ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
             ("Wipe certificates", su.repair_dir("Wipes")), ("Client diagnostics", su.repair_dir("Diagnostics")),
             ("Wardriving exports", os.path.join(su.HOME, "Documents", "Wardriving")),
             ("Captures", os.path.join(su.HOME, "Videos", "Capture")),

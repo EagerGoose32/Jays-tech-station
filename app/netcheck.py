@@ -9,6 +9,7 @@ import socket
 import string
 import threading
 
+import privacy
 import sysutil as su
 
 VPN_DEV = re.compile(r"^(proton|tun|tap|wg|ppp|ipsec|nordlynx|mullvad|pvpn|vpn)", re.I)
@@ -79,7 +80,7 @@ def check_vpn():
 
 
 def check_portal():
-    rc, out, _ = su.run(["nmcli", "networking", "connectivity", "check"], timeout=12)
+    rc, out, _ = su.run(["nmcli", "networking", "connectivity"] + ([] if privacy.why_not() else ["check"]), timeout=12)
     state = out.strip()
     if state == "full":
         return {"id": "portal", "level": "ok", "title": "Internet works normally",
@@ -121,6 +122,9 @@ def dns_servers():
 
 def check_dns():
     fake = "th-" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(14)) + ".example.com"
+    why = privacy.why_not("dns")
+    if why:
+        return {"id": "dns", "level": "info", "title": "Skipped the DNS test", "detail": why + ".", "fix": None}
     r = {} if su.FAKE else _resolve(fake)
     servers = dns_servers()
     who = (" Asking: " + ", ".join(servers[:4]) + ".") if servers else ""

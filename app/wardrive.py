@@ -23,6 +23,8 @@ import urllib.request
 
 from gi.repository import GLib
 
+import places
+import privacy
 import sysutil as su
 
 DATA_DIR = os.path.join(su.HOME, ".local", "share", "jays-tech-station")
@@ -608,7 +610,7 @@ class Gps(threading.Thread):
         self.stopped = True
 
     aps_fn = None        # () -> current Wi-Fi scan (list of nets), set by the page
-    online = True        # may ask beaconDB / WiGLE
+    online = False       # may ask beaconDB / WiGLE
     _wifi_next = 0
 
     def fresh(self):
@@ -746,9 +748,15 @@ def locate_local(db, aps):
     return {"lat": c[0], "lon": c[1], "alt": 0.0, "acc": acc, "src": "wifi", "via": f"{len(pts)} you've logged"}
 
 
+_unknown = {}  # the strongest few routers → when beaconDB last didn't know them
+
+
 def locate_beacondb(aps):
     if len(aps) < 2:
         return None, "needs at least 2 networks"
+    these = frozenset(n["mac"] for n in aps[:4])
+    if now() - _unknown.get(these, 0) < 600:
+        return None, "not in beaconDB"  # no point telling them again so soon
     body = json.dumps({"considerIp": False, "fallbacks": {"ipf": False, "lacf": False},
                        "wifiAccessPoints": [{"macAddress": n["mac"], "signalStrength": int(n.get("rssi", -90)),
                                              **({"frequency": int(n["freq"])} if n.get("freq") else {})}
@@ -756,14 +764,19 @@ def locate_beacondb(aps):
     req = urllib.request.Request(BEACONDB, data=body, method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=12) as r:
+        with privacy.urlopen(req, "place", timeout=12) as r:
             j = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
+        if e.code == 404:
+            _unknown[these] = now()
         return None, "not in beaconDB" if e.code == 404 else f"beaconDB said {e.code}"
+    except privacy.Blocked as e:
+        return None, str(e)
     except (OSError, ValueError) as e:
         return None, f"couldn't reach beaconDB ({e.__class__.__name__})"
     loc = j.get("location") or {}
     if j.get("fallback") or "lat" not in loc:
+        _unknown[these] = now()
         return None, "not in beaconDB"
     return {"lat": loc["lat"], "lon": loc["lng"], "alt": 0.0, "acc": float(j.get("accuracy") or 100), "src": "wifi",
             "via": "beaconDB"}, ""
@@ -784,7 +797,7 @@ def locate_wigle(db, aps, budget=3):
         req = urllib.request.Request(f"{WIGLE_API}/network/search?netid={n['mac']}",
                                      headers={"Authorization": auth, "Accept": "application/json", "User-Agent": UA})
         try:
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with privacy.urlopen(req, "place", timeout=15) as r:
                 res = (json.loads(r.read().decode()).get("results") or [])
         except urllib.error.HTTPError as e:
             if e.code == 429:
@@ -802,11 +815,26 @@ def locate_wigle(db, aps, budget=3):
     return fix, "" if fix else "not on WiGLE either"
 
 
-def locate(nets, online=True, db=None):
-    """(fix, how) from Wi-Fi alone: your own logs first, then beaconDB, then WiGLE."""
+def save_spot(lat, lon, nets):
+    """You said "I'm here": keep the spot, and learn its Wi-Fi so this PC knows it next time. Returns how many routers."""
+    su.conf_set("wd_home", {"lat": lat, "lon": lon})
+    return places.learn(lat, lon, usable_aps(nets), "you marked it")
+
+
+def somewhere_new(nets):
+    """Clearly not at your saved spot: it knows that spot's Wi-Fi, hears plenty here, and none of it is familiar."""
+    s, aps = my_spot(), usable_aps(nets)
+    return bool(s and len(aps) >= 3 and places.known_at(s["lat"], s["lon"]) and not places.recognise(aps))
+
+
+def locate(nets, online=False, db=None):
+    """(fix, how) from Wi-Fi alone: places this PC knows, then your own logs. Only if online: beaconDB, then WiGLE."""
     aps = usable_aps(nets)
     if not aps:
         return None, "no Wi-Fi networks heard"
+    fix = places.recognise(aps)
+    if fix:
+        return fix, "a place this PC knows"
     own = db is None
     db = db or connect()
     try:
@@ -814,9 +842,10 @@ def locate(nets, online=True, db=None):
         if fix:
             return fix, f"from networks {fix['via']}"
         if not online:
-            return None, "none of these networks are in your logs (online lookups are off)"
+            return None, "this PC doesn't know this place yet (online lookups are off)"
         fix, why = locate_beacondb(aps)
         if fix:
+            places.learn(fix["lat"], fix["lon"], aps, "beaconDB")  # so nobody has to be asked about this place again
             return fix, "beaconDB"
         fix, why2 = locate_wigle(db, aps)
         if fix:
@@ -863,6 +892,10 @@ ON CONFLICT(mac,type) DO UPDATE SET
 def connect(path=DB_PATH):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     db = sqlite3.connect(path, timeout=30)
+    try:
+        os.chmod(path, 0o600)  # where you've been is nobody else's business
+    except OSError:
+        pass
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
     return db
@@ -1151,7 +1184,7 @@ def wigle_upload(path, donate=False):
                                           "Content-Type": f"multipart/form-data; boundary={boundary}",
                                           "User-Agent": "TechStation/2.1"})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with privacy.urlopen(req, "wigle", timeout=120) as r:
             res = json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as e:
         return False, "WiGLE said no: " + (e.read().decode(errors="replace")[:200] or str(e))
@@ -1170,7 +1203,7 @@ def wigle_stats():
                                                                      "Accept": "application/json",
                                                                      "User-Agent": "TechStation/2.1"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with privacy.urlopen(req, "wigle", timeout=20) as r:
             return json.loads(r.read().decode())
     except (OSError, ValueError) as e:
         return {"error": str(e)}
