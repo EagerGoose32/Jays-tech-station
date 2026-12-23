@@ -20,9 +20,10 @@ python3 app/techstation.py
 
 | Where | What |
 |---|---|
-| `app/techstation.py` | The window, sidebar, tray icon and startup |
+| `app/techstation.py` | The window, page list, search bar, tray icon and startup |
 | `app/pages/` | One file per page. Each is a `ui.Page` with `refresh()` (and optionally `poll_ms`) |
-| `app/layout.py` | The sidebar: categories, page order, and which pages share a spot as tabs (`TABS`) |
+| `app/pages/home.py`, `app/homeinfo.py` | Home. A new page needs a line in `homeinfo.ABOUT` (a test checks) and, ideally, how people would ask for it in `plainwords.ASKS` |
+| `app/layout.py` | What Home and the page list show: categories, page order, and which pages share a spot as tabs (`TABS`) |
 | `app/*.py` | Logic that pages share (drives, Wi-Fi, hotspot, wardriving, adb…) |
 | `app/ui.py` | Colors (CSS) and little widget helpers (`ui.card`, `ui.button`, `ui.switch`…) |
 | `app/sysutil.py` | Running commands (`su.run`), settings (`su.conf_get/conf_set`), the root helper (`su.helper`) |

@@ -237,6 +237,9 @@ class HealthPage(ui.Page):
             return self.verdict.set_text(f"Couldn't read the logs: {res}")
         self.found, self.readable = res
         self._fill_found()
+        home = self.app.page("home")
+        if hasattr(home, "columns"):  # it asked for this look, to know if there's anything to tell you
+            home.refresh()
 
     def _fill_found(self):
         for ch in self.items.get_children():

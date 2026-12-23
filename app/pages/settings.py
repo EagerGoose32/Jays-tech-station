@@ -1,4 +1,4 @@
-"""Settings: startup & tray, sidebar, look, notifications, your data, back up / restore settings,
+"""Settings: startup & tray, Home and the page list, look, notifications, your data, back up / restore settings,
 the tools Tech Station relies on, and about."""
 import datetime as dt
 import json
@@ -78,7 +78,7 @@ class SettingsPage(ui.Page):
 
     def __init__(self, app):
         super().__init__(app)
-        self.header("Settings", "How Tech Station itself behaves: startup, the sidebar, the look, and your data.")
+        self.header("Settings", "How Tech Station itself behaves: startup, Home, the look, and your data.")
         self._loading = False
         b = self.body
 
@@ -108,24 +108,24 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Keep running in the tray", self.sw_tray,
                                     "Closing the window hides it instead of quitting, so hotspot, backups and "
                                     "wardriving keep going."), False, False, 0)
-        self.start_page = ui.combo([("last", "The page you were on last")], su.conf_get("start_page", "last"),
+        self.start_page = ui.combo([("home", "Home")], su.conf_get("start_page", "home"),
                                    lambda v: self._loading or su.conf_set("start_page", v))
         x.pack_start(ui.setting_row("Open on", self.start_page), False, False, 0)
         b.pack_start(c, False, False, 0)
 
-        # ---- sidebar
-        c, x = ui.card("Sidebar", "Drag pages and categories into your own order, rename categories, make new "
-                                  "ones and hide pages you never use.")
-        x.pack_start(ui.hbox(ui.button("Customize sidebar…", lambda: self.app.win.set_editing(True), "go"),
-                             ui.button("Fold all", lambda: self.app.win.fold_all(True)),
-                             ui.button("Unfold all", lambda: self.app.win.fold_all(False)),
+        # ---- home
+        c, x = ui.card("Home & page list", "Drag pages and categories into your own order, rename categories, make new ones, pin "
+                                           "the pages you use most and hide the ones you never do.")
+        x.pack_start(ui.hbox(ui.button("Edit home…", lambda: self.app.win.set_editing(True), "go"),
                              ui.button("Reset to original", self.reset_side)), False, False, 0)
         self.side_info = ui.label("", "dim", "small", wrap=True)
         x.pack_start(self.side_info, False, False, 0)
+        self.sw_list = ui.switch(su.conf_get("side_shown", True), lambda v: self._loading or self.app.win.show_list(v))
+        x.pack_start(ui.setting_row("Page list beside pages", self.sw_list, "The rest of the category you're in, one click away. "
+                                    "The list button in the title bar does the same."), False, False, 0)
         self.sw_compact = ui.switch(su.conf_get("side_compact", False),
                                     lambda v: (su.conf_set("side_compact", v), ui.install_css(1)))
-        x.pack_start(ui.setting_row("Compact sidebar", self.sw_compact, "Tighter rows, so more fits without "
-                                                                        "scrolling."), False, False, 0)
+        x.pack_start(ui.setting_row("Compact page list", self.sw_compact, "Tighter rows."), False, False, 0)
         b.pack_start(c, False, False, 0)
 
         # ---- look
@@ -224,9 +224,11 @@ class SettingsPage(ui.Page):
     def refresh(self):
         win = self.app.win
         if win is not None and hasattr(win, "pages"):
-            cur = su.conf_get("start_page", "last")
+            cur = su.conf_get("start_page", "home")
             self._loading = True
+            self.sw_list.set_active(su.conf_get("side_shown", True))
             self.start_page.remove_all()
+            self.start_page.append("home", "Home")
             self.start_page.append("last", "The page you were on last")
             for g in layout.load(list(win.pages)):
                 for pid in g["pages"]:
@@ -237,7 +239,7 @@ class SettingsPage(ui.Page):
                                                (f" › {p.tabs.child_get_property(parts[x].widget, 'title')}"
                                                 if x in parts else ""))
             self.start_page.append("settings", "Settings")
-            self.start_page.set_active_id(cur if cur else "last") or self.start_page.set_active_id("last")
+            self.start_page.set_active_id(cur if cur else "home") or self.start_page.set_active_id("home")
             self._loading = False
             groups = layout.load(list(win.pages))
             hid = layout.hidden()
@@ -406,10 +408,10 @@ class SettingsPage(ui.Page):
         self._fill_secrets()
 
     def reset_side(self):
-        if ui.confirm(self.app.win, "Reset the sidebar?", "Every page goes back to its original category and "
-                                                         "order, hidden pages come back.", "Reset"):
+        if ui.confirm(self.app.win, "Reset the categories?", "Every page goes back to its original category and "
+                                                            "order, hidden pages come back. Your pins stay.", "Reset"):
             layout.reset()
-            self.app.win._build_side()
+            self.app.win.layout_changed()
             self.refresh()
 
     def export(self):
