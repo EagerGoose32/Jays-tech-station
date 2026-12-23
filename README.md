@@ -1,6 +1,6 @@
 # Jay's Tech Station
 
-**One friendly app for your Linux PC's hardware.** Drive health, USB sticks, Wi-Fi and your own hotspot, Bluetooth, graphics, power, displays, backups, your Android phone, a Wear OS watch, a VR headset, a gaming mouse, and a repair kit for fixing other people's computers. All in one window, with plain-English explanations instead of terminal commands.
+**One friendly app for your Linux PC's hardware.** Drive health, USB sticks, Wi-Fi and your own hotspot, Bluetooth, graphics, power, displays, backups, network and security checks, your Android phone, a Wear OS watch, a VR headset, a gaming mouse, and a repair kit for fixing other people's computers. All in one window, with plain-English explanations instead of terminal commands.
 
 It's made for people who are **new to Linux**: everything a button does is explained right next to it, anything risky asks first, and nothing needs a terminal after the install.
 
@@ -12,6 +12,10 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 ## What's inside
 
+The pages are grouped the way they are in the sidebar. (You can drag them into your own order, rename the categories, or hide what you don't use.)
+
+### System
+
 | Page | What it does |
 |---|---|
 | **Health** | Live CPU / GPU / drive temperatures, fans, memory, the apps using the most RAM. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
@@ -21,64 +25,122 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Graphics** | For laptops with NVIDIA + Intel/AMD: switch GPU mode, run an app on the NVIDIA card, live GPU stats, tearing fixes. |
 | **Display** | Resolution, refresh rate, rotation, brightness, night light, color, and presets. Changes undo themselves after 15 s unless you keep them. |
 | **Restart into…** | Boot Windows **just once** (normal or Safe Mode), or go straight to BIOS/UEFI setup. Next start is Linux again. |
-| **Wi-Fi** | Your connection, and a **Hotspot** tab: share your PC's internet with your phone, watch or console, with a QR code to join. |
+
+<p>
+  <img src="docs/screenshots/health.png" width="49%" alt="Health page">
+  <img src="docs/screenshots/drives.png" width="49%" alt="Drives page">
+</p>
+
+### Wireless
+
+| Page | What it does |
+|---|---|
+| **Wi-Fi** | A **Hotspot** tab: share your PC's internet with your phone, watch or console, with a QR code to join. The **Connection** tab (switch between built-in Wi-Fi and a USB adapter, live signal) comes with the Wi-Fi Hub add-on. |
 | **Bluetooth** | Connect and disconnect your devices, see their status and battery, find and pair new ones, rename or forget them, and pick the built-in or USB adapter. If something won't connect, it says why. |
+| **Phone Keys** (add-on) | Your phone as a keyboard + touchpad for the PC. |
+| **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
+| **Scan Lab** (add-on) | Flags body cameras, plate readers, police gear, drones, stray trackers and more in the signals around you, with a score and a reason for each. Plus a live list and map of the **planes overhead**, with police aircraft picked out. **Monitor mode** (with a card that can) hears quiet cameras, Wi-Fi drones and deauth attacks. |
+| **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
+
+<p>
+  <img src="docs/screenshots/bluetooth.png" width="49%" alt="Bluetooth page: devices, battery, connect and disconnect">
+  <img src="docs/screenshots/scan-lab.png" width="49%" alt="Scan Lab: flagged signals nearby (test signals)">
+</p>
+
+More on Scan Lab: **[addons/scan-lab](addons/scan-lab/README.md)**.
+
+### Security
+
+| Page | What it does |
+|---|---|
 | **Network watch** | Who's on your Wi‑Fi (IP, MAC, maker, name), how much data each device is using live, and — on a network you own — **pause or slow a device that's hogging the connection**. Locked behind a "this is my network" confirmation; refuses on public/guest Wi‑Fi. |
 | **Packet sniffer** | Every device and site this PC can see, **sorted by privacy risk**, device type, signal, traffic or name, with the reasons spelled out. Works on VPN connections too. On your own network, a **Packets** tab reads the packets themselves and explains each one in plain English (off until you switch it on). Plus **save a .pcap for Wireshark**, or **open one** you saved. Read‑only. |
 | **Pentest** | Look‑only security tools for a network you own or may test, behind a "This is mine / I'm allowed" checkbox: **scan for open ports** and flag risky or unencrypted services, **check a site's TLS** certificate and encryption, and **read your Wi‑Fi's security**. It connects and reads — never logs in or attacks. |
+| **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
 | **Crypto (PGP)** | A friendly face on GnuPG: **encrypt, decrypt, sign and verify** text, and **manage keys** — make, import, export, delete. Your passphrase stays between you and gpg. |
 | **Toolbox** | The well‑known security tools on this PC — **spot what's installed, launch it, check for updates, and install or reinstall** (Nmap, Wireshark, tcpdump, Aircrack‑ng, John the Ripper, Hashcat, GnuPG). Dual‑use tools for your own network and data. |
 | **Wallet** | Make or import a cryptocurrency **recovery phrase** and see its addresses and watch‑only key (Bitcoin, Ethereum, Litecoin, Dogecoin). Built on the vetted `bip_utils` library; **offline, and it never sends or spends** — it only makes and reads keys. Saved wallets are encrypted on disk with GnuPG. |
-| **Wardriving** | Map the Wi-Fi and Bluetooth around you (listening only), with GPS from your phone, WiGLE export/upload, and a "Gadgets" view with earbud/phone battery levels. |
-| **Scan Lab** (add-on) | Flags body cameras, plate readers, police gear, drones, stray trackers and more in the signals around you, with a score and a reason for each. Plus a live list and map of the **planes overhead**, with police aircraft picked out. **Monitor mode** (with a card that can) hears quiet cameras, Wi-Fi drones and deauth attacks. |
-| **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
-| **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
+
+<p>
+  <img src="docs/screenshots/network-watch.png" width="49%" alt="Network watch: per-device bandwidth, pause and slow">
+  <img src="docs/screenshots/sniffer.png" width="49%" alt="Packet sniffer: devices sorted by privacy risk">
+</p>
+<p>
+  <img src="docs/screenshots/packets.png" width="49%" alt="Packet sniffer: one packet explained in plain English">
+  <img src="docs/screenshots/pentest.png" width="49%" alt="Pentest: open ports and what's worth a look">
+</p>
+<p>
+  <img src="docs/screenshots/safety.png" width="49%" alt="Safety check on a café's Wi-Fi">
+  <img src="docs/screenshots/toolbox.png" width="49%" alt="Toolbox: installed security tools and updates">
+</p>
+<p>
+  <img src="docs/screenshots/crypto.png" width="49%" alt="Crypto: an encrypted PGP message">
+  <img src="docs/screenshots/wallet.png" width="49%" alt="Wallet: addresses from a well-known test phrase">
+</p>
+
+More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch, Packet sniffer, Pentest) and **[docs/crypto-and-tools.md](docs/crypto-and-tools.md)** (Crypto, Toolbox, Wallet).
+
+### Devices
+
+| Page | What it does |
+|---|---|
 | **Audio** | Output/input devices, per-app volume, EQ presets (JamesDSP), and a **Codecs** view — the sound chip, each output's format, and which Bluetooth codec (SBC/AAC/aptX/LDAC) your headphones are using. |
 | **Mouse** | Pointer speed/acceleration for **any** mouse, plus DPI, buttons and lighting for mice that have a **driver** (anyone can add one, see below). |
 | **Keyboard** | RGB lighting for hundreds of keyboards (through OpenRGB, set up for you) with effects and a **paint-your-keys** editor, **shortcuts that run stuff** (open an app, type text, run a command), **change or switch off any key** (works everywhere, even in games), Caps Lock fixes, typing speed. |
-| **Controller** | PlayStation 4 controller (DS4 Hub add-on). |
+| **Controller** (add-on) | PlayStation 4 controller: speaker, lights, keybinds, mouse mode (DS4 Hub). |
 | **Capture** | HDMI capture cards: watch with low lag, record, instant replay. |
 | **Phone** | Your Android phone over USB: mirror it, send files, grab photos, and a "debloat list" that keeps apps you never use switched off. |
 | **Watch** | Wear OS watch (Galaxy Watch, Pixel Watch…) over Wi-Fi: file manager, screen & battery settings, apps, faces & tiles. |
-| **Android dev → Build & install** | One button to **build, install and open** your Android Studio (Gradle) projects, with errors in red and a "copy the errors" button; install any APK you built; wireless debugging (pair with a code). |
-| **Android dev → Logs & crashes** | Live logcat for one app or the whole phone, crashes highlighted with one-click copy, **crashes and freezes the phone remembers** even when you weren't watching, full bug reports. |
-| **Android dev → App inspector** | Version, SDKs, install dates, RAM; **runtime permissions with on/off switches**; deep links and broadcasts; copy a debug app's databases and settings to the PC. |
-| **Android dev → Device tools** | Developer options in one place: show taps, layout bounds, overdraw, animation speed, dark mode, text and screen size, clean status bar for screenshots, fake battery levels, Doze, port forwarding, screenshots, recording, mirroring. |
-| **Phone Keys** | Your phone as a keyboard + touchpad for the PC (add-on). |
 | **VR Headset** | Meta Quest, Pico and other standalone headsets: sideload apps, mirror, grab clips. |
-| **Repair kit → Jobs** | For people who fix computers: a **jobs board** from check-in to pickup, **check-in sheet + claim ticket** (condition photos straight from your phone, drop-off terms, QR code), a **BitLocker check** before you touch anything, quotes and invoices with your **house-call rules** built in (free under X minutes / over $Y, still charged if declined), paid/unpaid, and a **guarantee countdown** that flags comebacks. |
-| **Repair kit → Customers** | Everyone you've worked for, their devices and jobs. Stored only on your PC. |
-| **Repair kit → Toolkit stick** | Your ISO library synced to a Ventoy stick, **checked for newer versions** (Linux Mint, Ubuntu, SystemRescue: downloaded from the official site and SHA-256 verified), and read-only **client diagnostics** (drives, battery, BitLocker, start-up time, startup apps, Defender/malware, activation, driver errors, blue screens) that give your report a **before & after**. |
-| **Repair kit → Data transfer** | Old PC → new PC: pick the customer's user folder, copy, and **check every file** against the original. Leaves a file list and a "Data moved" section on the job report. |
-| **Settings** | Start at login, tray icon, accent color, text size, notifications, **drag-and-drop sidebar** (reorder pages, rename categories), back up / restore settings, add-ons. |
-
-Search (Ctrl+K) finds any setting on any page.
 
 <p>
-  <img src="docs/screenshots/drives.png" width="49%" alt="Drives page">
-  <img src="docs/screenshots/safety.png" width="49%" alt="Safety check page">
-</p>
-<p>
-  <img src="docs/screenshots/health.png" width="49%" alt="Health page">
+  <img src="docs/screenshots/mouse.png" width="49%" alt="Mouse page: clickable mouse diagram">
   <img src="docs/screenshots/watch.png" width="49%" alt="Watch page">
 </p>
 <p>
   <img src="docs/screenshots/keyboard.png" width="49%" alt="Keyboard page: paint your keys">
   <img src="docs/screenshots/keyboard-keys.png" width="49%" alt="Keyboard page: shortcuts and key changes">
 </p>
+
+### Android dev
+
+| Page | What it does |
+|---|---|
+| **Build & install** | One button to **build, install and open** your Android Studio (Gradle) projects, with errors in red and a "copy the errors" button; install any APK you built; wireless debugging (pair with a code). |
+| **Logs & crashes** | Live logcat for one app or the whole phone, crashes highlighted with one-click copy, **crashes and freezes the phone remembers** even when you weren't watching, full bug reports. |
+| **App inspector** | Version, SDKs, install dates, RAM; **runtime permissions with on/off switches**; deep links and broadcasts; copy a debug app's databases and settings to the PC. |
+| **Device tools** | Developer options in one place: show taps, layout bounds, overdraw, animation speed, dark mode, text and screen size, clean status bar for screenshots, fake battery levels, Doze, port forwarding, screenshots, recording, mirroring. |
+
 <p>
-  <img src="docs/screenshots/android-dev.png" width="49%" alt="Android dev: App inspector">
-  <img src="docs/screenshots/android-tools.png" width="49%" alt="Android dev: Device tools">
+  <img src="docs/screenshots/android-dev.png" width="49%" alt="App inspector">
+  <img src="docs/screenshots/android-tools.png" width="49%" alt="Device tools">
 </p>
+
+### Repair kit
+
+| Page | What it does |
+|---|---|
+| **Jobs** | For people who fix computers: a **jobs board** from check-in to pickup, **check-in sheet + claim ticket** (condition photos straight from your phone, drop-off terms, QR code), a **BitLocker check** before you touch anything, quotes and invoices with your **house-call rules** built in (free under X minutes / over $Y, still charged if declined), paid/unpaid, and a **guarantee countdown** that flags comebacks. |
+| **Customers** | Everyone you've worked for, their devices and jobs. Stored only on your PC. |
+| **Toolkit stick** | Your ISO library synced to a Ventoy stick, **checked for newer versions** (Linux Mint, Ubuntu, SystemRescue: downloaded from the official site and SHA-256 verified), and read-only **client diagnostics** (drives, battery, BitLocker, start-up time, startup apps, Defender/malware, activation, driver errors, blue screens) that give your report a **before & after**. |
+| **Data transfer** | Old PC → new PC: pick the customer's user folder, copy, and **check every file** against the original. Leaves a file list and a "Data moved" section on the job report. |
+
 <p>
-  <img src="docs/screenshots/jobs.png" width="49%" alt="Repair kit: job with before/after and house-call rules">
+  <img src="docs/screenshots/jobs.png" width="49%" alt="A job with before/after and house-call rules">
   <img src="docs/screenshots/job-report.png" width="49%" alt="Printed job report with before &amp; after">
-</p>
-<p>
-  <img src="docs/screenshots/network-watch.png" width="98%" alt="Network watch: per-device bandwidth, pause and slow">
 </p>
 
 More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
+
+### Tech Station
+
+| Page | What it does |
+|---|---|
+| **Settings** | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, notifications, **drag-and-drop sidebar** (reorder pages, rename categories), back up / restore settings, add-ons. |
+
+Search (Ctrl+K) finds any setting on any page.
+
+<sub>Screenshots are the real app (3.13.1) running on made-up demo data.</sub>
 
 ---
 
@@ -123,7 +185,7 @@ bash install.sh --with scan-lab      # flag police / surveillance / drone signal
 bash install.sh --with phone-keys    # use your Android phone as a keyboard + touchpad
 ```
 
-**Phone Keys** also needs the phone app: grab `PhoneKeys.apk` from the [Releases page](https://github.com/EagerGoose32/Jays-tech-station/releases), or build it yourself from `addons/phone-keys/android` with Android Studio.
+**Phone Keys** also needs the phone app: grab the APK from the [Releases page](https://github.com/EagerGoose32/Jays-tech-station/releases), or build it yourself from `addons/phone-keys/android` with Android Studio.
 
 ---
 
@@ -133,14 +195,14 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **The root helper** (`/usr/local/libexec/jays-tech-station-helper`) only accepts a fixed list of actions, checks every argument and never runs a shell. You approve each use with your password (remembered for a few minutes).
 - **Restart into Windows** backs up Windows' boot settings before changing them, checks the change, and puts the original back if anything looks wrong. With BitLocker, the Safe Mode options refuse.
 - **Network watch** pausing/measuring is locked to networks you confirm you own (remembered by the router's MAC) and refuses on public/guest Wi‑Fi. It redirects traffic through this PC (ARP) only for the devices you pick, only on the local subnet, never the router or this PC, and puts everyone's ARP back when you stop. The **sniffer** only watches; it sends nothing. It only looks inside packets while "This is my own network" is switched on in its Packets tab; that switch is the only check, it stays how you left it, and what it reads is never saved. Doing either to a network you don't control is snooping and usually illegal.
-- **The Pentest tab is look‑only** and stays locked behind a checkbox where you confirm you own the systems or are allowed to test them — that box is the only gate and it stays how you left it. It scans ports, reads TLS certificates and reads Wi‑Fi security; it never logs in, guesses passwords or sends an exploit. Pointing a port scan at systems you don't own or have permission to test is illegal in most places, checkbox or not.
+- **The Pentest tab is look‑only** and stays locked behind a checkbox where you confirm you own the systems or are allowed to test them — that box is the only gate and it stays how you left it. It scans ports, reads TLS certificates and reads Wi‑Fi security; it never logs in, guesses passwords or sends an exploit. Scanning "My public address" asks api.ipify.org what your address is; the other scans don't contact any outside service. Pointing a port scan at systems you don't own or have permission to test is illegal in most places, checkbox or not.
 - **OpenRGB** (keyboard lighting) only runs for this PC. If your OpenRGB can't be limited to this PC, Tech Station won't start it unless the firewall is on.
-- **Wardriving only listens.** It never joins, probes or attacks anything.
+- **Wardriving only listens.** It never joins, probes or attacks anything. Without GPS it can work out a rough spot from nearby routers: that sends *their* addresses (never names) to beaconDB, and to WiGLE if you've added your token. It's on by default; switch off **Look up Wi-Fi positions online** to keep it offline.
 - **Scan Lab only listens** too. In monitor mode it reads Wi-Fi announcements only; the kernel drops people's actual traffic before the app sees it, and the card goes back to normal when you stop. Its plane list is off until you switch it on, because it asks adsb.fi / adsb.lol over the internet (they see your IP address and a position rounded to about 1 km).
 - **Crypto (PGP)** never asks for or stores your passphrase — when gpg needs it, gpg's own pin dialog does the asking. Exporting a private key warns you first.
 - **The Wallet** never goes online and never sends or spends — it only creates and reads keys. The key math is the well‑tested `bip_utils` library, not anything hand‑rolled. Saved wallets are gpg‑encrypted on disk and the passphrase is gpg's to ask for, never Tech Station's. A recovery phrase is irrecoverable if lost, so the tab says so loudly.
 - **The Toolbox** can only install the handful of tools listed on it (the root helper has a fixed allowlist); it will never install anything else, and it uses your normal package manager with a password prompt.
-- **Nothing is uploaded** unless you press an upload button (WiGLE) yourself. No tracking, no accounts.
+- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, ISO updates you ask for, and the update check below.
 - **The update check is off until you switch it on.** It reads one public file from GitHub once a day (GitHub sees your IP address, like any website you open) and never installs anything by itself.
 
 ---
