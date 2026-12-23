@@ -1,7 +1,8 @@
 """The "By type" view: one card per kind of thing, with a live count. Click one to open it. Widgets are kept and
 updated in place, so nothing flickers and a card you're reading doesn't lose its spot."""
-from gi.repository import Gtk, Pango
+from gi.repository import Gdk, Gtk, Pango
 
+import broadcast as bc
 import sysutil as su
 import ui
 
@@ -13,9 +14,15 @@ def near(level):
             "nearby" if level >= -80 else "far off")
 
 
+MOST = 20  # devices spelled out in one open row
+
+
 class _Row(Gtk.Box):
+    """One line. Click it to read everything it's broadcasting."""
+
     def __init__(self):
-        super().__init__(spacing=12)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        head = Gtk.Box(spacing=12)
         self.title, self.new = ui.label("", "b"), ui.label("new", "ok", "small")
         self.title.set_ellipsize(Pango.EllipsizeMode.END)
         self.sub = ui.label("", "dim", "small")
@@ -23,7 +30,7 @@ class _Row(Gtk.Box):
         top = Gtk.Box(spacing=8)
         top.pack_start(self.title, False, True, 0)
         top.pack_start(self.new, False, False, 0)
-        self.pack_start(ui.vbox(top, self.sub, gap=1), True, True, 0)
+        head.pack_start(ui.vbox(top, self.sub, gap=1), True, True, 0)
         self.near = ui.label("", "dim", "small", x=1.0)
         self.bar = ui.level(0)
         self.bar.set_size_request(90, 6)
@@ -31,10 +38,51 @@ class _Row(Gtk.Box):
         self.dbm = ui.label("", "small", x=1.0)
         self.dbm.set_width_chars(8)
         for w in (self.dbm, self.bar, self.near):
-            self.pack_end(w, False, False, 0)
+            head.pack_end(w, False, False, 0)
+        b = Gtk.Button()
+        b.add(head)
+        ui.cls(b, "group-head")
+        b.set_tooltip_text("Click to see what it's sending")
+        b.connect("clicked", lambda _b: self.set_open(not self.open))
+        self.pack_start(b, False, False, 0)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=4, margin_bottom=6)
+        copy = ui.button("Copy", self._copy, tip="Copies all of this as text")
+        copy.set_halign(Gtk.Align.START)
+        self.more = ui.vbox(self.list, copy, gap=6)
+        ui.cls(self.more, "note")
+        self.pack_start(ui.hideable(self.more), False, False, 0)
+        self.open, self.r, self.labels = False, None, {}
         self.show_all()
 
+    def set_open(self, on):
+        self.open = on
+        self.more.set_visible(on)
+        if on and self.r:
+            self._details()
+
+    def _details(self):
+        devs = sorted(self.r["devs"][:MOST], key=lambda d: d["mac"])  # by address, so they hold still while you read
+        for mac in [m for m in self.labels if m not in {d["mac"] for d in devs}]:
+            self.list.remove(self.labels.pop(mac))
+        for i, d in enumerate(devs):
+            text = "\n".join(f"{k}: {v}" for k, v in bc.explain(d)) or "Nothing more to read."
+            w = self.labels.get(d["mac"])
+            if w is None:
+                w = self.labels[d["mac"]] = ui.label("", "small", wrap=True, sel=True)
+                w.set_max_width_chars(130)
+                self.list.pack_start(w, False, False, 0)
+                w.show()
+            if w.get_text() != text and not any(w.get_selection_bounds() or ()):  # don't wipe what you're selecting
+                w.set_text(text)
+            if self.list.child_get_property(w, "position") != i:
+                self.list.reorder_child(w, i)
+
+    def _copy(self):
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(
+            self.title.get_text() + "\n" + "\n\n".join(w.get_text() for w in self.list.get_children()), -1)
+
     def update(self, r):
+        self.r = r
         self.title.set_text(r["title"])
         self.sub.set_text(r["sub"])
         self.sub.set_visible(bool(r["sub"]))
@@ -42,11 +90,8 @@ class _Row(Gtk.Box):
         self.near.set_text(near(r["level"]))
         self.bar.set_value(max(0.02, min(1.0, (r["level"] + 95) / 60)))
         self.dbm.set_text(f"{r['level']:.0f} dBm")
-        tip = [f"{d['mac']}   {d.get('rssi')} dBm" + (f"   ch {d['channel']}" if d.get("channel") else "")
-               for d in r["devs"][:15]]
-        if len(r["devs"]) > 15:
-            tip.append(f"and {len(r['devs']) - 15} more")
-        self.set_tooltip_text("\n".join(tip))
+        if self.open:
+            self._details()
 
 
 class _Card(Gtk.Box):

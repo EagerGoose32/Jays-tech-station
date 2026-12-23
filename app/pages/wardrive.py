@@ -1028,7 +1028,7 @@ class WardrivePage(ui.Page):
             sec = wd.sec_class(n.get("auth"), kind)
             if self.f_open.get_active() and sec not in ("Open", "OWE"):
                 continue
-            maker = wd.vendor(n["mac"])
+            maker = wd.maker(n)
             name = n.get("ssid") or ("(hidden)" if kind == "WIFI" else "(no name)")
             if q and q not in name.lower() and q not in n["mac"] and q not in maker.lower():
                 continue

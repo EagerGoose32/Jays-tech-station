@@ -11,6 +11,8 @@ Phones, watches and Galaxy Buds don't broadcast their battery, so there's nothin
 """
 import re
 
+import broadcast
+
 FASTPAIR = "0000fe2c-0000-1000-8000-00805f9b34fb"
 SMARTTAG = "0000fd5a-0000-1000-8000-00805f9b34fb"
 TILE = ("0000feed-0000-1000-8000-00805f9b34fb", "0000feec-0000-1000-8000-00805f9b34fb")
@@ -22,7 +24,7 @@ KINDS = [  # id, label, emoji
     ("speaker", "Speakers", "🔊"), ("watch", "Watches", "⌚"), ("fitness", "Fitness bands", "💪"),
     ("tracker", "Trackers", "📍"), ("computer", "Computers", "💻"), ("tablet", "Tablets", "📲"),
     ("tv", "TVs & streamers", "📺"), ("gaming", "Game gear", "🎮"), ("input", "Keyboards & mice", "⌨"),
-    ("car", "Cars", "🚗"), ("health", "Health gadgets", "🩺"), ("other", "Everything else", "📡")]
+    ("car", "Cars", "🚗"), ("health", "Health gadgets", "🩺"), ("smart", "Smart home", "💡"), ("other", "Everything else", "📡")]
 KIND_NAME = {k: n for k, n, _ in KINDS}
 KIND_EMOJI = {k: e for k, _, e in KINDS}
 
@@ -298,6 +300,11 @@ def identify(d):
         p["kind"] = "earbuds" if p.get("battery") and len(p["battery"]) > 1 else "headphones"
     if HEART_RATE in uuids and not p["kind"]:
         p["kind"] = "fitness"
+    if not name and not p["model"] and p.get("fastpair") != "pairing":  # no name: go by who made it and what it offers
+        kind, model, maker = broadcast.guess(d)
+        if model:
+            p["model"], p["maker"], p["how"] = model, p["maker"] or maker, p["how"] or "what it broadcasts"
+            p["kind"] = p["kind"] if p["kind"] not in (None, "other") else kind or p["kind"]
     p["kind"] = p["kind"] or "other"
 
     if not p["maker"]:

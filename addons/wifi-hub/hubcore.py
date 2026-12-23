@@ -172,6 +172,19 @@ def detect(cfg=None):
     return {"usb": usbad, "onboard": onboard}
 
 
+LISTEN_RULES = Path("/etc/udev/rules.d/90-jays-tech-station-listen-only.rules")
+
+
+def listen_only(iface):
+    """Tech Station's Scan Lab can set a card aside for listening. Then it's not ours to put online."""
+    try:
+        phy = os.path.basename(os.path.realpath(f"/sys/class/net/{iface}/phy80211"))
+        mac = Path(f"/sys/class/ieee80211/{phy}/macaddress").read_text().strip().lower()
+        return bool(iface and mac) and f'"{mac}"' in LISTEN_RULES.read_text()
+    except OSError:
+        return False
+
+
 def vendor_hint(driver):
     d = driver or ""
     if d.startswith("iwl"):
@@ -415,6 +428,8 @@ def swap_to(role, remember=True, progress=None):
         target, other = dev.get(role), dev.get(other_role(role))
         if not target:
             return False, f"{ROLE_LABEL[role]} isn't plugged in (or Linux can't see it)."
+        if listen_only(target):
+            return False, f"{ROLE_LABEL[role]} is kept for listening. Switch that off in Scan Lab's settings first."
         states = device_states()
         if not states:
             return False, "Can't talk to NetworkManager (is it running?)."
@@ -471,7 +486,7 @@ def swap_to(role, remember=True, progress=None):
             rc, _, err = run(["nmcli", "--wait", "45", "connection", "up", "uuid", conn, "ifname", target],
                              timeout=60)
             if rc != 0:
-                if other_known and not other_hosting:
+                if other_known and not other_hosting and not listen_only(other):
                     say(f"That failed — rolling back to {other}…")
                     run(["nmcli", "device", "set", other, "managed", "yes"])
                     wait_state(other, ("disconnected", "connected"), 10)
@@ -490,10 +505,16 @@ def swap_to(role, remember=True, progress=None):
         return True, f"Now on {ROLE_LABEL[role]} ({target})."
 
 
+def wanted_role(cfg):
+    """The adapter you prefer, unless it's kept for listening: then the other one."""
+    pref = cfg["preferred"]
+    return other_role(pref) if listen_only(detect(cfg).get(pref)) else pref
+
+
 def in_preferred_state(cfg=None):
     cfg = cfg or load_config()
     dev = detect(cfg)
-    pref = cfg["preferred"]
+    pref = wanted_role(cfg)
     target, other = dev.get(pref), dev.get(other_role(pref))
     states = device_states()
     if not target or target not in states:
@@ -509,7 +530,7 @@ def in_preferred_state(cfg=None):
 def apply_preference(progress=None):
     """Make reality match the saved preference (used at login)."""
     cfg = load_config()
-    pref = cfg["preferred"]
+    pref = wanted_role(cfg)
     state = in_preferred_state(cfg)
     if state is True:
         return True, f"Already on {ROLE_LABEL[pref]}."
@@ -714,7 +735,7 @@ def watch():
                 log(msg)
                 notify("USB adapter unplugged" if ok else "Fallback failed", msg)
 
-        elif usb_now and not prev_usb and cfg["preferred"] == "usb" and cfg["auto_return"]:
+        elif usb_now and not prev_usb and cfg["preferred"] == "usb" and cfg["auto_return"] and not listen_only(dev["usb"]):
             log("USB adapter plugged in → waiting for NetworkManager")
             wait_state(dev["usb"], ("disconnected", "connected", "unmanaged"), 20)
             ok, msg = swap_to("usb", remember=False, progress=log)

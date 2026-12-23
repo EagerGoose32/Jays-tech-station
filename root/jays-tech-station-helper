@@ -48,6 +48,8 @@ to a shell:
   wifi-monitor IFACE 2|25|256 [offline-ok]   listen in monitor mode on a spare Wi-Fi card (management
                                    frames only) until the app stops reading; the card goes back after
   wifi-monitor-off IFACE           put a card stuck in monitor mode back to normal
+  wifi-listen-only IFACE on|off    keep NetworkManager's hands off this Wi-Fi card, now and every time it's plugged
+                                   in (udev rule), so it's free for scanning and never joins a network
   net-set IP watch|pause|throttle [KBPS]   manage one device (writes the control file)
   net-clear                        stop managing every device
   tool-install PKG [reinstall]     apt-get install (or --reinstall) one of a fixed list of security tools
@@ -72,6 +74,7 @@ NETMON = "/usr/local/libexec/jays-tech-station-netmon"
 # the ONLY packages this helper will ever install — must match app/tools.py INSTALLABLE
 TOOL_PKGS = {"aircrack-ng", "gnupg", "hashcat", "john", "johnny", "nmap", "tcpdump", "wireshark", "zenmap"}
 RUN_DIR = "/run/jays-tech-station"
+LISTEN_RULES = "/etc/udev/rules.d/90-jays-tech-station-listen-only.rules"  # also read by app/wardrive.py and Wi-Fi Hub
 SAVE = f"{SAVE_DIR}/power.json"
 EPP = {"default", "performance", "balance_performance", "balance_power", "power"}
 ZRAM_CONF = "/etc/systemd/zram-generator.conf"
@@ -393,6 +396,35 @@ def fresh_bss(text, newest=10000):
     return "".join(out)
 
 
+def listen_only(iface, on):
+    """NetworkManager leaves a device alone if udev marks it NM_UNMANAGED. The rule goes by the card's own address, so it
+    holds wherever and whenever it's plugged in. Picking the card in Wi-Fi Hub or with nmcli can still overrule it."""
+    phy = os.path.basename(os.path.realpath(f"/sys/class/net/{iface}/phy80211"))
+    mac = (read(f"/sys/class/ieee80211/{phy}/macaddress") or "").strip().lower()  # the real one, not a random stand-in
+    if not re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", mac):
+        die(f"{iface} isn't a Wi-Fi card.")
+    if on and re.search(r"^\s*type AP$", run("iw", "dev", iface, "info", check=False).stdout, re.M):
+        die("This card is running your hotspot. Stop the hotspot first.")
+    macs = set(re.findall(r'ATTR\{address\}=="([0-9a-f:]{17})"', (read(LISTEN_RULES) or "") if os.path.exists(LISTEN_RULES) else ""))
+    macs = macs | {mac} if on else macs - {mac}
+    if macs:
+        write(LISTEN_RULES, "# Jay's Tech Station: Wi-Fi cards kept for listening (Scan Lab settings)\n" + "".join(
+            f'ACTION!="remove", SUBSYSTEM=="net", ATTR{{address}}=="{m}", ENV{{NM_UNMANAGED}}="1"\n' for m in sorted(macs)))
+        os.chmod(LISTEN_RULES, 0o644)
+    elif os.path.exists(LISTEN_RULES):
+        os.remove(LISTEN_RULES)
+    run("udevadm", "control", "--reload-rules", check=False)
+    if on:  # let go first: that also gives the card its own address back, which the rule goes by
+        run("nmcli", "device", "disconnect", iface, check=False)
+        run("nmcli", "device", "set", iface, "managed", "no", check=False)
+    run("udevadm", "trigger", "--action=change", f"/sys/class/net/{iface}", check=False)
+    run("udevadm", "settle", "--timeout=5", check=False)
+    if not on:
+        run("nmcli", "device", "set", iface, "managed", "yes", check=False)
+    print("This card only listens now. It won't join networks, even after you plug it back in." if on else
+          "This card can go online again.")
+
+
 def scan_once(iface, tries=4, pause=0.8):
     """(networks as iw text or None, error). A card does one scan at a time, and NetworkManager starts its own whenever
     it likes. So if it's busy: try again shortly, then settle for what that other scan has heard."""
@@ -423,6 +455,11 @@ def wifi_scan(iface, every):
     try:
         while True:
             nets, err = scan_once(iface)
+            if "(-100)" in err:  # "Network is down": it was unplugged and is back, and nobody else will wake it
+                run("ip", "link", "set", iface, "up", check=False)
+                brought_up = True
+                time.sleep(1)
+                nets, err = scan_once(iface)
             # Busy, and nothing but the router we're on (its channel is always heard)? Then that other scan isn't
             # getting anywhere. A few rounds of that means it has hung, and it'd block the card until it's called off
             hung = "(-16)" in err and len(set(re.findall(r"(?m)^\s*freq: (\d+)", nets or ""))) < 2
@@ -1076,6 +1113,10 @@ def main(argv):
 
     elif verb == "wifi-monitor-off" and len(args) == 1 and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]):
         os.execv(NETMON, [NETMON, "monitor-off", args[0]])
+
+    elif verb == "wifi-listen-only" and len(args) == 2 and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,14}", args[0]) \
+            and args[1] in ("on", "off"):
+        listen_only(args[0], args[1] == "on")
 
     elif verb == "net-set" and len(args) >= 2 and valid_ip(args[0]) \
             and args[1] in ("watch", "pause", "throttle") \

@@ -222,8 +222,11 @@ class AdapterCard(Gtk.Frame):
             self._set_quality(nice.get(key, state.capitalize()), "q-none")
             self.badge.hide()
             ctx.remove_class("active")
-            self.btn.set_label("Switch to this")
-            self.btn.set_sensitive(nm_ok and not busy)
+            listening = core.listen_only(iface)
+            if listening:
+                self._set_quality("Only listening (Scan Lab)", "q-none")
+            self.btn.set_label("Kept for listening" if listening else "Switch to this")
+            self.btn.set_sensitive(nm_ok and not busy and not listening)
         return bool(connected)
 
 
