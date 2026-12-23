@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.14.0
+- Health: **What went wrong** — the last 7 days from your PC's own logs, in plain English: apps closed because memory ran out, drive errors, overheating, graphics hiccups, crashes, services that didn't start, and times it went off without shutting down. Each says what to do about it, and you can clear them
+- Health: **temperature graph** of the last hour with the highest point, plus CPU and memory graphs under the new **Details** tab. Kept in memory only, while Tech Station runs
+- Health no longer wakes a sleeping NVIDIA card to ask how warm it is
+
 ## 3.13.2
 - Audio: the **Codecs** area is now a tidy table, has its title back, and leaves out HDMI/DisplayPort outputs you aren't using
 - Audio: sliders, icons and mute buttons line up, and long names end in "…" (hover to see all of it)

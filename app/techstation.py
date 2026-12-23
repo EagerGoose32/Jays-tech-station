@@ -32,8 +32,9 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 import updates  # noqa: E402
+import vitals  # noqa: E402
 
-VERSION = "3.13.2"
+VERSION = "3.14.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -773,6 +774,7 @@ class App(Gtk.Application):
         self.tray = None
         self.pages = []
         self.embeds = {}
+        self.vitals, self._noting = vitals.History(), False  # the Health page's last hour
         show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
         show.connect("activate", lambda _a, v: self.win and self.open_page(v.get_string()))
         self.add_action(show)
@@ -888,6 +890,8 @@ class App(Gtk.Application):
             GLib.timeout_add_seconds(60, self._auto_backup)
             GLib.timeout_add_seconds(10, self._hotspot_autostart)
             GLib.timeout_add_seconds(30, self._update_tick)
+            self._note_vitals()
+            GLib.timeout_add_seconds(vitals.EVERY, self._note_vitals)
         if first and (tray_mode or su.conf_get("tray", True)):
             self.tray = Tray(self)
             self.hold()
@@ -904,6 +908,14 @@ class App(Gtk.Application):
         if not su.FAKE:
             su.background(lambda: autostart(self))
         return False
+
+    def _note_vitals(self):
+        """Every few seconds, tray or not: temperatures, CPU and memory for the Health page's graphs."""
+        if not self._noting:
+            self._noting = True
+            su.background(self.vitals.take, lambda r: (setattr(self, "_noting", False),
+                                                       isinstance(r, Exception) and print("vitals:", r)))
+        return True
 
     # ------------------------------------------------------------ new versions
     def _update_tick(self):
