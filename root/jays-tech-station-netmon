@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Jay's Tech Station — network engine. Runs as root (the helper execs it after checking its
-arguments). Three jobs for a local private network the user has said they own, and one for a spare Wi-Fi card:
+arguments). Jobs for a local private network the user has said they own, and one for a spare Wi-Fi card:
 
   sniff IFACE [host IP | port N | tcp | udp | icmp | dns | arp]
         Watch the packets this computer can see and print a live JSON summary (top talkers, protocol
         mix, DNS names, and per device: what it announces about itself and what it leaves unencrypted;
         per site: its name and how much). Names and counts only, never the contents. Read-only: it
         sends nothing.
+
+  read IFACE [same filter words]
+        The same summary, plus the packets themselves, for the sniffer's Packets tab. Only started when
+        "This is my own network" is switched on there. Read-only too: it sends nothing and saves nothing.
+        At most PER_SECOND packets a second are passed on (the rest are counted), so a big download can't
+        swamp the app. Taking them apart happens in the app, not here, so root's part stays small.
 
   capture IFACE FILE SECONDS [filter…]
         Save a .pcap of what this computer can see, for opening in Wireshark. Read-only.
@@ -456,32 +462,59 @@ def is_local(ip):
 
 
 # ------------------------------------------------------------------ sniff
-def run_sniff(iface, filter_args):
+class Budget:
+    """How much of the packets themselves to pass on each second. What doesn't fit is counted, not queued."""
+    PER_SECOND, BYTES, EACH = 120, 120_000, 2048
+
+    def __init__(self):
+        self.second, self.packets, self.bytes, self.skipped = None, 0, 0, 0
+
+    def take(self, frame, now):
+        """The part of this packet to pass on, or None if this second is full."""
+        if int(now) != self.second:
+            self.second, self.packets, self.bytes = int(now), 0, 0
+        part = frame[:self.EACH]
+        if self.packets >= self.PER_SECOND or self.bytes + len(part) > self.BYTES:
+            self.skipped += 1
+            return None
+        self.packets += 1
+        self.bytes += len(part)
+        return part
+
+
+def run_sniff(iface, filter_args, read=False):
     keep = make_filter(filter_args)
     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
     s.bind((iface, 0))
     s.settimeout(1.0)
-    snf, bare = Sniffer(), tunnel(iface)
+    snf, bare, budget = Sniffer(), tunnel(iface), Budget()
     last = time.time()
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
-    while not stop["v"]:
-        try:
-            frame = s.recv(65535)
-        except socket.timeout:
-            frame = None
-        if frame:
-            if bare:
-                frame = as_ethernet(frame)
-            p = parse(frame)
-            if p and keep(p):
-                snf.feed(frame, p, time.time())
-        if time.time() - last >= 1.0:
+    try:
+        while not stop["v"]:
             try:
-                print(json.dumps(snf.report(time.time())), flush=True)
-            except BrokenPipeError:
-                os._exit(0)  # the app pressed Stop or closed
-            last = time.time()
+                frame = s.recv(65535)
+            except socket.timeout:
+                frame = None
+            if frame:
+                if bare:
+                    frame = as_ethernet(frame)
+                p, now = parse(frame), time.time()
+                if p and keep(p):
+                    snf.feed(frame, p, now)
+                    part = budget.take(frame, now) if read else None
+                    if part:
+                        print(json.dumps({"packet": [snf.total[0], round(now, 6), len(frame),
+                                                     base64.b64encode(part).decode()]}), flush=True)
+            if time.time() - last >= 1.0:
+                rep = snf.report(time.time())
+                if read:
+                    rep["skipped"] = budget.skipped
+                print(json.dumps(rep), flush=True)
+                last = time.time()
+    except BrokenPipeError:
+        os._exit(0)  # the app pressed Stop or closed
     s.close()
 
 
@@ -965,6 +998,8 @@ def main(argv):
     cmd, a = argv[0], argv[1:]
     if cmd == "sniff" and a and iface_ok(a[0]):
         run_sniff(a[0], a[1:])
+    elif cmd == "read" and a and iface_ok(a[0]):
+        run_sniff(a[0], a[1:], read=True)
     elif cmd == "capture" and len(a) >= 3 and iface_ok(a[0]) and a[2].isdigit():
         run_capture(a[0], a[1], int(a[2]), a[3:])
     elif cmd == "watch" and len(a) == 4 and iface_ok(a[0]):

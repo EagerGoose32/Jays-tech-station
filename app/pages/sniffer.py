@@ -2,7 +2,8 @@
 by privacy risk, device type, signal, traffic or name, with the reasons spelled out. Plus a .pcap for Wireshark.
 
 It only sees what reaches this computer: your own traffic and broadcasts, plus any device you're
-routing through this PC on the Network watch page. It sends nothing, and never looks inside messages."""
+routing through this PC on the Network watch page. It sends nothing, and only looks inside packets if you switch
+that on for your own network (the Packets tab, packetview.py)."""
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import lan
 import sniffinfo as si
 import sysutil as su
 import ui
+from pages.packetview import PacketView
 
 FILTERS = [("", "Everything"), ("dns", "DNS lookups"), ("tcp", "TCP"), ("udp", "UDP"),
            ("icmp", "Ping (ICMP)"), ("arp", "ARP (who's who)")]
@@ -129,8 +131,8 @@ class SnifferPage(ui.Page):
         self._facts_t = self._drawn = 0
         self._facts_busy = False
         self.header("Packet sniffer", "Which devices and sites this computer can see, sorted by how much they matter to "
-                                      "your privacy. It only watches: it never sends anything, and never reads what's "
-                                      "inside your messages.")
+                                      "your privacy. It only watches and never sends anything. On your own network you "
+                                      "can also read the packets themselves (Packets).")
         bar = Gtk.Box(spacing=8)
         self.iface = ui.combo([], None)
         bar.pack_start(ui.label("Network"), False, False, 0)
@@ -166,6 +168,10 @@ class SnifferPage(ui.Page):
         self.tabs.add_titled(self._devices_tab(), "devices", "Devices")
         self.tabs.add_titled(self._sites_tab(), "sites", "Sites")
         self.tabs.add_titled(self._raw_tab(), "raw", "Traffic")
+        c, b = ui.card(None)
+        self.packets = PacketView(self._restart)
+        b.pack_start(self.packets, False, False, 0)
+        self.tabs.add_titled(c, "packets", "Packets")
         self.tabs.connect("notify::visible-child-name", lambda *_: self._draw())
 
     # ================================================================ layout
@@ -305,12 +311,21 @@ class SnifferPage(ui.Page):
         dev, f = a
         self.dev = dev
         self.devs, self.sites, self._facts_t, self._drawn = {}, {}, 0, 0
+        self.packets.clear()
         self._draw()
         self.watch_btn.set_label("■ Stop")
         self.note.set_text(f"Watching {dev}. You see this PC's own traffic and what other devices announce; to see more of "
                            "another device, route it through this PC on Network watch.")
-        proc = su.helper_stream(["net-sniff", dev, *f], lambda l: self._line(l), lambda rc: self._done(proc))
+        verb = "net-read" if self.packets.allowed() else "net-sniff"
+        proc = su.helper_stream([verb, dev, *f], lambda l: self.proc is proc and self._line(l),  # not a stopped one's last words
+                                lambda rc: self._done(proc))
         self.proc = proc
+
+    def _restart(self):
+        """The Packets switch was flipped: if it's watching, carry on the new way."""
+        if self.proc:
+            self.toggle()
+            self.toggle()
 
     def _done(self, which):
         if self.proc is not None and self.proc is which:  # not one you've already stopped and replaced
@@ -321,9 +336,12 @@ class SnifferPage(ui.Page):
         try:
             m = json.loads(line)
         except ValueError:
-            return
+            return self.status(line[-160:])  # the helper saying why it won't
+        if m.get("packet"):
+            return self.packets.add(*m["packet"])
         if m.get("error"):
             return self.status("Sniffer: " + m["error"])
+        self.packets.tick(m.get("skipped", 0))
         self.summary.set_markup(f"<b>{m.get('packets', 0):,}</b> packets · <b>{su.human(m.get('bytes', 0))}</b> seen")
         self.devs, self.site_rows = m.get("devices") or {}, m.get("sites") or []
         self.sites = {s["name"] or s["ip"]: s for s in self.site_rows}

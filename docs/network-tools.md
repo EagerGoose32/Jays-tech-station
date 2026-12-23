@@ -35,6 +35,19 @@ anything unencrypted come first. Sortable the same way.
 
 **Traffic** has the raw numbers: top talkers, DNS names, protocols.
 
+**Packets** reads the packets themselves, for looking into your own network. It's off until you switch on **This is my
+own network** in that tab. The switch is the only check: Tech Station doesn't test which network you're on, and it stays
+how you left it, even on a different network or after a restart. So switch it off before you use the sniffer somewhere
+that isn't yours. Then:
+
+- Click a packet to see it **Explained** layer by layer, its **Message** if it wasn't encrypted, and its **Raw bytes**.
+- **Only this conversation** shows both sides of that packet's connection, with the messages in one piece.
+- Search looks at addresses, kinds and the words inside.
+- HTTPS, VPNs and other encrypted traffic stay closed. You see who and how much, and often the site's name.
+- It lists up to 120 packets a second, the first 2 KB of each, and keeps the newest 3,000 in memory. Past that it tells you
+  how many it skipped. Use a filter, or a .pcap, when you need every one.
+- Unencrypted traffic can include passwords. Nothing is saved, and switching it off clears the list.
+
 How the scores work: they add up clues, such as "it's a camera", "talks to 4 ad services", "its site lookups aren't
 encrypted", "tells the whole network its owner's name". Under 25 is Low, 50 and up is High. They're a judgement to
 help you look in the right place, not proof of anything.
@@ -45,7 +58,7 @@ What it can't show:
   other devices come in. (The Scan Lab add-on shows it for everything on the air.)
 - Other devices' sites, unless their traffic runs through this PC (Network watch, or your hotspot). Otherwise you
   only see what they announce to everyone.
-- What's inside anything. It reads names and counts bytes.
+- What's inside anything, unless you switch on Packets. The other tabs only read names and count bytes.
 
 **On a VPN?** Pick the *VPN* network to see your own sites, and the Wi-Fi card to see the devices around you. On the
 card, your own traffic is one encrypted tunnel.

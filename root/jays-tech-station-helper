@@ -39,6 +39,8 @@ to a shell:
   wifi-region CC                   set the Wi-Fi country (e.g. US) now and at boot, so hotspots can use 5 GHz
   net-sniff IFACE [FILTER…]         live packet summary on IFACE (read-only). Filter words: host IP,
                                    port N, tcp, udp, icmp, dns, arp
+  net-read IFACE [FILTER…]          the same, plus the packets themselves, for the sniffer's Packets tab on
+                                   your OWN network (read-only, nothing saved)
   net-capture IFACE FILE SECS [F…] save a .pcap of IFACE for Wireshark (read-only)
   net-watch IFACE SELFIP GW        measure/limit chosen devices on your OWN LAN (reads the control
                                    file); ARP man-in-the-middle, local subnet only, heals on exit
@@ -995,9 +997,9 @@ def main(argv):
               f"# Tech Station: Wi-Fi rules for your country (lets hotspots use 5 GHz)\noptions cfg80211 ieee80211_regdom={args[0]}\n")
         print(f"Wi-Fi region set to {args[0]} (now and after reboots).")
 
-    elif verb == "net-sniff" and args and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
+    elif verb in ("net-sniff", "net-read") and args and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
             and all(re.fullmatch(r"[A-Za-z0-9_.:-]{1,40}", a) for a in args[1:]):
-        os.execv(NETMON, [NETMON, "sniff", *args])
+        os.execv(NETMON, [NETMON, "read" if verb == "net-read" else "sniff", *args])
 
     elif verb == "net-capture" and len(args) >= 3 and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", args[0]) \
             and args[2].isdigit() and 1 <= int(args[2]) <= 600 \
