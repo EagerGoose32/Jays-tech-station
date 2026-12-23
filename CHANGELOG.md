@@ -2,9 +2,6 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.13.2
-- Fixed: the Codecs area on the Audio page lost its title and explanation
-
 ## 3.13.1
 - Audio: a **Codecs** area — the sound chip, the format each output is running at, and which Bluetooth codec (SBC, AAC, aptX, LDAC…) your headphones are using, plus the others they support
 
