@@ -15,6 +15,7 @@ import privacy
 import sysutil as su
 import ui
 import wardrive as wd
+from pages.townfind import TownFind
 
 from . import groups as gr
 from . import hearing as hr
@@ -385,6 +386,8 @@ class ScanLabPage(ui.Page):
         row.pack_start(ui.button("Back to me", self._map_me), False, False, 0)
         self.spot_b = ui.button("Set my spot", self._ask_spot, tip="Used when there's no GPS and Wi-Fi can't place you")
         row.pack_start(self.spot_b, False, False, 0)
+        self.town = TownFind(self.map, self._town_hint)
+        row.pack_start(self.town, False, False, 0)
         b.pack_start(row, False, False, 0)
         b.pack_start(self.map, False, False, 0)
         legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=10)
@@ -397,6 +400,10 @@ class ScanLabPage(ui.Page):
                                "show here, and sit where YOU were when their signal was strongest.", "dim", "small", wrap=True, sel=True)
         b.pack_start(self.m_info, False, False, 0)
         return box
+
+    def _town_hint(self):
+        self._fitted = True  # stay there
+        return "Press Set my spot, then click where you are"
 
     def _about_tab(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -840,7 +847,9 @@ class ScanLabPage(ui.Page):
             self._fitted = True
             self.map.center_on(here[0], here[1], max(self.map.z, 14))
         self.map.ask_place(self._set_spot)
-        self.status("Click where you are on the map.")
+        self.status("Click where you are on the map. If it's far off, type your town above the map first.")
+        if not here:
+            self.town.grab_focus()
         GLib.timeout_add(120, self._show_map)  # once the tab has its size
 
     def _show_map(self):

@@ -13,6 +13,7 @@ import mapview
 import sysutil as su
 import ui
 import wardrive as wd
+from pages.townfind import TownFind
 
 LID_SCHEMA = "org.cinnamon.settings-daemon.plugins.power"
 LID_KEYS = ("lid-close-ac-action", "lid-close-battery-action")
@@ -597,6 +598,8 @@ class WardrivePage(ui.Page):
         b.pack_start(row, False, False, 0)
         self.map = mapview.MapView(su.conf_get("wd_map", "dark"), self._picked, self._map_menu)
         self.map.set_size_request(-1, 540)
+        self.town = TownFind(self.map, self._town_hint)
+        row.pack_start(self.town, False, False, 0)
         b.pack_start(self.map, False, False, 0)
         legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=12)
         for k in wd.SEC_ORDER + ["BT", "BLE"]:
@@ -1115,6 +1118,10 @@ class WardrivePage(ui.Page):
         self.map.set_me(lat, lon, acc)
         self.map.center_on(lat, lon, 17)
         self.status(text)
+
+    def _town_hint(self):
+        self.follow.set_active(False)  # or GPS would pull the map straight back
+        return "Right-click where you are to save your spot"
 
     def _map_menu(self, lat, lon, ev):
         m = Gtk.Menu()

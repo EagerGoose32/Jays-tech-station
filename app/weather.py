@@ -59,7 +59,7 @@ def here():
 
 
 def find_town(text):
-    """[{"name", "full", "lat", "lon"}] for a town or ZIP. Sends what you typed to OpenStreetMap, once."""
+    """[{"name", "full", "lat", "lon", maybe "box"}] for a town or ZIP. Sends what you typed to OpenStreetMap, once."""
     q = {"q": text.strip(), "format": "jsonv2", "limit": 5, "addressdetails": 1, "accept-language": _language()}
     with privacy.urlopen(urllib.request.Request(f"{TOWNS}?{urllib.parse.urlencode(q)}", headers=HEADERS), "town") as r:
         return towns(json.loads(_text(r)))
@@ -76,7 +76,13 @@ def towns(found):
                     f.get("name") or "")
         full = f.get("display_name") or name
         if name and full not in [t["full"] for t in out]:
-            out.append({"name": name, "full": full, "lat": lat, "lon": lon})
+            t = {"name": name, "full": full, "lat": lat, "lon": lon}
+            try:
+                south, north, west, east = (float(x) for x in f["boundingbox"])
+                t["box"] = (south, west, north, east)
+            except (KeyError, TypeError, ValueError):
+                pass
+            out.append(t)
     return out
 
 
