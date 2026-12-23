@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.27.0
+- **Tells you when your Linux drive is filling up, and what's filling it.** "Your Linux drive is getting full: 7.9 GB left. Biggest: System snapshots (Timeshift): 42.0 GB". On Home and as a notification, before it runs out and apps start failing in strange ways
+- Drives: a new **Space** card. "What's using it?" sorts it out by name (Timeshift, Steam, AI models, Flatpak apps, the Trash, your folders) with what you can do about each. It only looks and never deletes anything
+- It asks for no password. If there are folders only the administrator can see, it says so and how big they are
+- Settings → Notifications has a switch for it
+
 ## 3.26.0
 - **Search for your town on the map**, in Scan Lab and Wardriving. Type a town or ZIP above the map and press Enter, and it goes there. Handy for "Set my spot" when the map starts out in the wrong place
 - What you type goes to OpenStreetMap once, when you press Enter and not while you type. It follows "Only while my VPN is on" and "Never", and shows up in "What went out"
