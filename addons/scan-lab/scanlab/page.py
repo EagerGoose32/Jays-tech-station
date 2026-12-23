@@ -83,6 +83,7 @@ class ScanLabPage(ui.Page):
         sw.set_halign(Gtk.Align.START)
         self.body.pack_start(sw, False, False, 0)
         self.body.pack_start(self.tabs, False, False, 0)
+        self.tabs.add_titled(self._around_tab(), "around", "Around you")
         self.tabs.add_titled(self._flag_tab(), "flags", "Flagged")
         self.tabs.add_titled(self._plane_tab(), "planes", "Planes")
         self.tabs.add_titled(self._map_tab(), "map", "Map")
@@ -115,13 +116,17 @@ class ScanLabPage(ui.Page):
         row.pack_start(self.go, False, False, 0)
         self.note = ui.label("", "dim", "small", wrap=True)
         row.pack_start(self.note, True, True, 0)
-        self.all_b = ui.button("See everything it hears", self._see_all, tip="The full list, on the Wardriving page")
-        self.all_b.set_valign(Gtk.Align.CENTER)
-        ui.hideable(self.all_b)
-        row.pack_end(self.all_b, False, False, 0)
         b.pack_start(row, False, False, 0)
+        warn = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)  # these show even when the settings are folded
+        b.pack_start(warn, False, False, 0)
+        fold = Gtk.Expander(label="Settings: which card, monitor mode, planes and alerts",
+                            expanded=su.conf_get("scanlab_settings_open", False))
+        fold.connect("notify::expanded", lambda w, _p: su.conf_set("scanlab_settings_open", w.get_expanded()))
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8)
+        fold.add(inner)
+        b.pack_start(fold, False, False, 0)
         self.radios = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)  # filled in _hook
-        b.pack_start(self.radios, False, False, 0)
+        inner.pack_start(self.radios, False, False, 0)
         self.sw_mon = ui.switch(su.conf_get("scanlab_monitor", False), self._monitor_on)
         self.mon_bands = ui.combo(BANDS, su.conf_get("scanlab_bands", "25"), self._bands)
         right = Gtk.Box(spacing=10)
@@ -129,19 +134,19 @@ class ScanLabPage(ui.Page):
         self.sw_mon.set_valign(Gtk.Align.CENTER)
         right.pack_start(self.mon_bands, False, False, 0)
         right.pack_start(self.sw_mon, False, False, 0)
-        b.pack_start(ui.setting_row("Monitor mode", right,
+        inner.pack_start(ui.setting_row("Monitor mode", right,
                                     "Hears what a normal scan can't: quiet Flock cameras, drones on Wi-Fi, and someone "
                                     "kicking devices off a network. That card can't be online meanwhile. If it's the one "
                                     "you're online with, Scan Lab offers to move you to the other card first."),
                      False, False, 0)
         self.mon_l = ui.hideable(ui.label("", "small", wrap=True))
-        b.pack_start(self.mon_l, False, False, 0)
+        warn.pack_start(self.mon_l, False, False, 0)
         self.fix_box = ui.hbox(ui.label("A Wi-Fi card is stuck in monitor mode, so it can't go online.", "warnc", "small"),
                                ui.button("Put it back to normal", self._unstick))
         ui.hideable(self.fix_box)
-        b.pack_start(self.fix_box, False, False, 0)
+        warn.pack_start(self.fix_box, False, False, 0)
         self.sw_planes = ui.switch(su.conf_get("scanlab_planes", False), self._planes_on)
-        b.pack_start(ui.setting_row("Show planes", self.sw_planes,
+        inner.pack_start(ui.setting_row("Show planes", self.sw_planes,
                                     "Asks adsb.fi (or adsb.lol if it's down) which planes are near you, every 10 seconds "
                                     "while this page is open or a scan is running. They see your internet address and "
                                     "your position rounded to about 1 km. Off = nothing is sent."), False, False, 0)
@@ -149,12 +154,50 @@ class ScanLabPage(ui.Page):
                                           "list. Mark your spot once and it's remembered on this PC.", "warnc", "small", wrap=True),
                                  ui.button("Set my spot", self._ask_spot), expand_first=True)
         ui.hideable(self.where_box)
-        b.pack_start(self.where_box, False, False, 0)
+        warn.pack_start(self.where_box, False, False, 0)
         self.sw_alert = ui.switch(su.conf_get("scanlab_alert", True), lambda v: su.conf_set("scanlab_alert", v))
-        b.pack_start(ui.setting_row("Tell me when something shows up", self.sw_alert,
+        inner.pack_start(ui.setting_row("Tell me when something shows up", self.sw_alert,
                                     "A desktop notification for probable and strong flags, and for police or government "
                                     "planes within 5 miles. Never for weak guesses."), False, False, 0)
         self.body.pack_start(box, False, False, 0)
+
+    def _around_tab(self):
+        """Everything it hears, flagged or not, so a working scan never looks like a dead one."""
+        box, b = ui.card(None)
+        self.a_find = Gtk.SearchEntry(placeholder_text="Filter by name, address, maker or flag")
+        self.a_find.connect("search-changed", lambda *_: self._redraw(force=True))
+        b.pack_start(self.a_find, False, False, 0)
+        # rank (flagged first, then signal), flag, flag colour, signal, dBm text, name, address, maker, where, security,
+        # security colour, type
+        self.a_store = Gtk.ListStore(float, str, str, int, str, str, str, str, str, str, str, str)
+        tv = self.a_view = Gtk.TreeView(model=self.a_store)
+
+        def col(title, cell, sort=None, expand=False, width=0, **attrs):
+            c = Gtk.TreeViewColumn(title, cell, **attrs)
+            c.set_resizable(True)
+            c.set_expand(expand)
+            if width:
+                c.set_min_width(width)
+            if sort is not None:
+                c.set_sort_column_id(sort)
+            tv.append_column(c)
+        cut = Pango.EllipsizeMode.END
+        col("Flag", Gtk.CellRendererText(weight=700, ellipsize=cut), 0, width=150, text=1, foreground=2)
+        col("Signal", Gtk.CellRendererText(), 3, width=80, text=4)
+        col("Name", Gtk.CellRendererText(ellipsize=cut), 5, True, width=130, text=5)
+        col("Address", Gtk.CellRendererText(family="monospace"), text=6)
+        col("Maker", Gtk.CellRendererText(ellipsize=cut), 7, width=110, text=7)
+        col("Band · channel", Gtk.CellRendererText(), text=8)
+        col("Security", Gtk.CellRendererText(weight=700), 9, text=9, foreground=10)
+        col("Type", Gtk.CellRendererText(), 11, text=11)
+        self.a_store.set_sort_column_id(0, Gtk.SortType.DESCENDING)
+        self.a_scroll = Gtk.ScrolledWindow()
+        self.a_scroll.set_size_request(-1, 460)
+        self.a_scroll.add(tv)
+        b.pack_start(self.a_scroll, False, False, 0)
+        self.a_note = ui.label("", "dim", "small", wrap=True)
+        b.pack_start(self.a_note, False, False, 0)
+        return box
 
     def _flag_tab(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -351,7 +394,7 @@ class ScanLabPage(ui.Page):
         self.mon_bands.set_sensitive(able)
         note = self._mon_note if self.scanning() or self._mon_note else ""
         if iface and not able:
-            note = "The Wi-Fi card picked above can't do monitor mode."
+            note = "The Wi-Fi card picked in Settings can't do monitor mode."
         self.mon_l.set_text(note)
         self.mon_l.set_visible(bool(note))
         last = getattr(self._wd, "last_scanner", None)
@@ -450,10 +493,6 @@ class ScanLabPage(ui.Page):
             self._wd.survey.set_active(True)  # look only: nothing goes in the wardriving database
             self._wd.start()
         self.refresh()
-
-    def _see_all(self):
-        self._wd.tabs.set_visible_child_name("live")
-        self.app.open_page("wardrive")
 
     def _hearing(self):
         """(Wi-Fi networks, Bluetooth devices, is Wi-Fi on, is Bluetooth on, seconds scanning) right now."""
@@ -641,6 +680,7 @@ class ScanLabPage(ui.Page):
             self.p_fails += 1
             self.p_err = str(r)
             self.p_next = time.time() + min(300, PLANE_EVERY * 2 ** self.p_fails)  # give the feeds room
+            self._counters()
             return self._redraw(force=True)
         self.p_fails, self.p_err = 0, ""
         rows, self.p_feed = r
@@ -730,10 +770,10 @@ class ScanLabPage(ui.Page):
         if driving:
             note = "A wardrive is running, and Scan Lab is checking everything it hears. " + note
         self.note.set_text(f"{err}\n{note}" if err else note)
-        self.all_b.set_visible(on)
         rows = [d for d in self.watch.here() if d["hits"][0].cat in self._cats()] if on else []
         sure = sum(1 for d in rows if d["hits"][0].score >= sg.PROBABLE)
         v, s = self.tile["flag"]
+        self.tabs.child_set_property(self.tabs.get_child_by_name("flags"), "title", f"Flagged ({sure})" if sure else "Flagged")
         silent = on and not rows and not hear[0] and not hear[1]  # a 0 here would look like an all-clear
         v.set_text(str(sure) if on and not silent else "–")
         s.set_text("Not scanning" if not on else (hr.listening(*hear) if silent else
@@ -743,8 +783,9 @@ class ScanLabPage(ui.Page):
         up = [p for p in self.planes if not p["ground"]]
         v, s = self.tile["plane"]
         v.set_text(str(len(self.planes)) if pl_on and self.p_time else "–")
-        s.set_text("Off" if not pl_on else (f"{len(up)} in the air" if self.p_time else
-                                             "Needs to know where you are" if self._lost() else "Looking…"))
+        s.set_text(hr.planes_line(pl_on, bool(self.p_time), len(up), self._lost(), self.p_err,
+                                  int(self.p_next - time.time()), ago(self.p_time)))
+        s.set_tooltip_text(self.p_err if pl_on and self.p_err else None)  # the exact reason
         self.where_box.set_visible(pl_on and self._lost())
         cops = [p for p in self.planes if p["kind"] in ("police", "gov")]
         v, s = self.tile["cop"]
@@ -763,7 +804,15 @@ class ScanLabPage(ui.Page):
         if not hasattr(self, "map"):
             return  # still building
         tab = self.tabs.get_visible_child_name()
-        if tab == "flags":
+        if tab == "around":
+            rows = self._around()
+            key = ("around", tuple((n["mac"], n["type"], n.get("ssid"), n.get("rssi"), n.get("channel"),
+                                    f["hits"][0] if f else None) for n, f in rows))
+            if force or key != self._drawn:
+                self._drawn = key
+                self._draw_around(rows)
+            self._around_note(rows)
+        elif tab == "flags":
             rows = self._listed()
             key = (self.scanning(), tuple((d["mac"], d["hits"][0], d["rssi"] // 6, int(d["last"] // 20)) for d in rows),
                    "" if rows else self._empty_text())
@@ -776,6 +825,52 @@ class ScanLabPage(ui.Page):
             self._plane_note()
         elif tab == "map":
             self._draw_map()
+
+    def _around(self):
+        """What the Around you tab lists."""
+        if not self.scanning():
+            return []
+        ignored, cats = set(su.conf_get("scanlab_ignore", []) or []), set(self._cats())
+        weak = self.weak.get_active()
+        flagged = {d["mac"]: d for d in self.watch.here() if d["mac"] not in ignored and d["hits"][0].cat in cats
+                   and (weak or d["hits"][0].score >= sg.PROBABLE)}
+        live = list(self._wd.live.values())
+        for n in live:
+            n.setdefault("maker", wd.vendor(n["mac"]))
+        return hr.around(live, flagged, self.a_find.get_text(), time.time())
+
+    def _draw_around(self, rows):
+        adj = self.a_scroll.get_vadjustment()
+        pos = adj.get_value()
+        self.a_store.clear()
+        for n, f in rows:
+            wifi, rssi = n["type"] == "WIFI", n.get("rssi") if n.get("rssi") is not None else -100
+            h = f["hits"][0] if f else None
+            sec = wd.sec_class(n.get("auth"), n["type"]) if wifi else ""
+            self.a_store.append([
+                (h.score if h else 0) * 1000 + rssi, f"{sg.CAT[h.cat][2]} {h.label}" if h else "",
+                sg.CAT[h.cat][3] if h else "#cccccc", rssi, f"{rssi} dBm",
+                n.get("ssid") or ("(hidden)" if wifi else "(no name)"), n["mac"], n.get("maker") or "",
+                f"{wd.band(n['freq'])} · ch {n['channel']}" if wifi else "", sec, wd.SEC_COLORS.get(sec, "#cccccc"),
+                {"BT": "Bluetooth", "BLE": "Bluetooth LE"}.get(n["type"], "Wi-Fi")])
+        GLib.idle_add(lambda: (adj.set_value(pos), False)[1])
+
+    def _around_note(self, rows):
+        if not self.scanning():
+            t = "Press Start scanning to see every Wi-Fi network and Bluetooth gadget it hears."
+        elif rows:
+            n = sum(1 for _n, f in rows if f)
+            t = f"{hr.plural(len(rows), 'thing', 'things')} heard in the last {hr.FRESH} seconds. " + (
+                f"{n} are flagged, at the top." if n > 1 else
+                "The flagged one is at the top." if n else "Nothing here is on the watch list.")
+        elif self.a_find.get_text().strip():
+            t = "Nothing it hears matches that."
+        else:
+            t = self._empty_text()
+        silent = self.scanning() and hr.deaf(*self._hearing())
+        if rows and silent:
+            t += f" It isn't hearing any {silent[0]}: see the Flagged tab for what to try."
+        self.a_note.set_text(t)
 
     def _draw_flags(self, rows):
         for c in self.flags.get_children():
@@ -838,7 +933,7 @@ class ScanLabPage(ui.Page):
 
     def _plane_note(self):
         if not self.sw_planes.get_active():
-            t = "Planes are off. Flip 'Show planes' above to see what's up there."
+            t = "Planes are off. Flip 'Show planes' in Settings above to see what's up there."
         elif self.p_err:
             t = f"No answer from the plane feeds ({self.p_err}). Trying again in {max(0, int(self.p_next - time.time()))} s."
         elif not self._where():
