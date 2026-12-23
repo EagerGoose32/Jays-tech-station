@@ -18,7 +18,7 @@ The pages are grouped the way they are in the sidebar. (You can drag them into y
 
 | Page | What it does |
 |---|---|
-| **Health** | Live CPU / GPU / drive temperatures, fans, memory, the apps using the most RAM. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
+| **Health** | **What went wrong** lately, in plain English, from your PC's own logs: apps closed because memory ran out, drive errors, overheating, crashes, services that didn't start, times it went off without shutting down, and what to do about each. Live CPU / GPU / drive temperatures with a **graph of the last hour**, plus fans, CPU, memory and the apps using the most RAM under **Details**. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
 | **Drives** | Every drive with free space and health (SMART). For USB sticks: speed test, **fake-capacity check**, write an ISO, make a **Ventoy** multi-boot stick, format, **wipe with a certificate**, and **rescue a dying drive** (ddrescue, with a live map). |
 | **Backups** | Timeshift system snapshots, plus versioned file backups to any USB drive that run by themselves when you plug it in. |
 | **Power** | Power profile, CPU turbo and speed limits, screen-off / sleep / lid, battery health. |
@@ -27,7 +27,10 @@ The pages are grouped the way they are in the sidebar. (You can drag them into y
 | **Restart into…** | Boot Windows **just once** (normal or Safe Mode), or go straight to BIOS/UEFI setup. Next start is Linux again. |
 
 <p>
-  <img src="docs/screenshots/health.png" width="49%" alt="Health page">
+  <img src="docs/screenshots/health.png" width="49%" alt="Health: what went wrong, and what to do about it">
+  <img src="docs/screenshots/health-details.png" width="49%" alt="Health details: CPU and memory over the last hour, sensors, memory hogs">
+</p>
+<p>
   <img src="docs/screenshots/drives.png" width="49%" alt="Drives page">
 </p>
 
