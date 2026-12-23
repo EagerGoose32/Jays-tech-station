@@ -45,7 +45,8 @@ class Sidebar(unittest.TestCase):
 
     def test_every_page_has_one_spot(self):
         old = {p for _i, _n, pages in self.OLD for p in pages.split()}
-        self.assertEqual(old, set(ALL) | set(layout.INSIDE) | layout.OFF_SIDEBAR)
+        new = {"headphones"}  # added since then
+        self.assertEqual(old | new, set(ALL) | set(layout.INSIDE) | layout.OFF_SIDEBAR)
         self.assertEqual(len(ALL), len(set(ALL)))
         self.assertFalse(set(ALL) & (set(layout.INSIDE) | layout.OFF_SIDEBAR))
         self.assertLessEqual(set(layout.INSIDE.values()), set(ALL))
@@ -74,6 +75,10 @@ class Sidebar(unittest.TestCase):
     def test_a_shared_page_hides_only_if_all_of_it_was_hidden(self):
         self._upgrade(hidden=["display", "power", "boot", "quest", "customers"])
         self.assertEqual(layout.hidden(), {"power", "quest"})  # Graphics was showing, so Display & graphics shows
+
+    def test_a_hidden_audio_page_stays_hidden(self):
+        self._upgrade(hidden=["audio"])  # its new Headphones tab mustn't bring it back
+        self.assertIn("audio", layout.hidden())
 
     def test_upgrade_happens_once(self):
         self._upgrade()

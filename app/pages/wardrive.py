@@ -1069,6 +1069,13 @@ class WardrivePage(ui.Page):
         acc = f" (±{f['acc']:.0f} m)" if f.get("acc") else ""
         self.status(f"You're about here{acc}, from {how}.")
 
+    def show_spot(self, lat, lon, acc, text):
+        """Opens the map on a place another page knows about (where headphones were last used)."""
+        self.tabs.set_visible_child_name("map")
+        self.map.set_me(lat, lon, acc)
+        self.map.center_on(lat, lon, 17)
+        self.status(text)
+
     def _map_menu(self, lat, lon, ev):
         m = Gtk.Menu()
 
