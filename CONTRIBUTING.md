@@ -30,6 +30,7 @@ python3 app/techstation.py
 | `app/mice/` | Mouse drivers (see docs/mouse-drivers.md) |
 | `app/keyboards/` | Keyboard lighting (OpenRGB client, drivers), key changes, shortcuts (see docs/keyboards.md) |
 | `app/headphones/` | Headphone drivers, the Bluetooth line to them, and finding lost ones (see docs/headphone-drivers.md) |
+| `app/eqapps.py` | The equalizer apps the Audio page can work with. Adding one is a small class |
 | `app/hiddev.py` | Shared /dev/hidraw helpers for mouse and keyboard drivers |
 | `root/jays-tech-station-helper` | The only thing that runs as root. Every action is whitelisted and argument-checked |
 | `addons/` | Separate apps the installer can add: Wi-Fi Hub, DS4 Hub (GPL-3.0), Phone Keys, Scan Lab (GPL-3.0; a page that plugs into the app) |
