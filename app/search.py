@@ -26,7 +26,7 @@ WORDS = {
                 "networks bluetooth devices nearby location find me 6ghz",
     "scanlab": "scan lab scanner planes plane aircraft helicopter flight adsb ads-b police cops body cam bodycam axon flock "
                "alpr plate reader camera drone remote id surveillance tracker airtag flipper glasses radar rf sentinel monitor mode deauth alfa adapter antenna",
-    "audio": "sound volume speaker speakers mic microphone jamesdsp eq equalizer headphones output input",
+    "audio": "sound volume speaker speakers mic microphone jamesdsp easyeffects easy effects pulseeffects bass presets eq equalizer headphones output input",
     "headphones": "headphones earbuds headset sennheiser accentum momentum anc noise cancelling cancellation transparency eq "
                   "equalizer bass boost multipoint connected devices sidetone wind smart pause touch controls firmware find lost "
                   "location battery wearing podcast",

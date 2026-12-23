@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.20.0
+- Audio: use **any equalizer app**, not just JamesDSP. Pick it under "Equalizer & effects". **Automatic** uses whichever one is open, or else the one you have installed
+- **Easy Effects** works like JamesDSP does: switch presets and turn effects on or off from here (it has no way to save a preset from outside, so that's done in Easy Effects)
+- Any other app in your menu can be picked too, and opened from here
+- Changing the output no longer pulls apps out of Easy Effects, and it says so if two effects apps are on at once
+- Backups: new backups include Easy Effects presets too
+- Fixed: the page froze for a moment when opening JamesDSP, and kept saying "Not running" after it had started
+
 ## 3.19.0
 - New **Privacy** page (under Security). See everything Tech Station may send, switch it off piece by piece, and see what went out since you opened it. One setting makes the whole app go online **only while your VPN is on**, or **never**
 - **It knows where you are without asking anyone.** Mark your spot once and it learns the Wi-Fi around it. From then on it recognises the place by itself, with nothing sent. Works for as many places as you like, and it notices when you're somewhere new instead of pretending you're at your saved spot

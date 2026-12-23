@@ -110,7 +110,7 @@ class Sennheiser(HeadphoneDriver):
         Control("pause_through", "switch", NOISE_IS, "Pause music in transparency", "So you can talk to someone."),
         Control("sound", "choice", SOUND, "Sound mode", "The equalizer below only works in Equalizer mode.",
                 options=((0, "Plain"), (1, "Equalizer"), (2, "Podcast (clearer voices)"))),
-        Control("eq", "eq", SOUND, "Equalizer", "Runs in the headphones themselves, separately from JamesDSP on this PC."),
+        Control("eq", "eq", SOUND, "Equalizer", "Runs in the headphones themselves, separately from any equalizer app on this PC."),
         Control("bass", "switch", SOUND, "Bass boost"),
         Control("hires", "switch", SOUND, "High-res audio", "Lets them use their better codecs. If the sound cuts out, "
                                                            "switch it off. Podcast mode needs it off."),
