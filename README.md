@@ -32,7 +32,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | **Scan Lab** (add-on) | Flags body cameras, plate readers, police gear, drones, stray trackers and more in the signals around you, with a score and a reason for each. Plus a live list and map of the **planes overhead**, with police aircraft picked out. **Monitor mode** (with a card that can) hears quiet cameras, Wi-Fi drones and deauth attacks. |
 | **Safety check** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
 | **Channel planner** | Which Wi-Fi channels are crowded around you, and a "signal walk" to find the best spot. |
-| **Audio** | Output/input devices, per-app volume, and EQ presets (JamesDSP). |
+| **Audio** | Output/input devices, per-app volume, EQ presets (JamesDSP), and a **Codecs** view — the sound chip, each output's format, and which Bluetooth codec (SBC/AAC/aptX/LDAC) your headphones are using. |
 | **Mouse** | Pointer speed/acceleration for **any** mouse, plus DPI, buttons and lighting for mice that have a **driver** (anyone can add one, see below). |
 | **Keyboard** | RGB lighting for hundreds of keyboards (through OpenRGB, set up for you) with effects and a **paint-your-keys** editor, **shortcuts that run stuff** (open an app, type text, run a command), **change or switch off any key** (works everywhere, even in games), Caps Lock fixes, typing speed. |
 | **Controller** | PlayStation 4 controller (DS4 Hub add-on). |

@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.12.2
+- Audio: a **Codecs** area — the sound chip, the format each output is running at, and which Bluetooth codec (SBC, AAC, aptX, LDAC…) your headphones are using, plus the others they support
+
 ## 3.12.1
 - Sidebar: a new **Security** category (Network watch, Packet sniffer, Pentest, Safety check, Crypto, Toolbox), split out of the crowded Wireless list. Your own arrangement is kept; only pages still in their default spot move
 - Distinct icons for the Crypto and Safety tabs
