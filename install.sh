@@ -52,6 +52,7 @@ command -v nmcli >/dev/null || NEED+=(network-manager)
 command -v smartctl >/dev/null || NEED+=(smartmontools)       # drive health
 command -v f3probe >/dev/null || NEED+=(f3)                   # fake USB stick check
 command -v scrcpy >/dev/null || NEED+=(scrcpy)                # phone / watch / headset mirroring
+PIP_WANT=()
 command -v adb >/dev/null || NEED+=(adb)
 command -v mkfs.exfat >/dev/null || NEED+=(exfatprogs)
 command -v mkfs.ntfs >/dev/null || NEED+=(ntfs-3g)
@@ -70,6 +71,7 @@ command -v xdotool >/dev/null || NEED+=(xdotool)              # keyboard shortcu
 command -v xset >/dev/null || NEED+=(x11-xserver-utils)       # Scroll Lock backlight trick
 command -v tcpdump >/dev/null || NEED+=(tcpdump)              # save .pcap captures for Wireshark
 command -v fping >/dev/null || NEED+=(fping)                  # fast "who is on my network" scan
+/usr/bin/python3 -c 'import bip_utils' 2>/dev/null || PIP_WANT+=(bip-utils)   # Wallet tab (key math)
 if ((${#NEED[@]})); then
   if command -v apt-get >/dev/null; then
     echo "     Installing: ${NEED[*]}"
@@ -81,6 +83,11 @@ if ((${#NEED[@]})); then
 fi
 /usr/bin/python3 -c 'import gi; gi.require_version("Gtk","3.0"); from gi.repository import Gtk; import cairo' \
   || { echo "GTK for Python is missing, so the app can't open. Fix that (see above), then run this again."; exit 1; }
+if ((${#PIP_WANT[@]})); then
+  echo "     Wallet library: ${PIP_WANT[*]} (pip, user space — optional)"
+  /usr/bin/python3 -m pip install --user --break-system-packages "${PIP_WANT[@]}" 2>/dev/null \
+    || echo "     (couldn't install ${PIP_WANT[*]}; the Wallet tab will offer a button to install it later)"
+fi
 echo "     ✔ ready (anything still missing only switches off the feature that needs it)"
 
 # ---------------------------------------------------------------- 2. root helper

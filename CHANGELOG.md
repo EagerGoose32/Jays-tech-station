@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.13.0
+- New **Wallet** tab (Security): make or import a cryptocurrency recovery phrase and see its addresses and watch-only key, for Bitcoin, Ethereum, Litecoin and Dogecoin. Built on the vetted bip_utils library, never goes online, and only makes and reads keys — it never sends or spends. Saved wallets are encrypted on disk with GnuPG; your passphrase stays between you and gpg
+
 ## 3.12.1
 - Sidebar: a new **Security** category (Network watch, Packet sniffer, Pentest, Safety check, Crypto, Toolbox), split out of the crowded Wireless list. Your own arrangement is kept; only pages still in their default spot move
 - Distinct icons for the Crypto and Safety tabs
