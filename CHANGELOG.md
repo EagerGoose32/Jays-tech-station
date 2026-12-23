@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.21.0
+- **A Home page instead of the long sidebar.** Every page on one screen, each with a plain line about what it's for. The Home button is top left (or Alt+Home)
+- Inside a page there's a short list of just that category, with the others folded. The list button in the title bar hides it for good
+- **Pin** the pages you use most: the button in the title bar, or right-click a page on Home. Until you pin something, Home offers the common jobs ("My Wi-Fi is slow", "Back up my files")
+- Home tells you when something needs a look: problems in the log, a processor that stays hot, memory running out, a backup that's over two weeks old. When all is well it says nothing
+- Search moved to the title bar, so it's on every page, and results get the whole window
+- **Customize sidebar** is now **Edit home**. Your order, names and hidden pages came along
+- A fresh start opens on Home. For a different page, or the one you were on last: Settings → Open on. The tray icon still brings back the page you were on
+
 ## 3.20.0
 - **Search understands plain English.** "My computer is slow", "no sound" or "is someone on my network" now find the right page. Before, every word had to be on the page, so most real questions found nothing
 - Searching "wifi" also finds everything spelled "Wi-Fi"

@@ -1,5 +1,5 @@
-"""The sidebar's categories and page order: the defaults, your own arrangement (saved in the settings),
-and the moves the drag-and-drop editor makes."""
+"""The categories and page order that Home and the page list show: the defaults, your own arrangement (saved in the
+settings), and the moves the drag-and-drop editor makes."""
 import copy
 import secrets
 
@@ -26,7 +26,7 @@ TABS = {
 }
 INSIDE = {p: spot for spot, (_t, parts) in TABS.items() for p, _l in parts if p != spot}
 INSIDE["channels"] = "network"  # the Wi-Fi page builds its own tabs (embed.py)
-OFF_SIDEBAR = {"settings"}  # it has the gear button in the title bar
+OFF_SIDEBAR = {"home", "settings"}  # they have buttons in the title bar
 REVISION = 5  # bump when DEFAULT moves pages between categories, and teach _migrate about it
 HOME_OF = {p: g["id"] for g in DEFAULT for p in g["pages"]}  # where a page lives by default
 MAX_NAME = 24
@@ -148,7 +148,6 @@ def save(groups, hide=None):
 def reset():
     su.conf_set("side_layout", None)
     su.conf_set("side_hidden", [])
-    su.conf_set("side_collapsed", [])
 
 
 def is_custom():

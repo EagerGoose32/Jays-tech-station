@@ -3,7 +3,7 @@
 
   jays-tech-station                 open the window
   jays-tech-station --tray          start in the tray (used at login)
-  jays-tech-station --page mouse    open on a page (health, drives, repairkit, network, bluetooth,
+  jays-tech-station --page mouse    open on a page (home, health, drives, repairkit, network, bluetooth,
                            audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
                            channels, androiddev, devlogs, devapp, devtools,
@@ -31,16 +31,17 @@ except (ValueError, ImportError):
 
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
+import homeinfo  # noqa: E402
 import longterm  # noqa: E402
 import plainwords  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.20.0"
+VERSION = "3.21.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
-ORDER = [pid for g in layout.DEFAULT for pid in g["pages"]] + sorted(layout.OFF_SIDEBAR)  # the default sidebar
+ORDER = [pid for g in layout.DEFAULT for pid in g["pages"]] + sorted(layout.OFF_SIDEBAR)  # the default order
 
 
 class Window(Gtk.ApplicationWindow):
@@ -60,8 +61,18 @@ class Window(Gtk.ApplicationWindow):
         gear.set_tooltip_text("Settings")
         gear.connect("clicked", lambda *_: self.show_page("settings"))
         bar.pack_end(gear)
+        home = Gtk.Button.new_from_icon_name("go-home-symbolic", Gtk.IconSize.BUTTON)
+        home.set_tooltip_text("Home (Alt+Home)")
+        home.connect("clicked", lambda *_: self.show_page("home"))
+        bar.pack_start(home)
+        self.list_btn = ui.hideable(Gtk.Button.new_from_icon_name("view-list-symbolic", Gtk.IconSize.BUTTON))
+        self.list_btn.set_tooltip_text("Show or hide the list of pages")
+        self.list_btn.connect("clicked", lambda *_: self.show_list(not su.conf_get("side_shown", True)))
+        bar.pack_start(self.list_btn)
         self.upd_btn = ui.hideable(ui.button("Update", lambda: app.open_page("settings"), "go", tip="See what's new"))
         bar.pack_start(self.upd_btn)
+        self.pin_btn = ui.hideable(ui.button("☆ Pin", self._pin_here, tip="Keep this page at the top of Home"))
+        bar.pack_end(self.pin_btn)
         self.set_titlebar(bar)
         bar.show_all()  # a custom titlebar replaces the desktop's, so it must be shown or there's none
 
@@ -70,58 +81,52 @@ class Window(Gtk.ApplicationWindow):
         self.side.connect("row-activated", self._side_activated)
         nav = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         nav.add(self.side)
+        nav.set_size_request(210, -1)
+        ui.cls(nav, "th-side")
         ui.cls(self.side, "th-side")
-        # search: results replace the menu while you type
-        self.find = Gtk.SearchEntry(placeholder_text="Search (Ctrl+K)")
-        self.find.set_margin_start(10)
-        self.find.set_margin_end(10)
-        self.find.set_margin_top(10)
-        self.find.set_margin_bottom(6)
+        self.side_box = nav
+        # search: in the title bar, so it's there on every page. The results take over the window while you type
+        self.find = Gtk.SearchEntry(placeholder_text="Search, or say what's wrong (Ctrl+K)", width_chars=38)
         self.find.connect("search-changed", self._find_changed)
         self.find.connect("activate", self._find_go_first)
         self.find.connect("stop-search", lambda *_: self.find.set_text(""))
         self.find.connect("key-press-event", self._find_keys)
         self.find.connect("focus-in-event", lambda *_: self._find_index(force=True) and False)
+        bar.set_custom_title(self.find)
+        self.find.show()
         self.results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
         self.results.connect("row-activated", lambda _l, r: self._find_open(r))
-        ui.cls(self.results, "th-side")
+        ui.cls(self.results, "found")
         res = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         res.add(self.results)
-        self.side_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=80)
-        self.side_stack.add_named(nav, "nav")
-        self.side_stack.add_named(res, "results")
-        self.side_stack.add_named(self._edit_panel(), "edit")
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        side.pack_start(self.find, False, False, 0)
-        side.pack_start(self.side_stack, True, True, 0)
-        self.custom_btn = Gtk.Button(label="✎  Customize sidebar")
-        self.custom_btn.set_relief(Gtk.ReliefStyle.NONE)
-        ui.cls(self.custom_btn, "side-foot")
-        self.custom_btn.connect("clicked", lambda *_: self.set_editing(True))
-        side.pack_end(self.custom_btn, False, False, 0)
-        side.set_size_request(230, -1)
-        ui.cls(side, "th-side")
         self._index, self._index_t = [], 0
         self.connect("key-press-event", self._win_keys)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        main.pack_start(self.stack, True, True, 0)
+        body = Gtk.Box()
+        body.pack_start(nav, False, False, 0)
+        body.pack_start(self.stack, True, True, 0)
+        self.view = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=80)
+        self.view.add_named(body, "pages")
+        self.view.add_named(res, "results")
+        self.view.add_named(self._edit_panel(), "edit")
         self.foot = ui.label("", "foot")
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        main.pack_start(self.view, True, True, 0)
         main.pack_start(self.foot, False, False, 0)
-        paned = Gtk.Box()
-        paned.pack_start(side, False, False, 0)
-        paned.pack_start(main, True, True, 0)
-        self.add(paned)
+        self.add(main)
 
         self.pages = {}
+        self._toggled = set()  # categories you folded or unfolded by hand, until you go to a page in another one
         for p in app.pages:
             self.pages[p.id] = p
             self.stack.add_titled(p.widget, p.id, p.title)
             self.stack.child_set_property(p.widget, "icon-name", p.icon)
         self._build_side()
-        self.stack.connect("notify::visible-child-name", self._switched)
         self.connect("delete-event", self._close)
-        self._current = None
-        paned.show_all()
+        main.show_all()
+        self.stack.set_visible_child_name("home")
+        self._current = "home"
+        self.stack.connect("notify::visible-child-name", self._switched)  # not sooner: it would forget the page you were on last
+        self._fit()
 
     # ------------------------------------------------------------ search
     def _win_keys(self, _w, ev):
@@ -130,11 +135,14 @@ class Window(Gtk.ApplicationWindow):
             self.find.grab_focus()
             self.find.select_region(0, -1)
             return True
+        if ev.state & Gdk.ModifierType.MOD1_MASK and ev.keyval == Gdk.KEY_Home:
+            self.show_page("home")
+            return True
         return False
 
     def _find_keys(self, _w, ev):
         from gi.repository import Gdk
-        if ev.keyval == Gdk.KEY_Down and self.side_stack.get_visible_child_name() == "results":
+        if ev.keyval == Gdk.KEY_Down and self.view.get_visible_child_name() == "results":
             first = self.results.get_row_at_index(0)
             if first:
                 self.results.select_row(first)
@@ -146,7 +154,7 @@ class Window(Gtk.ApplicationWindow):
         import time
         import search
         if force or time.time() - self._index_t > 8:
-            self._index = search.crawl(self.app.pages)
+            self._index = search.crawl([p for p in self.app.pages if p.id != "home"])  # Home only repeats the others
             self._index_t = time.time()
         return False
 
@@ -154,7 +162,7 @@ class Window(Gtk.ApplicationWindow):
         import search
         q = self.find.get_text().strip()
         if not q:
-            self.side_stack.set_visible_child_name("edit" if self.editing else "nav")
+            self.view.set_visible_child_name("edit" if self.editing else "pages")
             return
         self._find_index()
         hits = search.search(self._index, self.app.pages, q)
@@ -171,20 +179,29 @@ class Window(Gtk.ApplicationWindow):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             t = ui.label("", wrap=True)
             t.set_markup(search.snippet(e["text"], q))
-            t.set_max_width_chars(30)
             box.pack_start(t, False, False, 0)
-            crumb = ui.label(e["crumb"], "dim", "small", wrap=True)
-            crumb.set_max_width_chars(30)
+            about = homeinfo.ABOUT.get(e["tab"] or e["page"].id) if e["widget"] is None else None
+            crumb = ui.label(about or e["crumb"], "dim", "small", wrap=True)
             box.pack_start(crumb, False, False, 0)
             row.add(box)
             self.results.add(row)
         self.results.show_all()
-        self.side_stack.set_visible_child_name("results")
+        self.view.set_visible_child_name("results")
 
     def _find_go_first(self, *_):
         row = self.results.get_row_at_index(0)
         if row is not None and hasattr(row, "entry"):
             self._find_open(row)
+
+    def _find_leave(self):
+        """Back from the search results (or the editor) to the page itself."""
+        if self.find.get_text():
+            self.find.set_text("")
+        if self.find.has_focus():
+            self.set_focus(None)  # so the box shows its hint again
+        if self.editing:
+            self.set_editing(False)
+        self.view.set_visible_child_name("pages")
 
     def _find_open(self, row):
         import search
@@ -193,14 +210,12 @@ class Window(Gtk.ApplicationWindow):
             self.app.say(f"Found: {row.entry['crumb']} › {row.entry['text'][:60]}" if row.entry["widget"] else
                      f"Opened {row.entry['text']}")
 
-    # ------------------------------------------------------------ grouped sidebar
+    # ------------------------------------------------------------ the page list (beside a page, never on Home)
     def _build_side(self):
         for ch in self.side.get_children():
             self.side.remove(ch)
         self.groups = layout.load(list(self.pages))
         self.hidden_pages = layout.hidden()
-        names = {g["name"]: g["id"] for g in self.groups}
-        self._collapsed = {names.get(c, c) for c in (su.conf_get("side_collapsed", []) or [])}
         self.side_rows = {}
         self.side_heads = {}
         for g in self.groups:
@@ -229,35 +244,61 @@ class Window(Gtk.ApplicationWindow):
             self.side.select_row(self.side_rows[cur])
 
     def _apply_collapse(self):
+        """Only the category you're in is open. Click another one's name to look inside it."""
         cur = self.stack.get_visible_child_name()
+        here = layout.group_of(self.groups, cur)
+        unfolded = {g["id"] for g in self.groups if (here is not None and g["id"] == here["id"]) != (g["id"] in self._toggled)}
         shown_in = {}
         for pid, row in self.side_rows.items():
-            vis = (row.group not in self._collapsed and pid not in self.hidden_pages) or pid == cur
+            vis = (row.group in unfolded and pid not in self.hidden_pages) or pid == cur
             row.set_visible(vis)
             if pid not in self.hidden_pages or pid == cur:
                 shown_in[row.group] = True
         for gid, (head, lab, name) in self.side_heads.items():
-            shut = gid in self._collapsed
+            shut = gid not in unfolded
             lab.set_text(("▸  " if shut else "▾  ") + name.upper())
             head.set_visible(gid in shown_in)
 
-    def fold_all(self, shut):
-        self._collapsed = set(self.side_heads) if shut else set()
-        su.conf_set("side_collapsed", sorted(self._collapsed))
-        self._apply_collapse()
+    def _fit(self):
+        """The list and the pin button belong to pages, not to Home."""
+        cur = self.stack.get_visible_child_name()
+        page = cur != "home" and not self.editing
+        self.side_box.set_visible(page and su.conf_get("side_shown", True))
+        self.list_btn.set_visible(page)
+        self.pin_btn.set_visible(page and cur in self.side_rows)
+        self.pin_btn.set_label("★ Pinned" if cur in homeinfo.pins() else "☆ Pin")
 
-    # ------------------------------------------------------------ sidebar editor (drag & drop)
+    def show_list(self, on):
+        su.conf_set("side_shown", on)
+        self._fit()
+
+    def _pin_here(self):
+        cur = self.stack.get_visible_child_name()
+        on = homeinfo.pin(cur)
+        self._fit()
+        self.pages["home"].fill()
+        self.app.say(f"{self.pages[cur].title} is {'at the top of Home now' if on else 'no longer pinned'}.")
+
+    def layout_changed(self):
+        """Pages were moved, renamed, hidden, pinned or reset: draw the list and Home again."""
+        self._build_side()
+        self._fit()
+        self.pages["home"].fill()
+
+    # ------------------------------------------------------------ Edit home (drag & drop)
     def _edit_panel(self):
         self.editing = False
         self._drop = None
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        tip = ui.label("Drag ⠿ to move things. Click a category name to rename it. 👁 hides a page. "
-                       "Right-click for more.", "dim", "small", wrap=True)
-        tip.set_margin_start(12)
-        tip.set_margin_end(10)
-        tip.set_margin_bottom(6)
-        tip.set_max_width_chars(28)
-        box.pack_start(tip, False, False, 0)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_size_request(620, -1)
+        top = ui.vbox(ui.label("Edit home", "h1"),
+                      ui.label("Drag ⠿ to move things. Click a category name to rename it. ☆ pins a page to the top, 👁 hides it. "
+                               "Right-click for more.", "dim", "small", wrap=True), gap=4)
+        top.set_margin_start(12)
+        top.set_margin_top(18)
+        top.set_margin_bottom(8)
+        box.pack_start(top, False, False, 0)
         self.edit_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         ui.cls(self.edit_list, "th-side", "th-edit")
         self.edit_list.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.MOVE)
@@ -269,35 +310,35 @@ class Window(Gtk.ApplicationWindow):
         sc.add(self.edit_list)
         self.edit_scroll = sc
         box.pack_start(sc, True, True, 0)
-        btns = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        btns = Gtk.Box(spacing=8)
         btns.set_margin_start(10)
         btns.set_margin_end(10)
         btns.set_margin_top(8)
         btns.set_margin_bottom(8)
         btns.pack_start(ui.button("+ New category", self._edit_new_group), False, False, 0)
-        btns.pack_start(ui.hbox(ui.button("Reset", self._edit_reset, tip="Back to the original sidebar"),
-                                ui.button("Done", lambda: self.set_editing(False), "go"), expand_first=False),
-                        False, False, 0)
+        btns.pack_start(ui.button("Reset", self._edit_reset, tip="Back to the original categories"), False, False, 0)
+        btns.pack_end(ui.button("Done", lambda: self.set_editing(False), "go"), False, False, 0)
         box.pack_start(btns, False, False, 0)
         return box
 
     def set_editing(self, on):
+        if on == self.editing:
+            return
         self.editing = on
         if on:
             self.find.set_text("")
             self._edit_groups = layout.load(list(self.pages))
             self._edit_hidden = set(layout.hidden())
             self._build_edit()
-            self.side_stack.set_visible_child_name("edit")
-            self.custom_btn.hide()
-            self.app.say("Customizing the sidebar: drag ⠿ to move, click a name to rename, Done when you're happy.")
+            self.view.set_visible_child_name("edit")
+            self._fit()
+            self.app.say("Drag ⠿ to move, click a name to rename, Done when you're happy.")
         else:
-            self._build_side()
-            self.side_stack.set_visible_child_name("nav")
-            self.custom_btn.show()
-            self.app.say("Sidebar saved.")
+            self.view.set_visible_child_name("pages")
+            self.layout_changed()
+            self.app.say("Saved.")
             st = self.pages.get("settings")
-            if st is not None and hasattr(st, "refresh"):
+            if self.stack.get_visible_child_name() == "settings" and hasattr(st, "refresh"):
                 st.refresh()
 
     def _edit_save(self):
@@ -342,10 +383,14 @@ class Window(Gtk.ApplicationWindow):
                 row.kind, row.key = "page", pid
                 pb = Gtk.Box(spacing=6)
                 pb.pack_start(self._handle(row, "⠿   " + self.pages[pid].title, dim=hid), True, True, 0)
+                star = Gtk.Button(label="★" if pid in homeinfo.pins() else "☆")
+                star.set_relief(Gtk.ReliefStyle.NONE)
+                star.set_tooltip_text("Unpin" if pid in homeinfo.pins() else "Pin to the top of Home")
+                star.connect("clicked", lambda *_a, pid=pid: (homeinfo.pin(pid), self._build_edit()))
+                pb.pack_start(star, False, False, 0)
                 eye = Gtk.Button(label="🚫" if hid else "👁")
                 eye.set_relief(Gtk.ReliefStyle.NONE)
-                eye.set_tooltip_text("Show this page" if hid else "Hide this page from the sidebar (search still "
-                                                                  "finds it)")
+                eye.set_tooltip_text("Show this page" if hid else "Hide this page (search still finds it)")
                 eye.connect("clicked", lambda *_a, pid=pid: self._edit_toggle_hide(pid))
                 pb.pack_start(eye, False, False, 0)
                 row.add(pb)
@@ -474,29 +519,38 @@ class Window(Gtk.ApplicationWindow):
             self.edit_scroll.get_vadjustment().get_upper()), False)[1])
 
     def _edit_reset(self):
-        if ui.confirm(self, "Reset the sidebar?", "Puts every page back in its original category and order, "
-                                                   "shows hidden pages and undoes renamed categories.", "Reset"):
+        if ui.confirm(self, "Reset the categories?", "Puts every page back in its original category and order, "
+                                                      "shows hidden pages and undoes renamed categories. Your pins stay.", "Reset"):
             layout.reset()
             self._edit_groups = layout.load(list(self.pages))
             self._edit_hidden = set()
             self._build_edit()
 
     def _side_activated(self, _lb, row):
-        if row.pid is None:  # a group header: fold / unfold it
-            self._collapsed ^= {row.group}
-            su.conf_set("side_collapsed", sorted(self._collapsed))
+        if row.pid is None:  # a category's name: fold / unfold it
+            self._toggled ^= {row.group}
             self._apply_collapse()
-        elif self.stack.get_visible_child_name() != row.pid:
-            self.stack.set_visible_child_name(row.pid)
+        else:
+            self.go(row.pid)
+
+    def go(self, pid):
+        """Open a page the way you left it. (show_page also picks the tab, for links that mean a particular one.)"""
+        self._find_leave()
+        if self.stack.get_visible_child_name() != pid:
+            self.stack.set_visible_child_name(pid)
 
     def _switched(self, *_):
         name = self.stack.get_visible_child_name()
+        was, now = layout.group_of(self.groups, self._current), layout.group_of(self.groups, name)
+        if was is not now:
+            self._toggled = set()
         row = self.side_rows.get(name)
-        if row is None:  # Settings, from the gear button
+        if row is None:  # Home, or Settings from the gear button
             self.side.unselect_all()
         elif self.side.get_selected_row() is not row:
             self.side.select_row(row)
         self._apply_collapse()
+        self._fit()
         if self._current and self._current in self.pages:
             self.pages[self._current].hidden()
         self._current = name
@@ -505,20 +559,23 @@ class Window(Gtk.ApplicationWindow):
         su.conf_set("last_page", getattr(self.pages.get(name), "here", name))
 
     def show_page(self, name=None):
-        want = name or su.conf_get("last_page", "health")
+        want = name or su.conf_get("last_page", "home")
         name = layout.INSIDE.get(want, want)  # pages that share a spot keep their own names
         if name not in self.pages:
-            want = name = "health"
+            want = name = "home"
+        self._find_leave()
         if hasattr(self.pages[name], "open_tab"):
             self.pages[name].open_tab(want)
+        was_open = self.get_visible()
         if self.stack.get_visible_child_name() == name:
             self.pages[name].shown()
         else:
-            was_open = self.get_visible()
             self.stack.set_visible_child_name(name)
             if not was_open:  # _switched skips this while the window is hidden (first open, or back from the tray)
                 self.pages[name].shown()
         self.present()
+        if not was_open:
+            self.set_focus(None)  # or GTK puts the cursor in the search box, which hides its hint
 
     def _close(self, *_):
         for p in self.pages.values():
@@ -782,6 +839,7 @@ class App(Gtk.Application):
         self.embeds = {}
         self.vitals, self._noting = vitals.History(longterm.Diary()), False  # what the Health page remembers
         self._saved = self._warned = 0
+        self._opened = False  # has the window been up since this start?
         show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
         show.connect("activate", lambda _a, v: self.win and self.open_page(v.get_string()))
         self.add_action(show)
@@ -793,6 +851,7 @@ class App(Gtk.Application):
         from pages.display import DisplayPage
         from pages.graphics import GraphicsPage
         from pages.health import HealthPage
+        from pages.home import HomePage
         from pages.keys import KeysPage
         from pages.mouse import MousePage
         from pages.keyboard import KeyboardPage
@@ -825,7 +884,8 @@ class App(Gtk.Application):
         from pages.crypto import CryptoPage
         from pages.toolbox import ToolboxPage
         from pages.wallet import WalletPage
-        made = {"health": lambda: HealthPage(self),
+        made = {"home": lambda: HomePage(self),
+                "health": lambda: HealthPage(self),
                 "network": lambda: embed.wifi_page(self),
                 "bluetooth": lambda: BluetoothPage(self),
                 "controller": lambda: embed.ds4_page(self),
@@ -891,6 +951,7 @@ class App(Gtk.Application):
         self.pages = [built[p] for p in ORDER if p in built]
         ui.install_css(1)  # ours last, so the embedded apps match
         self.win = Window(self)
+        self.win.pages["home"].fill()
         self.show_update()
 
     def do_command_line(self, cl):
@@ -912,10 +973,18 @@ class App(Gtk.Application):
         if first and tray_mode:
             GLib.timeout_add_seconds(6, self._login_tasks)
             return 0
-        if first and not page and su.conf_get("start_page", "last") != "last":
-            page = su.conf_get("start_page")
         self.open_page(page)
         return 0
+
+    def _first_page(self):
+        """What a fresh start opens on: Home, unless you picked something else in Settings. None: the page you were on last."""
+        want = su.conf_get("start_page")
+        if not su.conf_get("home_seen"):  # new here, or just updated from a version with a sidebar: show it once
+            su.conf_set("home_seen", True)
+            if want == "last":  # what every version before this one saved by itself
+                su.conf_set("start_page", "home")
+            return "home"
+        return None if want == "last" else want or "home"
 
     def _hotspot_autostart(self):
         from pages.hotspot import autostart
@@ -1027,6 +1096,9 @@ class App(Gtk.Application):
         return next((p for p in self.pages if p.id == pid), None)
 
     def open_page(self, page=None):
+        if page is None and not self._opened:
+            page = self._first_page()
+        self._opened = True
         self.win.show_page(page)
 
     def toggle(self):

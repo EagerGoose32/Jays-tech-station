@@ -1,4 +1,4 @@
-"""Several pages sharing one spot in the sidebar, as tabs. Each stays a normal page with its own name, so
+"""Several pages sharing one spot, as tabs. Each stays a normal page with its own name, so
 `tech-station --page graphics`, notifications and search still land on the right tab."""
 from gi.repository import Gtk
 
@@ -62,7 +62,7 @@ class Tabs:
 
 
 class TabbedPage(Tabs, ui.Page):
-    """parts: [(page, tab label)]. It takes the first one's id, so it sits where that page was in your sidebar."""
+    """parts: [(page, tab label)]. It takes the first one's id, so it sits where that page was in your list."""
 
     def __init__(self, app, title, parts):
         super().__init__(app)

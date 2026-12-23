@@ -28,7 +28,7 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .th-side row.head, .th-side row.head:hover, .th-side row.head:selected { background: transparent; border-left-color: transparent;
   padding: 14px 14px 4px 14px; }
 .search-hit { background-color: rgba(229, 72, 77, 0.30); border-radius: 8px; }
-.th-side entry { background: #19171c; border: 1px solid #2f2b33; border-radius: 8px; color: #e9e4ea; }
+.th-edit entry { background: #19171c; border: 1px solid #2f2b33; border-radius: 8px; color: #e9e4ea; }
 .side-head { font-size: 78%; font-weight: bold; color: #8a828e; letter-spacing: 1px; }
 .th-side row.head:hover .side-head { color: #e5484d; }
 .card { background: #17151a; border: 1px solid #29262d; border-radius: 10px; padding: 12px 14px; }
@@ -80,8 +80,16 @@ list row label, checkbutton label, radiobutton label { color: #eeeaec; }
 treeview.view { background: #100f12; color: #eeeaec; }
 treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
-.side-foot { color: #8a828e; font-size: 88%; border-top: 1px solid #2a272c; border-radius: 0; padding: 8px; }
-.side-foot:hover { color: #e5484d; background: #18161b; }
+button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
+button.tile:hover, button.tile:focus { background: #221f25; }
+button.pin { padding: 7px 14px; }
+.look-bad { border-color: #ff7b7f; }
+.look-warn { border-color: #6b5a34; }
+flowbox, flowboxchild { background: transparent; padding: 0; }
+.found { background: #0c0b0d; }
+.found row { padding: 10px 22px; border-bottom: 1px solid #1d1a20; }
+.found row:selected, .found row:hover { background: #1d1a20; }
+headerbar entry { background: #0f0e11; border: 1px solid #35313a; border-radius: 8px; }
 .th-edit row { padding: 3px 6px 3px 10px; }
 .th-edit row.edit-head { padding-top: 12px; }
 .th-edit row.edit-head entry { font-weight: bold; min-height: 26px; }
@@ -126,7 +134,7 @@ def themed_css():
 
 
 def install_css(priority_bump=1):
-    """Load the look (again: call it after changing the accent, text size or compact sidebar)."""
+    """Load the look (again: call it after changing the accent, text size or compact page list)."""
     screen = Gdk.Screen.get_default()
     for p in _providers:
         Gtk.StyleContext.remove_provider_for_screen(screen, p)

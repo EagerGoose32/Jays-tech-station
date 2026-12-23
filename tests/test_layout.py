@@ -1,4 +1,4 @@
-"""python3 -m unittest discover tests   (no GTK: the sidebar's category layout and its upgrade migration)"""
+"""python3 -m unittest discover tests   (no GTK: the categories Home and the page list show, and their upgrade migration)"""
 import copy
 import os
 import sys
@@ -46,7 +46,7 @@ class Sidebar(unittest.TestCase):
 
     def test_every_page_has_one_spot(self):
         old = {p for _i, _n, pages in self.OLD for p in pages.split()}
-        new = {"headphones", "privacy"}  # added since then
+        new = {"headphones", "privacy", "home"}  # added since then
         self.assertEqual(old | new, set(ALL) | set(layout.INSIDE) | layout.OFF_SIDEBAR)
         self.assertEqual(len(ALL), len(set(ALL)))
         self.assertFalse(set(ALL) & (set(layout.INSIDE) | layout.OFF_SIDEBAR))
