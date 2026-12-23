@@ -1,6 +1,6 @@
 # Network tools
 
-Two pages under **Wireless**, for your own home or office network.
+Three pages under **Security**, for your own home or office network.
 
 ## Network watch — who's on my Wi‑Fi, and bandwidth
 

@@ -94,12 +94,15 @@ More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch
 | **VR Headset** | Meta Quest, Pico and other standalone headsets: sideload apps, mirror, grab clips. |
 
 <p>
+  <img src="docs/screenshots/audio.png" width="49%" alt="Audio page: which codec your headphones are using">
   <img src="docs/screenshots/mouse.png" width="49%" alt="Mouse page: clickable mouse diagram">
-  <img src="docs/screenshots/watch.png" width="49%" alt="Watch page">
 </p>
 <p>
   <img src="docs/screenshots/keyboard.png" width="49%" alt="Keyboard page: paint your keys">
   <img src="docs/screenshots/keyboard-keys.png" width="49%" alt="Keyboard page: shortcuts and key changes">
+</p>
+<p>
+  <img src="docs/screenshots/watch.png" width="49%" alt="Watch page">
 </p>
 
 ### Android dev
@@ -140,7 +143,7 @@ More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 Search (Ctrl+K) finds any setting on any page.
 
-<sub>Screenshots are the real app (3.13.1) running on made-up demo data.</sub>
+<sub>Screenshots are the real app running on made-up demo data.</sub>
 
 ---
 

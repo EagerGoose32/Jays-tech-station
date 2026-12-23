@@ -1,6 +1,6 @@
-# Crypto and Toolbox
+# Crypto, Toolbox and Wallet
 
-Two tabs under **Wireless** for working with encryption and the other security tools on your PC.
+Three tabs under **Security** for working with encryption and the other security tools on your PC.
 
 ## Crypto (PGP)
 
