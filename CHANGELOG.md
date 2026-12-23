@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.28.0
+- Fixed: **display settings didn't survive a logout or restart.** Resolution, refresh rate, rotation, layout, software dimming and color tuning are now saved the moment you set them, and come back when Tech Station starts at login
+- It remembers one layout per set of plugged-in screens, so a "TV only" setup doesn't come back when the TV isn't there. If you change your screens in Cinnamon's own Display settings later, that wins
+- Don't want it? Switch off **Remember my screens** on the Display page
+- Fixed: dimming a screen wiped its color tuning, and color tuning undid the dimming
+
 ## 3.27.0
 - **Tells you when your Linux drive is filling up, and what's filling it.** "Your Linux drive is getting full: 7.9 GB left. Biggest: System snapshots (Timeshift): 42.0 GB". On Home and as a notification, before it runs out and apps start failing in strange ways
 - Drives: a new **Space** card. "What's using it?" sorts it out by name (Timeshift, Steam, AI models, Flatpak apps, the Trash, your folders) with what you can do about each. It only looks and never deletes anything

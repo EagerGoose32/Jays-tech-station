@@ -38,7 +38,7 @@ import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.27.0"
+VERSION = "3.28.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -977,6 +977,8 @@ class App(Gtk.Application):
         if first and tray_mode:
             GLib.timeout_add_seconds(6, self._login_tasks)
             return 0
+        if first:  # started by hand: if it didn't start at login, your screens still need putting back
+            self._restore_display()
         self.open_page(page)
         return 0
 
@@ -1107,6 +1109,14 @@ class App(Gtk.Application):
             print("auto backup:", e)
             return True
 
+    def _restore_display(self):
+        try:
+            from pages import display
+            if not su.FAKE and display.restore_once():
+                self.page("display").reload()
+        except Exception as e:  # noqa: BLE001
+            print("display restore:", e)
+
     def _login_tasks(self):
         """At login: reapply things that don't survive a logout."""
         try:
@@ -1114,6 +1124,7 @@ class App(Gtk.Application):
             keyboards.restore_at_login()  # lighting + the Scroll Lock trick (runs in its own thread)
         except Exception as e:  # noqa: BLE001
             print("login tasks (keyboard):", e)
+        self._restore_display()  # before the login preset, which goes on top
         try:
             from pages.graphics import reapply_at_login
             reapply_at_login()
@@ -1123,7 +1134,7 @@ class App(Gtk.Application):
                 p = dict(DisplayPage.BUILTIN)
                 p.update(su.conf_get("display_presets", {}) or {})
                 if name in p:
-                    apply_preset_data(p[name])
+                    apply_preset_data(p[name], keep=False)
         except Exception as e:  # noqa: BLE001
             print("login tasks:", e)
         return False

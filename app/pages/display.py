@@ -1,4 +1,6 @@
 """Display page: layout/resolution/refresh, brightness, night light, color, presets."""
+import hashlib
+import os
 import re
 
 from gi.repository import Gio, GLib, Gtk
@@ -149,6 +151,114 @@ def current_cfg(outs):
     return cfg
 
 
+# ------------------------------------------------------------ remembering it
+# xrandr changes are gone after a logout, so what you picked is kept in the settings file as you pick it:
+# display_keep = {"layouts": {"HDMI-0+eDP-1": {"cfg": {...}, "cinnamon": "..."}}, "color": {"eDP-1": {"gamma": [r, g, b], "dim": 1.0}}}
+# One layout per set of plugged-in screens, so unplugging the TV never brings back a "laptop screen off" setup.
+CINNAMON_FILE = os.path.join(su.HOME, ".config", "cinnamon-monitors.xml")
+
+
+def keep_on():
+    return su.conf_get("display_keep_on", True)
+
+
+def _kept():
+    k = su.conf_get("display_keep") or {}
+    return {"layouts": dict(k.get("layouts") or {}), "color": dict(k.get("color") or {})}
+
+
+def _plugged(outs):
+    return "+".join(sorted(o["name"] for o in outs if o["connected"]))
+
+
+def _cinnamon_layout():
+    """Fingerprint of the layout Cinnamon's own Display settings saved. If it changes, you've used that since."""
+    return hashlib.sha256(su.read(CINNAMON_FILE).encode()).hexdigest()[:16]
+
+
+def remember_layout(cfg, outs):
+    if keep_on() and cfg:
+        k = _kept()
+        k["layouts"][_plugged(outs)] = {"cfg": {n: dict(c) for n, c in cfg.items()}, "cinnamon": _cinnamon_layout()}
+        su.conf_set("display_keep", k)
+
+
+def set_color(name, gamma=None, dim=None):
+    """Set one screen's color balance and/or software dim, and remember it. True if xrandr took it."""
+    k = _kept()
+    old = k["color"].get(name) or {}
+    gamma = [round(float(v), 2) for v in (gamma or old.get("gamma") or (1, 1, 1))]
+    dim = round(float(dim if dim is not None else old.get("dim", 1)), 2)
+    if not _xrandr_color(name, gamma, dim):
+        return False
+    if keep_on():
+        if gamma == [1, 1, 1] and dim == 1:
+            k["color"].pop(name, None)
+        else:
+            k["color"][name] = {"gamma": gamma, "dim": dim}
+        su.conf_set("display_keep", k)
+    return True
+
+
+def _xrandr_color(name, gamma, dim):
+    # always both: xrandr puts whichever one you leave out back to normal
+    return su.run(["xrandr", "--output", name, "--gamma", ":".join(f"{v:.2f}" for v in gamma),
+                   "--brightness", f"{dim:.2f}"])[0] == 0
+
+
+def night_light_now():
+    """Is night light tinting the screen right now? It uses the same knob as color tuning."""
+    cs = su.gsettings(COLOR)
+    if not cs or not cs.props.settings_schema.has_key("night-light-enabled") or not cs.get_boolean("night-light-enabled"):
+        return False
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        r = bus.call_sync("org.cinnamon.SettingsDaemon.Color", "/org/cinnamon/SettingsDaemon/Color",
+                          "org.freedesktop.DBus.Properties", "Get",
+                          GLib.Variant("(ss)", ("org.cinnamon.SettingsDaemon.Color", "NightLightActive")),
+                          None, Gio.DBusCallFlags.NONE, 2000, None)
+        return bool(r.unpack()[0])
+    except Exception:  # noqa: BLE001
+        return True  # can't tell: leave the tint alone
+
+
+def restore():
+    """Put back the layout and colors you kept. Returns what it changed."""
+    done = []
+    if not keep_on():
+        return done
+    k = _kept()
+    outs = parse_xrandr()
+    lay = k["layouts"].get(_plugged(outs))
+    if lay and lay.get("cinnamon") == _cinnamon_layout():
+        cfg = lay["cfg"]
+        modes = {o["name"]: o["modes"] for o in outs}
+        fits = all(c.get("rel") == "off" or c.get("mode") in modes.get(n, {}) for n, c in cfg.items())
+        shows = any(c.get("rel") != "off" for c in cfg.values())
+        if fits and shows and build_args(cfg) != build_args(current_cfg(outs)) and su.run(build_args(cfg))[0] == 0:
+            done.append("screens")
+    if k["color"] and not night_light_now():
+        on = {o["name"] for o in parse_xrandr() if o["connected"] and o["on"]}
+        for n, c in k["color"].items():
+            if n in on and _xrandr_color(n, c["gamma"], c["dim"]):
+                done.append(f"color on {n}")
+    return done
+
+
+def restore_once():
+    """restore(), but only the first time Tech Station starts after you log in. Reopening it leaves your screens alone."""
+    d = os.environ.get("XDG_RUNTIME_DIR")
+    if d:
+        mark = os.path.join(d, f"jays-tech-station-display-{os.environ.get('XDG_SESSION_ID', '0')}")
+        try:
+            os.close(os.open(mark, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        except FileExistsError:
+            return []
+        except OSError:
+            pass
+    return restore()
+
+
 class DisplayPage(ui.Page):
     id = "display"
     title = "Display"
@@ -280,11 +390,24 @@ class DisplayPage(ui.Page):
         row = Gtk.Box(spacing=8)
         row.pack_end(ui.button("Apply", self.apply_screens, "go"), False, False, 0)
         row.pack_end(ui.button("Reload", self.reload), False, False, 0)
-        row.pack_start(ui.label("You get 15 seconds to keep it, otherwise it goes back. Lasts until you "
-                                "log out; for a permanent layout use a preset with 'apply at login'.",
+        row.pack_start(ui.label("You get 15 seconds to keep it, otherwise it goes back.",
                                 "dim", "small", wrap=True), True, True, 0)
         b.pack_start(row, False, False, 0)
+        star = su.conf_get("login_preset")
+        b.pack_start(ui.setting_row("Remember my screens", ui.switch(keep_on(), self._set_keep),
+                                    "Brings back resolution, refresh rate, layout, dimming and color tuning after you log out "
+                                    "or restart. Works when Tech Station starts, so leave \"Start at login\" on in Settings." +
+                                    (f" Your login preset, {star}, still goes on top." if star else "")), False, False, 0)
         b.show_all()
+
+    def _set_keep(self, on):
+        su.conf_set("display_keep_on", on)
+        if on:  # start from what's on screen now, not from something you kept long ago
+            su.conf_set("display_keep", {})
+            outs = parse_xrandr()
+            remember_layout(current_cfg(outs), outs)
+        self.status("Your screens come back like this after you log out or restart." if on else
+                    "Screen changes last until you log out.")
 
     def _set(self, n, k, v):
         self.cfg[n][k] = v
@@ -297,8 +420,10 @@ class DisplayPage(ui.Page):
         self._fill_screens()
 
     def apply_screens(self, cfg=None, ask=True):
-        before = build_args(current_cfg(parse_xrandr()))
-        args = build_args(cfg or self.cfg)
+        outs = parse_xrandr()
+        before = build_args(current_cfg(outs))
+        cfg = cfg or self.cfg
+        args = build_args(cfg)
         rc, _o, err = su.run(args)
         if rc != 0:
             self.status(f"xrandr refused: {err.strip() or rc}")
@@ -308,7 +433,8 @@ class DisplayPage(ui.Page):
             self.status("Went back to the previous setup.")
             self.reload()
             return False
-        self.status("Display updated.")
+        remember_layout(cfg, outs)
+        self.status("Display updated, and saved for next time." if keep_on() else "Display updated.")
         GLib.timeout_add(500, lambda: (self.reload(), False)[1])
         return True
 
@@ -319,8 +445,7 @@ class DisplayPage(ui.Page):
         for o in self.outs:
             if o["connected"] and o["on"] and not o["name"].startswith("eDP"):
                 s = ui.slider(round(o["brightness"] * 100), 20, 100, 1,
-                              lambda v, n=o["name"]: su.run(["xrandr", "--output", n, "--brightness",
-                                                             f"{v / 100:.2f}"]), width=280, on_release=True)
+                              lambda v, n=o["name"]: set_color(n, dim=v / 100), width=280, on_release=True)
                 self.soft_box.pack_start(ui.setting_row(
                     f"{FRIENDLY.get(o['name'], o['name'])} (software dim)", s,
                     "Dims the picture, not the backlight. Use the TV/monitor's own buttons for real brightness."),
@@ -346,8 +471,7 @@ class DisplayPage(ui.Page):
                 sl.append(s)
 
             def apply(_w=None, n=n, sl=sl):
-                g = ":".join(f"{s.get_value():.2f}" for s in sl)
-                su.run(["xrandr", "--output", n, "--gamma", g])
+                set_color(n, gamma=[s.get_value() for s in sl])
             for s in sl:
                 s.connect("button-release-event", lambda *_a, f=apply: (f(), False)[1])
             reset = ui.button("Reset", lambda sl=sl, f=apply: ([s.set_value(1.0) for s in sl], f()))
@@ -398,11 +522,15 @@ class DisplayPage(ui.Page):
     def _login_preset(self, name):
         su.conf_set("login_preset", None if su.conf_get("login_preset") == name else name)
         self._fill_presets()
+        self._fill_screens()  # its "goes on top" note
 
     def _del_preset(self, name):
         user = su.conf_get("display_presets", {}) or {}
         user.pop(name, None)
         su.conf_set("display_presets", user)
+        if su.conf_get("login_preset") == name and name not in self.BUILTIN:
+            su.conf_set("login_preset", None)
+            self._fill_screens()
         self._fill_presets()
 
     def save_preset(self):
@@ -447,7 +575,8 @@ class DisplayPage(ui.Page):
         self.reload()
 
 
-def apply_preset_data(p, page=None, ask=False):
+def apply_preset_data(p, page=None, ask=False, keep=True):
+    """keep=False: don't remember its screens (the login preset is already applied at every login)."""
     done = []
     cs = su.gsettings(COLOR)
     if cs and not cs.props.settings_schema.has_key("night-light-enabled"):
@@ -471,12 +600,15 @@ def apply_preset_data(p, page=None, ask=False):
             if o["name"] in screens and screens[o["name"]]["mode"] in o["modes"]:
                 screens[o["name"]]["rate"] = max(o["modes"][screens[o["name"]]["mode"]])
     if screens:
-        live = {o["name"] for o in parse_xrandr() if o["connected"]}
+        now = parse_xrandr()
+        live = {o["name"] for o in now if o["connected"]}
         screens = {n: c for n, c in screens.items() if n in live}
         if screens:
             if page:
                 page.apply_screens(screens, ask=ask)
             else:
-                su.run(build_args(screens))
+                rc, _o, _e = su.run(build_args(screens))
+                if rc == 0 and keep:
+                    remember_layout(screens, now)
             done.append("screens")
     return ", ".join(done) or "nothing to change"
