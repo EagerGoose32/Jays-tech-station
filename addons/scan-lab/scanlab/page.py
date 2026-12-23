@@ -463,7 +463,8 @@ class ScanLabPage(ui.Page):
             1 for d in self.watch.here() if d["hits"][0].cat in self._cats() and d["hits"][0].score < sg.PROBABLE
             and d["mac"] not in ignored)
         return hr.empty(*self._hearing(), hidden=hidden, monitor=self._monitoring(),
-                        no_password=getattr(self._wd, "err", "").startswith("No password"))
+                        no_password=getattr(self._wd, "err", "").startswith("No password"),
+                        busy="busy with another scan" in getattr(self._wd, "err", ""))
 
     def _got(self, nets, fix):
         ignored = set(su.conf_get("scanlab_ignore", []) or [])

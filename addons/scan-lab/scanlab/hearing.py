@@ -27,13 +27,16 @@ def listening(wifi, bt, wifi_on, bt_on, secs):
     return f"Hearing {heard(wifi, bt)}." + (f" {off[0]} is set to Off below." if off else "")
 
 
-def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=False):
+def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=False, busy=False):
     """What the Flagged tab says when its list is empty. hidden = weak guesses that aren't being shown."""
     silent = deaf(wifi, bt, wifi_on, bt_on, secs)
     if not wifi and not bt and not silent:
         return "Listening. The first results take a few seconds."
     out = []
-    if wifi or bt:
+    waiting = [n for n, on, c in (("Wi-Fi", wifi_on, wifi), ("Bluetooth", bt_on, bt)) if on and not c and n not in silent]
+    if waiting:
+        out.append(f"Heard {heard(wifi, bt)} so far. Still waiting for the first {waiting[0]} results.")
+    elif wifi or bt:
         out.append(f"Heard {heard(wifi, bt)}. " + (
             f"Nothing it's sure about, but {plural(hidden, 'weak guess is', 'weak guesses are')} hidden: tick 'Show weak "
             "guesses too' to see " + ("it." if hidden == 1 else "them.") if hidden else
@@ -44,6 +47,8 @@ def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=F
         if "Wi-Fi" in silent:
             out.append("Wi-Fi: turn off Monitor mode, some Linux versions break it on some cards." if monitor else
                        "Wi-Fi: it needs your password to scan properly. Press Stop, then Start, and type it in." if no_password else
+                       "Wi-Fi: the card has been busy with another scan the whole time. Pick the other card above, or unplug "
+                       "the adapter, plug it back in and press Look again." if busy else
                        "Wi-Fi: try the other card above, and check airplane mode is off.")
         if "Bluetooth" in silent:
             out.append("Bluetooth: check it's switched on (Bluetooth page), or try the other adapter above.")

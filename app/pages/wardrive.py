@@ -882,6 +882,8 @@ class WardrivePage(ui.Page):
         return nets or wd.nm_scan()
 
     def _scan_err(self, text):
+        if "(-16)" in text:
+            text = "this card is busy with another scan (usually Linux looking for networks). Trying again…"
         self.err = "Wi-Fi: " + text if not text.startswith(("No password", "Bluetooth")) else text
         self.err_l.set_text(self.err)
 
