@@ -254,7 +254,7 @@ class AudioPage(ui.Page):
 
     def _fill_codecs(self, sinks, cards):
         b = self.codec_box
-        self._clear(b, 0)
+        self._clear(b, 2)  # keep the title and the line under it
         chips = ac.parse_hda(self._read_hda())
         if chips:
             b.pack_start(ui.label("Sound chip: " + ", ".join(chips), "dim", "small"), False, False, 0)
