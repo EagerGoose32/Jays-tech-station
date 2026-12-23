@@ -67,10 +67,10 @@ def pin(pid, on=None):
 
 
 # ---------------------------------------------------------------- what needs a look
-def notices(now, notes, full=False, found=(), last_backup=None):
+def notices(now, notes, full=False, found=(), last_backup=None, space=()):
     """[(level, title, detail, page)], worst first. Empty means there's nothing to say, so Home shows nothing.
-    notes: vitals' (when, readings). found: the Health page's findings you haven't cleared."""
-    out = []
+    notes: vitals' (when, readings). found: the Health page's findings you haven't cleared. space: what space.notices() says."""
+    out = list(space)
     if full:
         out.append(("bad", "Memory is almost full", "Save your work and close something, or Linux will close an app for you.", "health"))
     temps = [v.get("cpu_t") for _t, v in list(notes)[-HOT_NOTES:]]

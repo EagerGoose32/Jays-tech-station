@@ -28,6 +28,7 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
          ("timeshift", "System snapshots")]
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
                 ("scanlab", "Scan Lab: something spotted nearby"), ("memory", "Memory is almost full"),
+                ("space", "Drive is getting full, and what's filling it"),
                 ("update", "New version of Tech Station")]
 
 

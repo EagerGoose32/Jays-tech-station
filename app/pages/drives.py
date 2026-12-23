@@ -12,6 +12,7 @@ import rescue as rs
 import sysutil as su
 import ui
 import wipecert
+from pages.spacebox import SpaceBox
 
 KIND = {"nvme": "Internal NVMe", "internal": "Internal drive", "usb": "USB stick", "usb-big": "USB drive"}
 ICON = {"nvme": "drive-harddisk-solidstate", "internal": "drive-harddisk", "usb": "drive-removable-media",
@@ -30,6 +31,8 @@ class DrivesPage(ui.Page):
         self.unlock_big = False
         self.job = None
         self._sig = None
+        self.space = SpaceBox(app)
+        self.body.pack_start(self.space.widget, False, False, 0)
 
         top = Gtk.Box(spacing=8)
         top.pack_start(ui.button("Refresh", lambda: self.refresh(force=True)), False, False, 0)
@@ -75,6 +78,7 @@ class DrivesPage(ui.Page):
 
     # ------------------------------------------------------------ list
     def refresh(self, force=False):
+        self.space.refresh()
         disks = dv.list_disks()
         sig = json.dumps([(d["path"], d.get("serial"), [p.get("mountpoints") for p in d["parts"]]) for d in disks])
         if sig == self._sig and not force:

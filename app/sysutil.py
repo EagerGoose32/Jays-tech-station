@@ -43,8 +43,8 @@ def _fixtures():
 
 
 # ---------------------------------------------------------------- running things
-def run(cmd, timeout=10, env=None, input=None):
-    """Run a command, never raise. Returns (rc, stdout, stderr)."""
+def run(cmd, timeout=10, env=None, input=None, errors=None):
+    """Run a command, never raise. Returns (rc, stdout, stderr). errors="replace" copes with file names that aren't proper text."""
     if FAKE:
         key = " ".join(cmd)
         for k, v in _fixtures().items():
@@ -53,7 +53,7 @@ def run(cmd, timeout=10, env=None, input=None):
         return 127, "", "fake: no fixture for " + key
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                           env=env, input=input)
+                           env=env, input=input, errors=errors)
         return p.returncode, p.stdout, p.stderr
     except FileNotFoundError:
         return 127, "", f"{cmd[0]} isn't installed"

@@ -34,10 +34,11 @@ import ui  # noqa: E402
 import homeinfo  # noqa: E402
 import longterm  # noqa: E402
 import plainwords  # noqa: E402
+import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.26.0"
+VERSION = "3.27.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -838,6 +839,7 @@ class App(Gtk.Application):
         self.pages = []
         self.embeds = {}
         self.vitals, self._noting = vitals.History(longterm.Diary()), False  # what the Health page remembers
+        self.space = space.Watch()  # how full the drives Linux lives on are
         self._saved = self._warned = 0
         self._opened = False  # has the window been up since this start?
         show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
@@ -1001,10 +1003,12 @@ class App(Gtk.Application):
         self._noting = True
 
         def work():
+            changed = self.space.check()
             self.vitals.take()
             if time.time() - self._saved > 600:
                 self._saved = time.time()
                 self.vitals.diary.save()
+            return changed
 
         def done(r):
             self._noting = False
@@ -1013,6 +1017,10 @@ class App(Gtk.Application):
             elif self.vitals.full and time.time() - self._warned > 900:
                 self._warned = time.time()
                 self._memory_warning()
+            for d in self.space.news():
+                self._space_warning(d)
+            if r is True:
+                self._show_space()
         su.background(work, done)
         return True
 
@@ -1024,6 +1032,36 @@ class App(Gtk.Application):
                     "Save your work and close something, or Linux will pick an app and close it for you. Biggest: " +
                     ", ".join(f"{n} ({su.human(b)})" for n, b in big) + "." if big else
                     "Save your work and close something, or Linux will pick an app and close it for you.", page="health")
+
+    def _space_warning(self, d):
+        """A drive just got low: find out what's filling it, then say so. If it's nearly gone, don't wait for that."""
+        def tell():
+            cur = next((x for x in self.space.low() if x["mount"] == d["mount"]), None)
+            if cur is not None:  # (looking takes minutes: you may have made room by now)
+                self.notify("jays-tech-station-space", space.title(cur), space.detail(cur, self.space.rows(d["mount"])), page="drives")
+        if d["level"] == "bad":
+            tell()  # (the second one takes this one's place)
+        self.look_at_space(d["mount"], tell)
+
+    def look_at_space(self, mount, then=None):
+        """Go through a drive's folders in the background. Home and Drives show it when it's done."""
+        d = next((x for x in self.space.drives if x["mount"] == mount), None)
+        if d is None or not self.space.start(d):
+            return
+
+        def done(res):
+            self.space.finish(d, res)
+            if then:
+                then()
+            self._show_space()
+        su.background(lambda: space.look(d), done)
+        self._show_space()
+
+    def _show_space(self):
+        for pid in ("home", "drives"):
+            p = self.page(pid)
+            if p is not None:
+                p.refresh()
 
     # ------------------------------------------------------------ new versions
     def _update_tick(self):

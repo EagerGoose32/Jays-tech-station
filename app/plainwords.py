@@ -15,7 +15,7 @@ some any all more much bit lot suddenly always sometimes issue issues problem pr
 ASKS = {
     "health": "slow computer pc laptop hot overheating loud freezes freezing frozen stuck lag laggy lagging crashes crashing crashed "
               "restarts itself shuts down turns off by itself memory full out of memory errors broken healthy ok",
-    "drives": "full disk no space left drive dying clicking usb stick not showing erase wipe format sell safely fake usb eject",
+    "drives": "full disk no space left running out of space storage what is taking up using space free up space low disk space drive dying clicking usb stick not showing erase wipe format sell safely fake usb eject",
     "backups": "back up files photos save my files lost deleted file restore undo",
     "power": "battery drains dies dying dead fast battery life sleep turning off screen lid closes fan noise loud faster",
     "boot": "restart into windows bios",

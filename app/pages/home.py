@@ -8,6 +8,7 @@ import backup
 import daily
 import homeinfo as hi
 import layout
+import space
 import sysutil as su
 import trouble
 import ui
@@ -62,7 +63,7 @@ class HomePage(ui.Page):
         self.live.set_text(" · ".join(x for x in (platform.node(), hi.live(notes)) if x))
         h = self._health()
         said = hi.notices(time.time(), notes, self.app.vitals.full, trouble.fresh(h.found) if h is not None and h.looked else [],
-                          backup.conf().get("last_ok"))
+                          backup.conf().get("last_ok"), space.notices(self.app.space))
         if said == self._said:
             return
         self._said = said
