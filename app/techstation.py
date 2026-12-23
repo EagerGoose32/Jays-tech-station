@@ -35,7 +35,7 @@ import longterm  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.16.1"
+VERSION = "3.16.2"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 

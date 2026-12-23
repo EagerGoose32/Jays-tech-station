@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.16.2
+- Fixed: Wardriving and Scan Lab could hear no Wi-Fi at all, with "Device or resource busy (-16)", when Linux was already scanning with that card. Now it tries again quickly, and if the card is still busy it uses what the other scan heard
+- Scan Lab: waits for both radios before saying there's nothing to flag
+
 ## 3.16.1
 - Scan Lab: shows **what it's hearing** while it scans ("Hearing 14 Wi-Fi networks and 23 Bluetooth devices"), with a button to see the full list
 - Scan Lab: tells you when weak guesses are hidden, instead of only saying nothing's there

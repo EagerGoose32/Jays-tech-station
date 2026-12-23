@@ -298,6 +298,12 @@ class Hearing(unittest.TestCase):
         self.assertEqual(hr.deaf(0, 5, False, True, 60), [])  # switched off on purpose
         self.assertIn("Monitor mode", hr.empty(0, 5, True, True, 60, monitor=True))
         self.assertIn("password", hr.empty(0, 5, True, True, 60, no_password=True))
+        self.assertIn("busy", hr.empty(0, 5, True, True, 60, busy=True))
+
+    def test_no_verdict_while_a_radio_is_still_starting(self):
+        t = hr.empty(0, 2, True, True, 8)
+        self.assertIn("Still waiting for the first Wi-Fi", t)
+        self.assertNotIn("nothing to flag", t)
 
 
 if __name__ == "__main__":

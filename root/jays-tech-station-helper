@@ -64,6 +64,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 
 PSTATE = "/sys/devices/system/cpu/intel_pstate"
 SAVE_DIR = "/etc/jays-tech-station"
@@ -382,10 +383,35 @@ def owner():
         return 0, False
 
 
+def fresh_bss(text, newest=10000):
+    """The networks in `iw scan dump` output that were really heard in the last 10 seconds (it remembers older ones)."""
+    out = []
+    for block in re.split(r"(?m)^(?=BSS [0-9a-fA-F]{2}:)", text):
+        m = re.search(r"^\s*last seen: (\d+) ms ago", block, re.M)
+        if block.startswith("BSS ") and m and int(m.group(1)) <= newest:
+            out.append(block if block.endswith("\n") else block + "\n")
+    return "".join(out)
+
+
+def scan_once(iface, tries=4, pause=0.8):
+    """(networks as iw text or None, error). A card does one scan at a time, and NetworkManager starts its own whenever
+    it likes. So if it's busy: try again shortly, then settle for what that other scan has heard."""
+    err = ""
+    for i in range(tries):
+        if i:
+            time.sleep(pause)
+        p = run("iw", "dev", iface, "scan", check=False)
+        if p.returncode == 0:
+            return p.stdout, ""
+        err = ((p.stderr or p.stdout).strip().splitlines() or [f"scan failed ({p.returncode})"])[-1]
+        if "(-16)" not in err:
+            return None, err
+    return fresh_bss(run("iw", "dev", iface, "scan", "dump", check=False).stdout) or None, err
+
+
 def wifi_scan(iface, every):
     """Passive-listening loop for the wardriving page. Prints each `iw scan` between
     @@SCAN / @@END lines; exits as soon as the app closes the pipe."""
-    import time
     if not os.path.isdir(f"/sys/class/net/{iface}/wireless") and not os.path.exists(f"/sys/class/net/{iface}/phy80211"):
         die(f"{iface} isn't a Wi-Fi card.")
     flags = read(f"/sys/class/net/{iface}/flags") or "0x0"
@@ -393,15 +419,20 @@ def wifi_scan(iface, every):
     if brought_up:
         run("ip", "link", "set", iface, "up", check=False)
         time.sleep(1)
+    stuck = 0
     try:
         while True:
-            p = run("iw", "dev", iface, "scan", check=False)
-            if p.returncode == 0:
-                sys.stdout.write("@@SCAN\n" + p.stdout + ("" if p.stdout.endswith("\n") else "\n") + "@@END\n")
+            nets, err = scan_once(iface)
+            if nets is not None:
+                stuck = 0
+                sys.stdout.write("@@SCAN\n" + nets + ("" if nets.endswith("\n") else "\n") + "@@END\n")
             else:
-                err = (p.stderr or p.stdout).strip().splitlines()
-                sys.stdout.write("@@ERR " + (err[-1] if err else f"scan failed ({p.returncode})") + "\n")
+                stuck = stuck + 1 if "(-16)" in err else 0
+                sys.stdout.write("@@ERR " + err + "\n")
             sys.stdout.flush()
+            if stuck >= 3:  # busy for ages and nothing to show for it: that other scan has hung, so call it off
+                run("iw", "dev", iface, "scan", "abort", check=False)
+                stuck = 0
             time.sleep(every)
     except (BrokenPipeError, KeyboardInterrupt):
         pass
