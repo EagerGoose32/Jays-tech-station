@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.13.2
+- Audio: the **Codecs** area is now a tidy table, has its title back, and leaves out HDMI/DisplayPort outputs you aren't using
+- Audio: sliders, icons and mute buttons line up, and long names end in "…" (hover to see all of it)
+- Fixed: Bluetooth headphones on their best codec (LDAC, aptX HD…) were shown as SBC
+- Fixed: codecs your headphones can't use were listed as supported
+
 ## 3.13.1
 - Audio: a **Codecs** area — the sound chip, the format each output is running at, and which Bluetooth codec (SBC, AAC, aptX, LDAC…) your headphones are using, plus the others they support
 

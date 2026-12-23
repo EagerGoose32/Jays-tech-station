@@ -3,10 +3,11 @@ for Bluetooth headphones — which codec (SBC, AAC, aptX, LDAC…) is in use and
 parsing, no GTK, so it's easy to test; the page does the pactl/proc reading and hands the text in here."""
 import re
 
-# Bluetooth A2DP codec ids (as they appear in PipeWire/PulseAudio profile names) -> friendly names, worst to best-ish
-A2DP = {"sbc": "SBC", "sbc_xq": "SBC-XQ", "aac": "AAC", "aptx": "aptX", "aptx_hd": "aptX HD", "aptx_ll": "aptX LL",
-        "aptx_adaptive": "aptX Adaptive", "ldac": "LDAC", "faststream": "FastStream", "opus_05": "Opus",
-        "lc3": "LC3", "samsung_hd": "Samsung HD", "samsung_sc": "Samsung Scalable"}
+# Bluetooth codec ids (as they appear in PipeWire/PulseAudio profile names) -> friendly names, worst to best-ish
+CODECS = {"sbc": "SBC", "sbc_xq": "SBC-XQ", "aac": "AAC", "aptx": "aptX", "aptx_hd": "aptX HD", "aptx_ll": "aptX LL",
+          "aptx_adaptive": "aptX Adaptive", "ldac": "LDAC", "faststream": "FastStream", "opus_05": "Opus",
+          "lc3": "LC3", "samsung_hd": "Samsung HD", "samsung_sc": "Samsung Scalable",
+          "msbc": "mSBC", "cvsd": "CVSD"}
 QUALITY = {"SBC": "basic, works everywhere", "SBC-XQ": "better SBC", "AAC": "good (Apple-friendly)",
            "aptX": "good, low latency", "aptX HD": "high quality", "aptX LL": "lowest latency",
            "aptX Adaptive": "high quality, adjusts", "LDAC": "highest quality", "LC3": "modern, efficient"}
@@ -39,17 +40,35 @@ def pretty_format(spec):
     return " · ".join(parts)
 
 
-def codec_name(profile):
-    """A Bluetooth card profile ('a2dp-sink-aac', 'a2dp-sink', 'headset-head-unit-msbc') -> codec name, or ''."""
+def _friendly(codec):
+    """'aptx_hd' or 'aptX-HD' -> 'aptX HD'. Names we don't know are shown as they are."""
+    return CODECS.get(re.sub(r"[\s-]+", "_", codec.strip().lower()), codec.strip())
+
+
+def codec_name(profile, description="", codec_id=""):
+    """A Bluetooth card profile ('a2dp-sink-aac', 'headset-head-unit-msbc') -> codec name, or ''.
+
+    PipeWire gives the plain name 'a2dp-sink' to the BEST codec the headphones have, not to SBC, so the profile's
+    description ('… (A2DP Sink, codec LDAC)') and the output's 'api.bluez5.codec' are trusted before the name."""
     p = (profile or "").lower()
-    if p.startswith("a2dp-sink") or p.startswith("a2dp-source"):
+    call = p.startswith(("headset", "handsfree", "hfp", "hsp"))
+    m = re.search(r"\bcodec ([^()]+)\)", description or "")
+    known = m.group(1) if m else codec_id
+    if known and p != "off":
+        return _friendly(known) + (" (call)" if call else "")
+    if p.startswith(("a2dp-sink", "a2dp-source")):
         suf = re.sub(r"^a2dp-(sink|source)-?", "", p) or "sbc"
-        return A2DP.get(suf, suf.replace("_", " ").upper())
-    if "msbc" in p:
-        return "mSBC (call)"
-    if p.startswith(("headset", "handsfree", "hfp", "hsp")):
-        return "SBC (call)"
+        return CODECS.get(suf, suf.replace("_", " ").upper())
+    if call:
+        return "mSBC (call)" if "msbc" in p else "SBC (call)"
     return ""
+
+
+def active_codec(card, codec_id=""):
+    """The codec a Bluetooth card (from 'pactl list cards') is using right now, or ''."""
+    profile = card.get("active_profile") or ""
+    info = (card.get("profiles") or {}).get(profile)
+    return codec_name(profile, info.get("description", "") if isinstance(info, dict) else "", codec_id)
 
 
 def available_codecs(profiles):
@@ -58,9 +77,10 @@ def available_codecs(profiles):
     for name, info in (profiles or {}).items():
         if not name.lower().startswith("a2dp-sink"):
             continue
-        if isinstance(info, dict) and str(info.get("available", "yes")).lower() == "no":
+        info = info if isinstance(info, dict) else {}
+        if str(info.get("available", "yes")).lower() in ("no", "false"):  # pactl's JSON says true/false
             continue
-        c = codec_name(name)
+        c = codec_name(name, info.get("description", ""))
         if c and c not in out:
             out.append(c)
     return out
