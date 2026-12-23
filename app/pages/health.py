@@ -279,9 +279,9 @@ class HealthPage(ui.Page):
         row.pack_start(icon, False, False, 0)
         row.pack_start(ui.vbox(*text, gap=2), True, True, 0)
         page = f["page"]
-        if page and any(p.id == page for p in self.app.pages):
-            name = next(p.title for p in self.app.pages if p.id == page)
-            btn = ui.button(f"Open {name}", lambda: self.app.open_page(page))
+        there = self.app.page(page) if page else None
+        if there:
+            btn = ui.button(f"Open {there.title}", lambda: self.app.open_page(page))
             btn.set_valign(Gtk.Align.CENTER)
             row.pack_end(btn, False, False, 0)
         return row

@@ -68,9 +68,9 @@ Station writes the pcap itself). Unlike the lists, a .pcap holds the packets the
 
 It sends nothing and uploads nothing.
 
-## Pentest
+## Security scan
 
-Look-only security tools for a network you own or are allowed to test. The whole tab is locked behind one checkbox —
+Look-only security tools for a network you own or are allowed to test. The whole page is locked behind one checkbox —
 *I own these systems, or I have written permission to test them.* That box is the only gate: Tech Station doesn't test
 which network you're on, and it stays how you left it, even after a restart. It's an authorization check, not a
 liability disclaimer — the thing that actually matters is whether you're allowed to test the target, and only you know

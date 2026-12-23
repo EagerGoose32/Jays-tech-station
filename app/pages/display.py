@@ -353,7 +353,7 @@ class DisplayPage(ui.Page):
             reset = ui.button("Reset", lambda sl=sl, f=apply: ([s.set_value(1.0) for s in sl], f()))
             row.pack_end(reset, False, False, 0)
             b.pack_start(row, False, False, 0)
-        b.pack_start(ui.label("NVIDIA digital vibrance (saturation) is on the Graphics page; it needs NVIDIA mode.",
+        b.pack_start(ui.label("NVIDIA digital vibrance (saturation) is on the Graphics tab; it needs NVIDIA mode.",
                               "dim", "small"), False, False, 0)
         b.show_all()
 

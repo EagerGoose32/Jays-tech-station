@@ -1,4 +1,4 @@
-"""The Toolbox tab's catalog: well-known, dual-use security tools Tech Station can spot, launch, and keep up to
+"""The Security tools page's catalog: well-known, dual-use security tools Tech Station can spot, launch, and keep up to
 date. Everything here is the kind of thing that ships in the normal Linux repos and that you point at your own
 network or your own data — scanners, analyzers, password-hash auditors. Attack frameworks whose job is to deceive
 or break into other people (phishing kits, keystroke injectors, jammers) are deliberately not in this list.
@@ -23,8 +23,8 @@ CATALOG = [
      "pkg": "john", "bins": ["john"], "gui": "johnny", "gui_pkg": "johnny", "cat": "Passwords"},
     {"id": "hashcat", "name": "Hashcat", "what": "GPU-accelerated password-hash auditing / recovery", "pkg": "hashcat",
      "bins": ["hashcat"], "gui": "", "gui_pkg": "", "cat": "Passwords"},
-    {"id": "gnupg", "name": "GnuPG", "what": "The engine behind the Crypto tab (PGP)", "pkg": "gnupg",
-     "bins": ["gpg", "gpg2"], "gui": "", "gui_pkg": "", "cat": "Crypto"}]
+    {"id": "gnupg", "name": "GnuPG", "what": "The engine behind the Encryption page (PGP)", "pkg": "gnupg",
+     "bins": ["gpg", "gpg2"], "gui": "", "gui_pkg": "", "cat": "Encryption"}]
 
 # the only package names the root helper will install — nothing else, whatever the app asks
 INSTALLABLE = sorted({t["pkg"] for t in CATALOG} | {t["gui_pkg"] for t in CATALOG if t["gui_pkg"]})

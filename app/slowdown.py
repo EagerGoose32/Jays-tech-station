@@ -81,7 +81,7 @@ def tell(what, now, mins):
                     "paste usually does.",
             "power": "It would go faster if it were allowed more power. " + (
                 "On a laptop that's normal while gaming." if what == "gpu" else
-                "Normal on a laptop with everything flat out. Plugged in and on Performance (Power page) is as good as it gets.")
+                "Normal on a laptop with everything flat out. Plugged in and on Performance (Power & restart) is as good as it gets.")
             + ("" if what == "gpu" else " (Worked out from its clock speed: the processor doesn't say this itself.)"),
-            "you": "Turbo is off or the top speed is capped. That's cooler and quieter, and slower. Change it on the Power page."}[why]
+            "you": "Turbo is off or the top speed is capped. That's cooler and quieter, and slower. Change it in Power & restart."}[why]
     return {"heat": "warn", "power": "info", "you": "info"}[why], head, text

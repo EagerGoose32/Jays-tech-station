@@ -102,7 +102,7 @@ class HotspotPanel:
         c, b = ui.card("Connected")
         self.cl = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.pack_start(self.cl, False, False, 0)
-        b.pack_start(ui.label("Devices here get internet through this PC. With the firewall on (Safety check), "
+        b.pack_start(ui.label("Devices here get internet through this PC. With the firewall on (Network safety), "
                               "they can reach the internet and Phone Keys, nothing else on the PC. If they get no "
                               "internet while a VPN is on, that's usually the VPN's kill switch.", "dim", "small",
                               wrap=True), False, False, 0)

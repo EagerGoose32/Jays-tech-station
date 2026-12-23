@@ -19,7 +19,7 @@ import updates
 APP_DIR = os.path.join(su.HOME, ".local", "share", "jays-tech-station", "app")
 AUTOSTART = os.path.join(su.HOME, ".config", "autostart", "jays-tech-station.desktop")
 SECRETS = {"wigle": "WiGLE API token", "watch_last": "Watch pairing address", "safety_gw": "Router fingerprint "
-           "(Safety check)", "wd_home": "Saved 'I'm here' spot (wardriving)"}
+           "(Network safety)", "wd_home": "Saved 'I'm here' spot (wardriving)"}
 TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "Phone, watch, Quest"),
          ("scrcpy", "Mirroring"), ("ddrescue", "Drive rescue"), ("qrencode", "Hotspot QR code"),
          ("efibootmgr", "Restart into Windows"), ("iw", "Wi-Fi details"), ("nmcli", "Wi-Fi & hotspot"),
@@ -229,7 +229,13 @@ class SettingsPage(ui.Page):
             self.start_page.append("last", "The page you were on last")
             for g in layout.load(list(win.pages)):
                 for pid in g["pages"]:
-                    self.start_page.append(pid, f"{g['name']} › {win.pages[pid].title}")
+                    p = win.pages[pid]
+                    parts = getattr(p, "parts", {})
+                    for x in [pid] + [x for x in parts if x != pid]:  # pages with tabs: any tab can be the first thing
+                        self.start_page.append(x, f"{g['name']} › {p.title}" +
+                                               (f" › {p.tabs.child_get_property(parts[x].widget, 'title')}"
+                                                if x in parts else ""))
+            self.start_page.append("settings", "Settings")
             self.start_page.set_active_id(cur if cur else "last") or self.start_page.set_active_id("last")
             self._loading = False
             groups = layout.load(list(win.pages))

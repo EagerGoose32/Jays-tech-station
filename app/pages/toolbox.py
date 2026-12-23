@@ -1,4 +1,4 @@
-"""Toolbox: the well-known security tools on this PC — spot what's installed, launch it, see its version, check for
+"""Security tools: the well-known security tools on this PC — spot what's installed, launch it, see its version, check for
 updates and (re)install it. The list is dual-use gear you point at your own network or your own data (scanners,
 analyzers, password-hash auditors). Tools whose job is to deceive or break into other people aren't offered here."""
 import shutil
@@ -12,13 +12,13 @@ import ui
 
 class ToolboxPage(ui.Page):
     id = "toolbox"
-    title = "Toolbox"
+    title = "Security tools"
     icon = "applications-utilities"
 
     def __init__(self, app):
         super().__init__(app)
         self.rows = {}
-        self.header("Toolbox", "Security tools this PC can run. Launch what's installed, check for updates, and add what "
+        self.header("Security tools", "Security tools this PC can run. Launch what's installed, check for updates, and add what "
                                "you're missing. These are standard, dual-use tools — you point them at your own network "
                                "or your own data.")
         bar = Gtk.Box(spacing=8)

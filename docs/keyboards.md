@@ -21,7 +21,7 @@ they stay even without Tech Station (and in Windows).
 
 **Is OpenRGB safe on hotel Wi-Fi?** Tech Station only ever runs OpenRGB's remote-control server for this
 PC (127.0.0.1). Older OpenRGB versions can't be told to do that, so with those Tech Station refuses to
-start it unless your firewall is on (Safety check → *Turn on the firewall*).
+start it unless your firewall is on (Network safety → *Turn on the firewall*).
 
 **Not listed?** Check [OpenRGB's supported devices](https://openrgb.org/devices.html). If it's not
 there, you (or someone) can write a driver; see below.
