@@ -1,169 +1,180 @@
-"""Privacy: what may go online, what did, and what this PC remembers about where you've been."""
-import os
-import shutil
-import time
+"""Privacy → Dashboard: how private this PC is, a score, and the system settings to change it, right here."""
+from gi.repository import GLib, Gtk
 
-from gi.repository import Gtk
-
-import mapview
-import places
-import privacy as pv
+import audit
 import sysutil as su
 import ui
-import wardrive as wd
-import weather
 
-WITH_SWITCH = [s for s, v in pv.SERVICES.items() if v[3]]
-TWINS = {"place": ("wardrive", "online"), "planes": ("scanlab", "sw_planes"), "updates": ("settings", "sw_upd")}
-
-
-def ago(t):
-    d = time.time() - t
-    return ("just now" if d < 60 else f"{int(d // 60)} min ago" if d < 3600 else f"{int(d // 3600)} h ago" if d < 86400
-            else time.strftime("%b %-d", time.localtime(t)))
+MARK = {"ok": ("✔", "ok"), "info": ("ℹ", "dim"), "unknown": ("?", "dim"), "warn": ("⚠", "warnc"), "bad": ("✖", "bad")}
+COLORS = [(90, "#7ee0a1"), (70, "#7ee0a1"), (45, "#ffcf6e"), (0, "#ff7b7f")]
 
 
 class PrivacyPage(ui.Page):
     id = "privacy"
     title = "Privacy"
     icon = "security-high"
-    poll_ms = 3000
+    poll_ms = 30000
 
     def __init__(self, app):
         super().__init__(app)
-        self._setting, self._drawn = False, None
-        self.header("Privacy", "What Tech Station may send, what it has sent, and what it remembers about where you've been. "
-                               "There's no account, no tracking and no statistics.")
+        self._busy, self._again, self._setting, self._drawn, self.sw, self.gain = False, False, False, None, {}, {}
+        self.header("Privacy", "What this PC gives away, and the settings to change that.")
         box, b = ui.card()
-        self.big, self.sub = ui.label("", "big"), ui.label("", "dim", wrap=True)
-        b.pack_start(self.big, False, False, 0)
-        b.pack_start(self.sub, False, False, 0)
-        self.mode = ui.combo(pv.MODES, pv.mode(), self._mode)
-        b.pack_start(ui.setting_row("Tech Station may go online", self.mode,
-                                    "\"Never\" shuts everything below. \"Only while my VPN is on\" checks before every request."),
-                     False, False, 0)
+        self.big, self.word, self.sub = ui.label("…", "big"), ui.label("Checking…", "h"), ui.label("", "dim", "small", wrap=True)
+        self.bar = ui.level(0)
+        self.again = ui.button("Check again", self.refresh, "go")
+        self.again.set_valign(Gtk.Align.CENTER)
+        self.big.set_valign(Gtk.Align.CENTER)
+        row = Gtk.Box(spacing=18)
+        row.pack_start(self.big, False, False, 0)
+        row.pack_start(ui.vbox(self.word, self.bar, self.sub, gap=6), True, True, 0)
+        row.pack_end(self.again, False, False, 0)
+        b.pack_start(row, False, False, 0)
         self.body.pack_start(box, False, False, 0)
 
-        box, b = ui.card("What can go online", "Whoever answers also sees your internet address, like any website does. A VPN "
-                                               "hides that.")
-        self.sw = {}
-        for s in WITH_SWITCH:
-            name, who, what, _k, _d = pv.SERVICES[s]
-            self.sw[s] = ui.switch(pv.switched_on(s), lambda on, s=s: self._switch(s, on))
-            b.pack_start(ui.setting_row(name, self.sw[s], f"Asks {who}. They get: {what[:1].lower()}{what[1:]}"), False, False, 0)
-        b.pack_start(ui.label("Only when you use them", "b"), False, False, 0)
-        for s, (name, who, what, key, _d) in pv.SERVICES.items():
-            if not key:
-                b.pack_start(ui.label(f"{name}: {who}. {what}", "dim", "small", wrap=True), False, False, 0)
+        self.fix_box, b = ui.card("Worth a look", "Sorted by how much it's worth to your score.")
+        self.fixes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        b.pack_start(self.fixes, False, False, 0)
+        self.body.pack_start(ui.hideable(self.fix_box), False, False, 0)
+
+        box, b = ui.card("System settings", "These change Linux itself, not only Tech Station. On is the private way, and "
+                                            "switching off puts it back.")
+        self.none = ui.hideable(ui.label("", "dim", "small", wrap=True))
+        for who, name in audit.WHO:
+            mine = [s for s in audit.SWITCHES if s.who == who]
+            if mine:
+                b.pack_start(ui.label(name, "b"), False, False, 4)
+            for s in mine:
+                w = ui.switch(False, lambda on, s=s: self._flip(s, on))
+                gain = ui.label("", "dim", "small")
+                line = ui.hideable(ui.setting_row(s.title, ui.hbox(gain, w), s.hint))
+                self.sw[s.id], self.gain[s.id] = (w, line), gain
+                b.pack_start(line, False, False, 0)
+        b.pack_start(self.none, False, False, 0)
         self.body.pack_start(box, False, False, 0)
 
-        box, b = ui.card("Places this PC knows", "Mark your spot once and it's recognised by the Wi-Fi around it, without asking "
-                                                 "anyone. Kept in one file only you can read, with router addresses scrambled.")
-        self.places = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        b.pack_start(self.places, False, False, 0)
-        b.pack_start(ui.hbox(ui.button("Forget where I've been", self._wipe, "danger",
-                                       tip="Places, saved spot, weather town, remembered lookups, headphone locations and map pictures")),
-                     False, False, 0)
-        self.body.pack_start(box, False, False, 0)
-
-        box, b = ui.card("What went out", "Since you opened Tech Station. This list is never saved.")
-        self.log = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        b.pack_start(self.log, False, False, 0)
+        box, b = ui.card("Everything else it checked")
+        self.rest = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        b.pack_start(self.rest, False, False, 0)
         self.body.pack_start(box, False, False, 0)
         self.body.pack_start(ui.label(
-            "This covers everything Tech Station asks for itself. It isn't a firewall: links open in your browser, updates and "
-            "add-on installs download in a terminal, programs you launch from here make their own connections, and Linux still "
-            "checks for a login page when you join a network.", "dim", "small", wrap=True), False, False, 0)
+            "It only looks, and nothing it finds leaves this PC. The score is about the settings on this page: it can't see what "
+            "you tell websites, so 100 doesn't mean nobody knows you.", "dim", "small", wrap=True), False, False, 0)
 
-    def _mode(self, v):
-        if not self._setting:
-            su.conf_set("net_mode", v)
-            self.refresh()
-
-    def _switch(self, s, on):
-        if self._setting:
-            return
-        page, attr = TWINS.get(s, ("", ""))
-        twin = next((getattr(p, attr, None) for p in self.app.pages if getattr(p, "id", "") == page), None)
-        if twin is not None:
-            twin.set_active(on)  # that page has the same switch, and does whatever comes with it
-        su.conf_set(pv.SERVICES[s][3], on)
-        self.refresh()
-
+    # ------------------------------------------------------------ checking
     def refresh(self):
-        self._setting = True
-        self.mode.set_active_id(pv.mode())
-        for s, w in self.sw.items():
-            w.set_active(pv.switched_on(s))
-        self._setting = False
-        m, on = pv.mode(), [pv.SERVICES[s][0].lower() for s in WITH_SWITCH if pv.switched_on(s)]
-        if m == "off":
-            big, sub = "Nothing goes out", "Everything still works that doesn't need the internet, including knowing where you are."
-        elif m == "vpn" and not pv.vpn_on():
-            big, sub = "Waiting for your VPN", "Your VPN is off (or leaking), so nothing goes out until it's back."
-        else:
-            big = "Through your VPN only" if m == "vpn" else "Only what you switched on"
-            sub = f"Allowed by itself: {', '.join(on)}." if on else "Nothing goes out by itself."
-        self.big.set_text(big)
-        self.sub.set_text(sub)
-        known, went = places.all_places(), [dict(e) for e in pv.LOG]
-        key = ([(p["lat"], p["lon"], p["routers"], ago(p["last"])) for p in known],
-               [(e["host"], e["times"], ago(e["last"])) for e in went])
-        if key != self._drawn:
-            self._drawn = key
-            self._fill(known, went)
+        if self._busy:
+            self._again = True  # something changed while it was looking, so that answer is already old
+            return
+        self._busy = True
+        self.again.set_sensitive(False)
+        su.background(audit.run_all, self._done)
 
-    def _fill(self, known, went):
-        for box in (self.places, self.log):
+    def _done(self, res):
+        self._busy = False
+        self.again.set_sensitive(True)
+        if self._again:
+            self._again = False
+            return self.refresh()
+        if isinstance(res, Exception):
+            self.word.set_text("The check failed")
+            return self.sub.set_text(str(res))
+        score, points = res["score"], res["points"]
+        color = next((c for least, c in COLORS if (score or 0) >= least), "") if score is not None else "#9aa0a6"
+        self.big.set_markup(f"<span foreground='{color}'>{'–' if score is None else score}</span>"
+                            "<span size='small' alpha='55%'> / 100</span>")
+        self.word.set_text(audit.verdict(score))
+        self.bar.set_value((score or 0) / 100)
+        todo = [r for r in res["rows"] if r["level"] in ("warn", "bad")]
+        off = sum(1 for s in audit.SWITCHES if s.weight and res["switches"].get(s.id) is False)
+        said = [f"{len(todo)} thing{'' if len(todo) == 1 else 's'} worth a look" if todo else "",
+                f"{off} setting{'' if off == 1 else 's'} you could switch on" if off else "",
+                f"{res['skipped']} it couldn't check, so not in the score" if res["skipped"] else ""]
+        self.sub.set_text(" · ".join(x for x in said if x) or "Nothing left to fix here.")
+        self._setting = True
+        for s in audit.SWITCHES:
+            w, line = self.sw[s.id]
+            state = res["switches"].get(s.id)
+            line.set_visible(state is not None)
+            w.set_sensitive(True)
+            if state is not None:
+                w.set_active(state)
+            self.gain[s.id].set_text(f"+{points[s.id]}" if points.get(s.id) else "")
+        self._setting = False
+        self.none.set_visible(not res["switches"])
+        self.none.set_text("" if res["switches"] else "None of these exist on this PC.")
+        if (res["rows"], points) != self._drawn:
+            self._drawn = (res["rows"], points)
+            self._fill(res["rows"], points)
+
+    def _fill(self, rows, points):
+        for box in (self.fixes, self.rest):
             for c in box.get_children():
                 box.remove(c)
-        for i, p in enumerate(known, 1):
-            text = f"Place {i} · {p['routers']} router{'' if p['routers'] == 1 else 's'} · last here {ago(p['last'])}"
-            row = ui.hbox(ui.vbox(ui.label(text), ui.label(f"Learned: {p['how']}", "dim", "small"), gap=1),
-                          ui.button("Show on the map", lambda p=p: self._show(p)),
-                          ui.button("Forget", lambda p=p: (places.forget(p["lat"], p["lon"]), self.refresh())), expand_first=True)
-            self.places.pack_start(row, False, False, 0)
-        if not known:
-            self.places.pack_start(ui.label("None yet. Use \"Set my spot\" in Scan Lab.", "dim"), False, False, 0)
-        for e in sorted(went, key=lambda e: -e["last"]):
-            times = f" · {e['times']} times" if e["times"] > 1 else ""
-            self.log.pack_start(ui.label(f"{pv.SERVICES[e['service']][0]} → {e['host']}{times} · {ago(e['last'])}", "small"),
-                                False, False, 0)
-        if not went:
-            self.log.pack_start(ui.label("Nothing at all.", "ok"), False, False, 0)
-        self.places.show_all()
-        self.log.show_all()
+        todo = sorted((r for r in rows if r["level"] in ("warn", "bad")), key=lambda r: (r["level"] != "bad", -points.get(r["id"], 0)))
+        for r in todo:
+            self.fixes.pack_start(self._row(r, points.get(r["id"])), False, False, 0)
+        self.fix_box.set_visible(bool(todo))
+        for who, name in audit.WHO:
+            mine = [r for r in rows if r["who"] == who and r not in todo]
+            if mine:
+                self.rest.pack_start(ui.label(name, "b"), False, False, 0)
+            for r in sorted(mine, key=lambda r: ("unknown", "info", "ok").index(r["level"])):
+                self.rest.pack_start(self._row(r), False, False, 0)
+        self.fixes.show_all()
+        self.rest.show_all()
 
-    def _show(self, p):
-        page = next((q for q in self.app.pages if getattr(q, "id", "") == "wardrive"), None)
-        if page:
-            self.app.open_page("wardrive")
-            page.show_spot(p["lat"], p["lon"], 150, "A place this PC knows.")
+    def _row(self, r, gain=None):
+        sign, cls = MARK[r["level"]]
+        mark = ui.label(sign, cls, "h")
+        mark.set_valign(Gtk.Align.START)
+        line = Gtk.Box(spacing=12)
+        line.pack_start(mark, False, False, 0)
+        line.pack_start(ui.vbox(ui.label(r["title"], wrap=True), ui.label(r["detail"], "dim", "small", wrap=True), gap=2),
+                        True, True, 0)
+        if r["fix"]:
+            btn = ui.button(r["fix"][0], lambda: self._fix(r["fix"][1]))
+            btn.set_valign(Gtk.Align.CENTER)
+            line.pack_end(btn, False, False, 0)
+        if gain:
+            line.pack_end(ui.label(f"+{gain}", "dim", "small"), False, False, 0)
+        return line
 
-    def _wipe(self):
-        if not ui.confirm(self.app.win, "Forget where you've been?",
-                          "Deletes the places this PC knows, your saved spot, your weather town, remembered location lookups, where your headphones "
-                          "were last seen, and saved map pictures. Your wardriving runs stay: delete those on the Wardriving page. "
-                          "This can't be undone.", ok="Forget it all", danger=True):
+    # ------------------------------------------------------------ changing
+    def _flip(self, s, on):
+        if self._setting:
             return
-        self.status(forget_everything())
-        lab = next((q for q in self.app.pages if getattr(q, "id", "") == "scanlab"), None)
-        if lab is not None:
-            lab.place = None
+        if s.id == "firewall" and not on and not ui.confirm(
+                self.app.win, "Turn the firewall off?", "Other devices on this network could then reach anything your PC has open.",
+                ok="Turn it off", danger=True):
+            return self._put_back(s, True)
+        self.sw[s.id][0].set_sensitive(False)
+        self.status(f"{s.title}: switching {'on' if on else 'off'}…")
+        su.background(lambda: s.set(on), lambda r: self._flipped(s, on, r))
+
+    def _flipped(self, s, on, r):
+        ok, msg = r if isinstance(r, tuple) else (False, str(r))
+        self.sw[s.id][0].set_sensitive(True)
+        if not ok:
+            self._put_back(s, not on)
+        self.status(f"{s.title}: {msg if ok else 'not changed. ' + msg}")
         self.refresh()
 
+    def _put_back(self, s, state):
+        def go():
+            self._setting = True
+            self.sw[s.id][0].set_active(state)
+            self._setting = False
+            return False
+        GLib.idle_add(go)  # not from inside the switch's own signal
 
-def forget_everything():
-    places.forget()
-    su.conf_set("wd_home", None)
-    weather.forget()
-    su.conf_set("headphones_seen", {})
-    if os.path.exists(wd.DB_PATH):
-        db = wd.connect()
-        try:
-            db.execute("DELETE FROM geocache")
-            db.commit()
-        finally:
-            db.close()
-    shutil.rmtree(mapview.CACHE, ignore_errors=True)
-    return "Forgotten. This PC no longer knows where you've been."
+    def _fix(self, action):
+        if action == "traces":
+            if ui.confirm(self.app.win, "Clear recent files and previews?", "Empties the Recent list and deletes saved picture "
+                          "previews. The files themselves stay. This can't be undone.", ok="Clear them", danger=True):
+                su.background(audit.clear_traces, lambda _r: (self.status("Cleared."), self.refresh()))
+            return
+        self.app.open_page("safety")
+        page = next((p for p in self.app.pages if getattr(p, "id", "") == "safety"), None)
+        if page is not None:
+            page.fix(action)

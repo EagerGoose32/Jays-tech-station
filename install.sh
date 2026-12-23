@@ -95,6 +95,7 @@ say "2/6  Root helper and permissions (asks for your password)"
 sudo install -d -o root -g root -m 755 /usr/local/libexec
 sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-helper" "$HELPER" \
   || { echo "     ✗ Couldn't install the root helper (wrong password?). Run this again."; exit 1; }
+sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-everyday" /usr/local/libexec/jays-tech-station-everyday
 sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-netmon" /usr/local/libexec/jays-tech-station-netmon \
   || echo "     (couldn't install the network engine; the sniffer and Network watch won't work)"
 sudo install -o root -g root -m 644 "$HERE/root/io.github.eagergoose32.jaystechstation.policy" \

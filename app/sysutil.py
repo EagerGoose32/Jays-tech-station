@@ -3,6 +3,7 @@
 Everything that touches the machine goes through here, so a test run
 (TECHSTATION_FAKE=<dir>) can feed canned output instead of real hardware.
 """
+import getpass
 import json
 import os
 import shutil
@@ -15,6 +16,14 @@ HOME = os.path.expanduser("~")
 CONF_DIR = os.path.join(HOME, ".config", "jays-tech-station")
 CONF_PATH = os.path.join(CONF_DIR, "config.json")
 HELPER = "/usr/local/libexec/jays-tech-station-helper"
+EVERYDAY_HELPER = "/usr/local/libexec/jays-tech-station-everyday"
+EVERYDAY_FOR = "/etc/jays-tech-station/everyday"  # whose everyday settings don't ask for a password (the helper writes it)
+EVERYDAY = {  # the same list as root/jays-tech-station-everyday, which is the one that counts
+    "prime": None, "cpu-turbo": None, "cpu-perf": None, "cpu-epp": None, "gpu-pl": None, "persist": None, "zram": None,
+    "earlyoom": None, "smart": None, "drive-log": None, "wifi-scan": None, "wifi-region": None, "wifi-monitor-off": None,
+    "bt-battery": None, "boot-info": None, "boot-cancel": None, "net-clear": None, "timeshift-list": None, "connectivity": None,
+    "firewall": "on", "wifi-address": "on",
+}
 FAKE = os.environ.get("TECHSTATION_FAKE")  # test fixtures dir
 
 
@@ -118,6 +127,18 @@ def background(work, done=None):
     threading.Thread(target=go, daemon=True).start()
 
 
+def everyday_on():
+    """Did you switch off password prompts for everyday settings?"""
+    return read(EVERYDAY_FOR) == getpass.getuser() and os.path.exists(EVERYDAY_HELPER)
+
+
+def as_root(*args):
+    """The command that runs a root action: the door that doesn't ask, if you opened it and this action may use it."""
+    first = EVERYDAY.get(args[0], "")
+    quiet = args[0] in EVERYDAY and (first is None or list(args[1:]) == [first]) and everyday_on()
+    return ["pkexec", EVERYDAY_HELPER if quiet else HELPER, *args]
+
+
 def helper(*args):
     """Run a root action through the Tech Station helper (asks for your password once,
     then remembers it for a few minutes). Returns (ok, message)."""
@@ -126,7 +147,7 @@ def helper(*args):
     if not os.path.exists(HELPER):
         return False, ("The Tech Station helper isn't installed. In a terminal: "
                        "cd ~/Downloads/jays-tech-station && bash install.sh")
-    rc, out, err = run(["pkexec", HELPER, *args], timeout=600)
+    rc, out, err = run(as_root(*args), timeout=600)
     if rc in (126, 127):  # pkexec: dialog dismissed / not authorized
         return False, "Cancelled (no password given)."
     msg = (out.strip() or err.strip()).splitlines()
@@ -256,7 +277,7 @@ def helper_stream(args, on_line, done=None):
                "cd ~/Downloads/jays-tech-station && bash install.sh")
         GLib.idle_add(lambda: (on_line(msg), done and done(1), False)[2])
         return None
-    return stream(["pkexec", HELPER, *args], on_line, done)
+    return stream(as_root(*args), on_line, done)
 
 
 def human(n):

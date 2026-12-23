@@ -9,6 +9,7 @@ import os
 import re
 import socket
 
+import privacy
 import sysutil as su
 
 OUI = "/usr/share/ieee-data/oui.csv"
@@ -119,9 +120,13 @@ def _self_mac(dev):
 
 
 def names_for(rows):
-    """Reverse-DNS each device (slow-ish, so the page calls this in the background)."""
+    """Ask DNS for each device's name (slow-ish, so the page calls this in the background). Your DNS server isn't always
+    your router, so it's only asked if the Privacy page allows it."""
     for r in rows:
         if not r["name"] and not r["self"]:
+            if privacy.why_not("dns"):
+                break
+            privacy.note("dns", "your DNS server")
             r["name"] = hostname(r["ip"])
     return rows
 

@@ -10,6 +10,7 @@ import time
 from gi.repository import Gtk
 
 import lan
+import privacy
 import sysutil as su
 import ui
 
@@ -116,11 +117,14 @@ class NetWatchPage(ui.Page):
             self._add_row(r)
         self.list_box.show_all()
         self.status(f"Found {len(rows)} device(s).")
-        su.background(lambda: lan.names_for(rows), self._got_names)
+        su.background(lambda: (lan.names_for(rows), privacy.why_not("dns")), self._got_names)
 
-    def _got_names(self, rows):
-        if isinstance(rows, Exception):
+    def _got_names(self, res):
+        if isinstance(res, Exception):
             return
+        rows, why = res
+        if why:
+            self.status(f"Found {len(rows)} device(s). Didn't look up their names: {why}.")
         for r in rows:
             w = self.rows.get(r["ip"])
             if w:

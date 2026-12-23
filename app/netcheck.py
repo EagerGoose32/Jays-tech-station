@@ -2,6 +2,7 @@
   {id, level: ok|info|warn|bad, title, detail, fix: (label, action-id) or None}
 Nothing here sends your data anywhere: the only lookups are a made-up DNS name and
 NetworkManager's own connectivity check."""
+import ipaddress
 import json
 import random
 import re
@@ -14,6 +15,7 @@ import sysutil as su
 
 VPN_DEV = re.compile(r"^(proton|tun|tap|wg|ppp|ipsec|nordlynx|mullvad|pvpn|vpn)", re.I)
 PHONE_KEYS_PORT = 47010
+WIFI_ADDRESS_CONF = "/etc/NetworkManager/conf.d/90-jays-tech-station-wifi-address.conf"
 
 
 def _j(cmd):
@@ -52,6 +54,64 @@ def scan_list():
     return res
 
 
+# ---------------------------------------------------------------- where name lookups go
+def _in_vpn(dev):
+    return bool(VPN_DEV.match(dev)) or dev.startswith("ipv6leak")  # ipv6leak…: a VPN's leak protection, it leads nowhere
+
+
+def _resolved(what):
+    """`resolvectl dns`, `domain` or `default-route` as {card: [words]}, "" for the PC-wide ones. None if it won't say."""
+    rc, out, _ = su.run(["resolvectl", what], timeout=5)
+    if rc != 0:
+        return None
+    found = (re.match(r"\s*(?:Global|Link \d+ \((.+)\)):\s*(.*)$", line) for line in out.splitlines())
+    return {m[1] or "": m[2].split() for m in found if m}
+
+
+def _dns_goes_outside(server):
+    """Does a question to this server leave outside the VPN? None if it's a helper on this PC, which could ask anyone."""
+    host = server.split("#")[0]  # 1.1.1.1:53%wlan0#name is how resolvectl writes them
+    host, _, card = host.partition("%")
+    m = re.fullmatch(r"\[(.+)\](?::\d+)?|(\d+(?:\.\d+){3}):\d+", host)
+    try:
+        ip = ipaddress.ip_address((m[1] or m[2]) if m else host)
+    except ValueError:
+        return None
+    if ip.is_loopback:
+        return None
+    if card:
+        return not _in_vpn(card)
+    r = _j(["ip", "-j"] + (["-6"] if ip.version == 6 else []) + ["route", "get", str(ip)])
+    dev = r[0].get("dev", "") if r else ""
+    return bool(dev) and not _in_vpn(dev)  # no way to reach it at all isn't a leak
+
+
+def dns_outside_vpn():
+    """The DNS servers that hear which sites you open without the VPN in between. [] = none, None = can't tell."""
+    out, unsure = [], False
+    asked = re.findall(r"^\s*nameserver\s+(\S+)", su.read("/etc/resolv.conf"), re.M)
+    if not asked:
+        return None
+    for server in asked:
+        if server not in ("127.0.0.53", "127.0.0.54"):
+            hears = [("", server)]
+        else:  # systemd-resolved picks: a card that claims every name ("~.") wins, or else every ordinary card is asked
+            dns, domains, default = _resolved("dns"), _resolved("domain"), _resolved("default-route")
+            if dns is None or domains is None or default is None:
+                return None
+            cards = [c for c in dns if dns[c]]
+            cards = ([c for c in cards if "~." in domains.get(c, [])] or
+                     [c for c in cards if not c or default.get(c) != ["no"]])
+            hears = [(c, s) for c in cards for s in dns[c]]
+            unsure = unsure or not hears
+        for card, s in hears:
+            outside = not _in_vpn(card) if card else _dns_goes_outside(s)
+            unsure = unsure or outside is None
+            if outside:
+                out.append(s.split("#")[0])
+    return list(dict.fromkeys(out)) or (None if unsure else [])
+
+
 # ---------------------------------------------------------------- checks
 def check_vpn():
     r = _j(["ip", "-j", "route", "get", "1.1.1.1"])
@@ -59,16 +119,28 @@ def check_vpn():
     links = [l.get("ifname", "") for l in _j(["ip", "-j", "link"])]
     vpn_links = [l for l in links if VPN_DEV.match(l)]
     if dev and VPN_DEV.match(dev):
-        leak = ""
+        title, leak = "", ""
         r6 = _j(["ip", "-j", "-6", "route", "get", "2606:4700:4700::1111"])
         d6 = r6[0].get("dev", "") if r6 else ""
-        if d6 and not VPN_DEV.match(d6) and not d6.startswith("ipv6leak"):
+        if d6 and not _in_vpn(d6):
+            title = "VPN is on, IPv6 leaks"
             leak = f" But IPv6 traffic goes around it (through {d6})."
-            return {"id": "vpn", "level": "warn", "title": "VPN is on, IPv6 leaks",
-                    "detail": f"Normal traffic goes through {dev}." + leak +
-                              " Turn on your VPN app's IPv6 leak protection / kill switch in its settings.", "fix": None}
+        dns = dns_outside_vpn()
+        if dns:
+            title = "VPN is on, but it leaks" if title else "VPN is on, name lookups leak"
+            leak += (f" {'And' if leak else 'But'} the names of the sites you open are looked up outside it (by "
+                     f"{', '.join(dns[:3])}), so this network can still see them.")
+        if title:
+            return {"id": "vpn", "level": "warn", "title": title, "detail": f"Normal traffic goes through {dev}." + leak +
+                    " Turn on leak protection / the kill switch in your VPN app, then reconnect.",
+                    "fix": ("Open your VPN app", "vpn")}
+        if dns is None:
+            return {"id": "vpn", "level": "warn", "title": "VPN is on, can't tell where name lookups go",
+                    "detail": f"Normal traffic goes through {dev}, but this PC didn't say who looks up the names of the sites "
+                              "you open (another program on it may be doing that). Until it's clear, this doesn't count as "
+                              "safely behind the VPN.", "fix": None}
         return {"id": "vpn", "level": "ok", "title": "VPN is on",
-                "detail": f"Everything goes through {dev}, so the network only sees scrambled traffic.",
+                "detail": f"Everything goes through {dev}, name lookups too, so the network only sees scrambled traffic.",
                 "fix": None}
     if vpn_links:
         return {"id": "vpn", "level": "bad", "title": "VPN is connected but not in use",
@@ -125,6 +197,8 @@ def check_dns():
     why = privacy.why_not("dns")
     if why:
         return {"id": "dns", "level": "info", "title": "Skipped the DNS test", "detail": why + ".", "fix": None}
+    if not su.FAKE:
+        privacy.note("dns", "your DNS server")
     r = {} if su.FAKE else _resolve(fake)
     servers = dns_servers()
     who = (" Asking: " + ", ".join(servers[:4]) + ".") if servers else ""
@@ -221,9 +295,11 @@ def check_mac(wifi):
         return None
     rc, out, _ = su.run(["nmcli", "-g", "802-11-wireless.cloned-mac-address", "con", "show", wifi["con"]], timeout=5)
     v = out.strip() or "default"
-    if v in ("random", "stable"):
+    if v == "default" and su.exists(WIFI_ADDRESS_CONF):
+        v = "stable-ssid"
+    if v in ("random", "stable", "stable-ssid"):
         return {"id": "mac", "level": "ok", "title": "Your Wi-Fi card hides its real address",
-                "detail": f"This network sees a {v} made-up address, not your card's.", "fix": None}
+                "detail": f"This network sees a {v.split('-')[0]} made-up address, not your card's.", "fix": None}
     return {"id": "mac", "level": "info", "title": "The network sees your card's real address",
             "detail": "Harmless for safety, but it lets the network owner (and anyone logging) recognise your laptop over "
                       "time. 'Stable' gives each network its own made-up address. You may have to click through "
