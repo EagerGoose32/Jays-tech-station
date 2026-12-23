@@ -7,7 +7,7 @@
                            audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
                            channels, androiddev, devlogs, devapp, devtools,
-                           jobs, customers, repairkit, transfer, netwatch, sniffer, pentest, crypto, toolbox)
+                           jobs, customers, repairkit, transfer, netwatch, sniffer, pentest, crypto, toolbox, wallet)
 """
 import os
 import sys
@@ -33,7 +33,7 @@ import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 import updates  # noqa: E402
 
-VERSION = "3.12.2"
+VERSION = "3.13.1"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -813,6 +813,7 @@ class App(Gtk.Application):
         from pages.pentest import PentestPage
         from pages.crypto import CryptoPage
         from pages.toolbox import ToolboxPage
+        from pages.wallet import WalletPage
         made = {"health": lambda: HealthPage(self),
                 "network": lambda: embed.wifi_page(self),
                 "bluetooth": lambda: BluetoothPage(self),
@@ -847,6 +848,7 @@ class App(Gtk.Application):
                 "pentest": lambda: PentestPage(self),
                 "crypto": lambda: CryptoPage(self),
                 "toolbox": lambda: ToolboxPage(self),
+                "wallet": lambda: WalletPage(self),
                 "scanlab": lambda: embed.scanlab_page(self),
                 "settings": lambda: SettingsPage(self)}
         # add-ons you haven't installed don't get a page (Settings → Add-ons lists them)

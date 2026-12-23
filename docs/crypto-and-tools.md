@@ -32,3 +32,22 @@ These are things you point at your own network or your own data — scanning, an
 The installer is deliberately narrow: the root helper will only ever install the exact packages on this page (a fixed
 allowlist), nothing else, whatever the app asks it to. Attack frameworks whose purpose is to deceive or break into
 other people are not offered here.
+
+## Wallet
+
+Self-custody key management for a few cryptocurrencies, built on the well-tested **`bip_utils`** library (no
+hand-rolled crypto). It is **offline and read/make-only**: it generates and imports keys and shows you the resulting
+addresses, but it never connects to anything and **never sends or spends** — for spending, use a full wallet app.
+
+- **New wallet** — generate a 12- or 24-word BIP39 recovery phrase, pick a coin (Bitcoin, Ethereum, Litecoin,
+  Dogecoin), and see the first addresses and the account's watch-only key (xpub). Write the phrase down on paper.
+- **Import** — paste a 12/24-word phrase; it's validated (checksum and wordlist) before anything is shown.
+- **My wallets** — saved wallets, each **gpg-encrypted on disk**. Open one (gpg's pin dialog asks for its passphrase),
+  copy the watch-only key, reveal the phrase (behind a confirm), back up the encrypted file, or delete.
+
+A recovery phrase **is** the money: anyone who sees it can take everything, and nobody can recover a lost one. Tech
+Station encrypts saved wallets and never handles your passphrase (gpg does), but it can't undo a phrase written down
+wrong or shown to the wrong person — so the tab warns about this throughout.
+
+If the `bip_utils` library isn't installed, the tab offers a one-click user-space install (`pip install --user
+bip-utils`); the installer also sets it up.
