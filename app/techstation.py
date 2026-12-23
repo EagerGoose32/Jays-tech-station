@@ -35,7 +35,7 @@ import longterm  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.16.2"
+VERSION = "3.17.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -801,6 +801,7 @@ class App(Gtk.Application):
         from pages.customers import CustomersPage
         from pages.transfer import TransferPage
         from pages.audio import AudioPage
+        from pages.headphones import HeadphonesPage
         from pages.phone import PhonePage
         from pages.watch import WatchPage
         from pages.quest import QuestPage
@@ -837,6 +838,7 @@ class App(Gtk.Application):
                 "customers": lambda: CustomersPage(self),
                 "transfer": lambda: TransferPage(self),
                 "audio": lambda: AudioPage(self),
+                "headphones": lambda: HeadphonesPage(self),
                 "phone": lambda: PhonePage(self),
                 "watch": lambda: WatchPage(self),
                 "quest": lambda: QuestPage(self),

@@ -27,6 +27,9 @@ WORDS = {
     "scanlab": "scan lab scanner planes plane aircraft helicopter flight adsb ads-b police cops body cam bodycam axon flock "
                "alpr plate reader camera drone remote id surveillance tracker airtag flipper glasses radar rf sentinel monitor mode deauth alfa adapter antenna",
     "audio": "sound volume speaker speakers mic microphone jamesdsp eq equalizer headphones output input",
+    "headphones": "headphones earbuds headset sennheiser accentum momentum anc noise cancelling cancellation transparency eq "
+                  "equalizer bass boost multipoint connected devices sidetone wind smart pause touch controls firmware find lost "
+                  "location battery wearing podcast",
     "mouse": "mouse mice gaming dpi rgb lighting colour color buttons macro macros polling side buttons driver pointer speed acceleration",
     "keyboard": "keyboard keyboards rgb lighting lights backlight colour color effects rainbow breathing wave per-key paint openrgb led scroll lock shortcuts shortcut hotkey hotkeys binding bindings keybind keybinds macro remap remapping caps lock escape ctrl super windows key disable compose accents repeat rate delay typing",
     "controller": "ds4 dualshock gamepad playstation controller sounds haunted",

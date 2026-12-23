@@ -17,6 +17,7 @@ DEFAULT = [
 # Pages that share one spot in the sidebar: {the spot: (its title, [(page, tab label)])}. The spot goes by its
 # first page's id, so it stays where you had that page.
 TABS = {
+    "audio": ("Audio", [("audio", "Sound"), ("headphones", "Headphones")]),
     "power": ("Power & restart", [("power", "Power"), ("boot", "Restart into…")]),
     "display": ("Display & graphics", [("display", "Display"), ("graphics", "Graphics")]),
     "androiddev": ("Android dev", [("androiddev", "Build & install"), ("devlogs", "Logs & crashes"),
@@ -41,7 +42,8 @@ def _tidy(stored):
     groups = {g.get("id"): g for g in stored if isinstance(g, dict)}
     hide = set(su.conf_get("side_hidden", []) or [])
     for spot in set(INSIDE.values()):  # one of them was still showing? then the page they share shows
-        if any(p not in hide for p, s in INSIDE.items() if s == spot):
+        # (Headphones is newer than this, so nobody could have hidden it)
+        if any(p not in hide for p, s in INSIDE.items() if s == spot and p != "headphones"):
             hide.discard(spot)
     su.conf_set("side_hidden", sorted(hide - set(INSIDE) - OFF_SIDEBAR))
     for g in groups.values():
