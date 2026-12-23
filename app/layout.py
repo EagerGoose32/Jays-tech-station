@@ -8,7 +8,7 @@ import sysutil as su
 DEFAULT = [
     {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "graphics", "display",
                                                  "boot"]},
-    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "netwatch", "sniffer", "wardrive",
+    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "netwatch", "sniffer", "pentest", "wardrive",
                                                      "scanlab", "safety", "channels"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
                                                    "watch", "quest"]},

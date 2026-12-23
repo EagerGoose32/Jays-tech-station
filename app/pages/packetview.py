@@ -2,6 +2,7 @@
 so it stays closed until "This is my own network" is switched on. That switch is the only check, and it stays how
 you left it. Packets are kept in memory only (the newest few thousand) and are gone when you switch it off, start
 again or close the app."""
+import os
 import base64
 import time
 
@@ -19,13 +20,19 @@ HELP = "Click a packet to take it apart."
 class PacketView(Gtk.Box):
     def __init__(self, on_switch):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.pkts, self.talk, self.skipped = {}, None, 0  # pkts: number → (when, Packet)
+        self.pkts, self.talk, self.skipped, self._fileview = {}, None, 0, False  # pkts: number → (when, Packet)
         self.on_switch = on_switch
         self.pack_start(ui.setting_row(
             "This is my own network", ui.switch(self.allowed(), self._switched),
             "Lets this page read the packets themselves instead of only counting them. It stays on until you switch it "
             "off, so switch it off on networks you don't own or run: reading other people's traffic is usually illegal."),
             False, False, 0)
+        openrow = Gtk.Box(spacing=8)
+        openrow.pack_start(ui.button("Open a saved .pcap…", self._open_file), False, False, 0)
+        openrow.pack_start(ui.label("Look through a capture you saved earlier (yours to open any time).", "dim", "small"),
+                           False, False, 0)
+        self.pack_start(openrow, False, False, 0)
+
         self.inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.pack_start(self.inside, False, False, 0)
 
@@ -94,17 +101,19 @@ class PacketView(Gtk.Box):
 
     # ------------------------------------------------------------ packets coming in
     def add(self, number, when, length, data):
-        if not self.inside.get_visible():
-            return  # the last few from before it was switched off
-        p = packets.Packet(base64.b64decode(data), length)
-        self.pkts[number] = (when, p)
-        contents = "encrypted" if p.encrypted else "readable" if p.text() else "data" if p.body else ""
-        stamp = time.strftime("%H:%M:%S", time.localtime(when)) + f".{int(when % 1 * 1000):03d}"
-        self.store.append([number, stamp, p.src, p.dst, p.kind, su.human(length), contents, p.info])
+        if not self.inside.get_visible() or self._fileview:
+            return  # the last few from before it was switched off, or we're looking at a file
+        self._row(number, when, packets.Packet(base64.b64decode(data), length), length)
         if len(self.pkts) > KEEP:
             it = self.store.get_iter_first()
             self.pkts.pop(self.store[it][0], None)
             self.store.remove(it)
+
+    def _row(self, number, when, p, length):
+        self.pkts[number] = (when, p)
+        contents = "encrypted" if p.encrypted else "readable" if p.text() else "data" if p.body else ""
+        stamp = time.strftime("%H:%M:%S", time.localtime(when)) + f".{int(when % 1 * 1000):03d}"
+        self.store.append([number, stamp, p.src, p.dst, p.kind, su.human(length), contents, p.info])
 
     def tick(self, skipped):
         """Once a second: the count, and follow along at the bottom unless you've clicked or scrolled up."""
@@ -123,9 +132,39 @@ class PacketView(Gtk.Box):
         self.only.set_active(False)
         self.view.get_selection().unselect_all()
         self.store.clear()
-        self.pkts, self.skipped, self._bottom = {}, 0, 0
+        self.pkts, self.skipped, self._bottom, self._fileview = {}, 0, 0, False
+        self.inside.set_visible(self.allowed())
         self._count()
         self._show(HELP)
+
+    # ------------------------------------------------------------ open a saved capture
+    def _open_file(self):
+        d = Gtk.FileChooserDialog(title="Open a .pcap", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.OPEN)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("Captures (*.pcap)")
+        flt.add_pattern("*.pcap")
+        d.add_filter(flt)
+        caps = os.path.join(su.HOME, "Documents", "Captures")
+        if os.path.isdir(caps):
+            d.set_current_folder(caps)
+        path = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
+        d.destroy()
+        if path:
+            self.load_file(path)
+
+    def load_file(self, path):
+        try:
+            rows = list(packets.read_pcap(path))
+        except (OSError, ValueError) as e:
+            self.count.set_text(str(e))
+            return
+        self.clear()
+        self._fileview = True
+        self.inside.set_visible(True)
+        for i, (when, frame, length) in enumerate(rows, 1):
+            self._row(i, when, packets.Packet(frame, length), length)
+        self.count.set_text(f"{len(self.pkts):,} packet(s) from {os.path.basename(path)}")
 
     # ------------------------------------------------------------ choosing what to look at
     def _visible(self, model, it, _data):

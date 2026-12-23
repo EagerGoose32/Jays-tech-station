@@ -329,3 +329,42 @@ def hexdump(b, most=2048):
     return "\n".join(f"{i:04x}  {b[i:i + 8].hex(' '):<23}  {b[i + 8:i + 16].hex(' '):<23}  "
                      + "".join(chr(c) if 32 <= c < 127 else "." for c in b[i:min(i + 16, most)])
                      for i in range(0, min(len(b), most), 16))
+
+
+def read_pcap(path, most=20000):
+    """Yield (when, frame, original_length) from a classic .pcap (what this app and tcpdump write). Tolerates a
+    cut-off file. Raises ValueError on something that isn't a classic pcap (e.g. the newer pcapng)."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+        if len(head) < 24:
+            raise ValueError("That file is too short to be a capture.")
+        magic = head[:4]
+        if magic in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d"):
+            end = ">"
+        elif magic in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
+            end = "<"
+        else:
+            raise ValueError("Not a .pcap file (if it's a .pcapng, re-save it as pcap).")
+        link = struct.unpack(end + "I", head[20:24])[0]
+        n = 0
+        while n < most:
+            rec = f.read(16)
+            if len(rec) < 16:
+                break
+            sec, usec, incl, orig = struct.unpack(end + "IIII", rec)
+            data = f.read(min(incl, 262144))
+            if len(data) < incl:  # last record cut short
+                if data:
+                    yield (sec + usec / 1e6, _as_ethernet(data, link), orig)
+                break
+            yield (sec + usec / 1e6, _as_ethernet(data, link), orig)
+            n += 1
+
+
+def _as_ethernet(frame, link):
+    """pcap link type 1 is already Ethernet; 101/12/14 are bare IP, so give them an empty Ethernet header."""
+    if link == 1 or not frame:
+        return frame
+    if link in (101, 12, 14):
+        return bytes(12) + (b"\x86\xdd" if frame[0] >> 4 == 6 else b"\x08\x00") + frame
+    return frame
