@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.13.1
+- Audio: a **Codecs** area — the sound chip, the format each output is running at, and which Bluetooth codec (SBC, AAC, aptX, LDAC…) your headphones are using, plus the others they support
+
 ## 3.13.0
 - New **Wallet** tab (Security): make or import a cryptocurrency recovery phrase and see its addresses and watch-only key, for Bitcoin, Ethereum, Litecoin and Dogecoin. Built on the vetted bip_utils library, never goes online, and only makes and reads keys — it never sends or spends. Saved wallets are encrypted on disk with GnuPG; your passphrase stays between you and gpg
 

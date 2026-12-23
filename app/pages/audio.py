@@ -1,11 +1,13 @@
 """Audio page: outputs/inputs, per-app volume and routing, JamesDSP presets.
 Works through pactl, which PipeWire answers on modern Linux."""
+import glob
 import json
 import re
 import shutil
 
 from gi.repository import Gtk
 
+import audiocodec as ac
 import sysutil as su
 import ui
 
@@ -76,9 +78,13 @@ class AudioPage(ui.Page):
         self.header("Audio", "Where sound goes, how loud each app is, and your JamesDSP effects.")
         self.show_all_ports = False
         self._sig = None
+        self._csig = None
         self._dragging = False
 
         c, self.out_box = ui.card("Output")
+        self.body.pack_start(c, False, False, 0)
+        c, self.codec_box = ui.card("Codecs", "The codec each output is using (Bluetooth: SBC / AAC / aptX / LDAC…) "
+                                    "and the format it's actually running at.")
         self.body.pack_start(c, False, False, 0)
         c, self.app_box = ui.card("Apps playing")
         self.body.pack_start(c, False, False, 0)
@@ -95,6 +101,12 @@ class AudioPage(ui.Page):
             return
         sinks, sources, inputs = pj("sinks"), pj("sources"), pj("sink-inputs")
         dsink, dsrc = default("sink"), default("source")
+        cards = pj("cards")
+        csig = json.dumps([(s.get("name"), s.get("sample_specification")) for s in sinks]
+                          + [(c.get("name"), c.get("active_profile")) for c in cards])
+        if csig != self._csig:
+            self._csig = csig
+            self._fill_codecs(sinks, cards)
         sig = json.dumps([[(s["name"], vol_pct(s), s.get("mute")) for s in sinks],
                           [(i["index"], vol_pct(i), i.get("mute"), i.get("sink")) for i in inputs],
                           [(s["name"], vol_pct(s), s.get("mute")) for s in sources], dsink, dsrc, self.show_all_ports])
@@ -225,6 +237,55 @@ class AudioPage(ui.Page):
             row.pack_end(self._slider(vol_pct(s), lambda v, n=s["name"]: self._vol("set-source-volume", n, v)),
                          False, False, 0)
             b.pack_start(row, False, False, 0)
+        b.show_all()
+
+    # ------------------------------------------------------------ codecs
+    def _read_hda(self):
+        if su.FAKE:
+            return su.read("/proc/asound/hda-codecs", "")
+        out = []
+        for path in glob.glob("/proc/asound/card*/codec#*"):
+            try:
+                with open(path) as f:
+                    out.append(f.read())
+            except OSError:
+                pass
+        return "\n".join(out)
+
+    def _fill_codecs(self, sinks, cards):
+        b = self.codec_box
+        self._clear(b, 0)
+        chips = ac.parse_hda(self._read_hda())
+        if chips:
+            b.pack_start(ui.label("Sound chip: " + ", ".join(chips), "dim", "small"), False, False, 0)
+        bt = {(c.get("properties") or {}).get("api.bluez5.address"): c
+              for c in cards if str(c.get("name", "")).startswith("bluez_card.")}
+        real = [s for s in sinks if s.get("name") != JDSP_SINK]
+        if not real:
+            b.pack_start(ui.label("No outputs detected.", "dim"), False, False, 0)
+            return b.show_all()
+        for s in real:
+            name, icon = nice(s)
+            fmt = ac.pretty_format(s.get("sample_specification", ""))
+            props = s.get("properties") or {}
+            card = bt.get(props.get("api.bluez5.address"))
+            if card is None and str(s.get("name", "")).startswith("bluez_") and len(bt) == 1:
+                card = next(iter(bt.values()))
+            if card is not None:
+                codec = ac.codec_name(card.get("active_profile")) or "—"
+                note = ac.quality_note(codec)
+                others = [c for c in ac.available_codecs(card.get("profiles")) if c != codec]
+                detail = f"<b>codec: {codec}</b>" + (f" — {note}" if note else "")
+                detail += f"  ·  {fmt}" if fmt else ""
+                if others:
+                    detail += "  ·  also supports: " + ", ".join(others)
+            else:
+                detail = fmt or "format unknown"
+            row = ui.vbox(ui.label(f"{icon} {name}", "b"), ui.label(detail, "dim", "small", wrap=True, markup=True), gap=0)
+            b.pack_start(row, False, False, 0)
+        b.pack_start(ui.label("Bluetooth codec is set by the headphones and the connection. To force one, change the "
+                              "device's profile in your Bluetooth/PipeWire settings.", "dim", "small", wrap=True),
+                     False, False, 0)
         b.show_all()
 
     # ------------------------------------------------------------ JamesDSP
