@@ -117,7 +117,9 @@ class WardrivePage(ui.Page):
         self._g_last = 0
         self.timers = []
         self.inhibit_cookie = None
-        self.err = ""
+        self.wifi_err = self.bt_err = ""
+        self._bt_miss = 0
+        self._bt_addr = {}       # adapter path -> address
         self._restore_lid()  # in case a drive was cut off by a crash
 
         self.header("Wardriving", "Log every Wi-Fi network and Bluetooth device you pass, see them on a map, and send "
@@ -687,7 +689,8 @@ class WardrivePage(ui.Page):
     def _picked_radio(self, key, combo, switch):
         if self._loading or combo.get_active_id() is None:
             return
-        su.conf_set(key, combo.get_active_id())
+        picked = combo.get_active_id()
+        su.conf_set(key, self._bt_addr.get(picked, picked) if key == "wd_bt" else picked)
         if self.running():
             switch()  # mid-scan: swap over right away, without ending the drive
 
@@ -699,8 +702,12 @@ class WardrivePage(ui.Page):
             self._fill_bt()
         finally:
             self._loading = False
-        if self.scanner and self.scanner.iface != self.wifi.get_active_id():
-            self.switch_wifi()  # the card we were on is gone
+        if self.running():  # what we were on is gone, or the one you want is back
+            if (self.scanner.iface if self.scanner else "") != (self.wifi.get_active_id() or ""):
+                self.switch_wifi()
+            path = self.bt_combo.get_active_id() or ""
+            if ((self.bt.adapter, self.bt.address) if self.bt else ("", "")) != (path, self._bt_addr.get(path, "")):
+                self.switch_bt()
 
     def _fill_wifi(self, radios):
         self.wifi.remove_all()
@@ -718,10 +725,10 @@ class WardrivePage(ui.Page):
         for path, addr, name, busy in ads:
             self.bt_combo.append(path, f"{name} · {addr}" + ("  (headphones on this one)" if busy else ""))
         self.bt_combo.append("", "Off")
-        want = su.conf_get("wd_bt")
-        if want is None or (want and want not in [a[0] for a in ads]):
-            want = ads[0][0] if ads else ""
-        self.bt_combo.set_active_id(want)
+        self._bt_addr = {a[0]: a[1] for a in ads}
+        want = su.conf_get("wd_bt")  # its address (older versions saved the path)
+        path = "" if want == "" else next((a[0] for a in ads if want in (a[1], a[0])), ads[0][0] if ads else "")
+        self.bt_combo.set_active_id(path)
 
     def toggle(self):
         if self.scanner or self.bt or self.gps:
@@ -741,7 +748,8 @@ class WardrivePage(ui.Page):
         adapter = self.bt_combo.get_active_id() or ""
         if not iface and not adapter:
             return self.status("Pick a Wi-Fi card or Bluetooth adapter first.")
-        self.err = ""
+        self.wifi_err = self.bt_err = ""
+        self._bt_miss = 0
         self.live.clear()
         self.trk.clear()
         self.g_all.clear()
@@ -778,6 +786,7 @@ class WardrivePage(ui.Page):
             self.scanner.stop()
             self.last_scanner = self.scanner
         self.scanner = None
+        self.wifi_err = ""  # that was about the card we just left
         iface = self.wifi.get_active_id() or ""
         if not iface:
             return
@@ -790,6 +799,7 @@ class WardrivePage(ui.Page):
         if self.bt:
             self.bt.stop()
         self.bt = None
+        self.bt_err = ""
         adapter = self.bt_combo.get_active_id() or ""
         if not adapter:
             return
@@ -863,8 +873,8 @@ class WardrivePage(ui.Page):
                 fn(nets, fix)
             except Exception as e:  # noqa: BLE001 — an add-on's bug mustn't stop a drive
                 print("wardrive listener:", e)
-        if nets and nets[0]["type"] == "WIFI" and self.err.startswith("Wi-Fi"):
-            self.err = ""
+        if nets and nets[0]["type"] == "WIFI" and self.wifi_err.startswith("Wi-Fi"):
+            self.wifi_err = ""
         self._fill_live()
         self._counters()
         if self.tabs.get_visible_child_name() == "gadgets" and time.time() - self._g_last > 2.5:
@@ -884,13 +894,42 @@ class WardrivePage(ui.Page):
     def _scan_err(self, text):
         if "(-16)" in text:
             text = "this card is busy with another scan (usually Linux looking for networks). Trying again…"
-        self.err = "Wi-Fi: " + text if not text.startswith(("No password", "Bluetooth")) else text
+        if text.startswith("Bluetooth"):
+            self.bt_err = text
+        else:
+            self.wifi_err = text if text.startswith("No password") else "Wi-Fi: " + text
         self.err_l.set_text(self.err)
 
+    @property
+    def err(self):
+        """What's wrong right now, if anything. Each radio keeps its own, so one can't hide or outlive the other's."""
+        return "\n".join(x for x in (self.wifi_err, self.bt_err) if x)
+
     def _bt_tick(self):
-        if self.bt:
-            self._got(self.bt.poll())
+        try:  # GTK drops a timer for good if it raises, and Bluetooth would go quiet for the rest of the scan
+            if self.bt:
+                objs = wd.bluez_objects()
+                self._bt_check(objs)
+                if self.bt:
+                    self._got(self.bt.poll(objs))
+        except Exception as e:  # noqa: BLE001
+            print("wardrive bluetooth:", e)
         return True
+
+    def _bt_check(self, objs):
+        """Adapters get unplugged and Bluetooth gets restarted, even mid-scan. Notice, and carry on listening."""
+        there = {i["org.bluez.Adapter1"].get("Address") for i in objs.values() if "org.bluez.Adapter1" in i}
+        if not there:
+            return  # Bluetooth is restarting
+        want = su.conf_get("wd_bt")
+        if not self.bt.present(objs) or (want in there and want != self.bt.address):
+            self._bt_miss += 1
+            if self._bt_miss >= 2:
+                self._bt_miss = 0
+                self.fill_radios()
+        else:
+            self._bt_miss = 0
+            self.bt.keep_going(objs)
 
     def _gps_tick(self):
         if not self.gps:
