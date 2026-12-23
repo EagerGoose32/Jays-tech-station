@@ -18,6 +18,7 @@ button.go { background: #c9252d; border-color: #e5484d; color: #ffffff; font-wei
 button.go:hover { background: #dd333b; }
 button.go:disabled { background: #3a1d20; border-color: #4a2529; color: #a58a8c; }
 button.danger { border-color: #e5484d; color: #ff9a9d; }
+.page { padding: 18px 22px 22px 22px; }
 .th-side { background: #100f12; border-right: 1px solid #2a272c; }
 .th-side row { padding: 9px 14px; color: #c9c2cc; border-left: 3px solid transparent; }
 .th-side row:selected { background: #1d1a20; color: #ffffff; border-left-color: #e5484d; }
@@ -282,11 +283,7 @@ def scrolled(child):
 def page_box():
     """Standard page body: padded vertical box inside a scroller."""
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-    body.set_margin_start(22)
-    body.set_margin_end(22)
-    body.set_margin_top(18)
-    body.set_margin_bottom(22)
-    cls(body, "page")
+    cls(body, "page")  # its edges are CSS padding: GTK paints margins inside a scroller black
     return body
 
 

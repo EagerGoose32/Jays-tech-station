@@ -33,8 +33,8 @@ WORDS = {
     "capture": "xbox hdmi record recording replay clip obs stream capture card screenshot hdcp",
     "phone": "adb android samsung pixel debloat bloat mirror scrcpy photos apk",
     "keys": "phone keys keyboard remote touchpad pin receiver phone keyboard",
-    "safety": "safe safety vpn public wifi hotel cafe dorm dns hijack firewall ufw evil twin portal login mac address spoofing",
-    "channels": "channel channels congestion crowded wifi channel 2.4 5ghz 6ghz hotspot signal walk best spot",
+    "safety": "safe safety check vpn public wifi hotel cafe dorm dns hijack firewall ufw evil twin portal login mac address spoofing",
+    "channels": "channel channels planner congestion crowded wifi channel 2.4 5ghz 6ghz hotspot signal walk best spot",
     "boot": "restart reboot windows safe mode bios uefi boot dual boot no networking",
     "androiddev": "android dev developer build gradle gradlew assemble apk install run android studio project "
                   "wireless debugging pair code wifi adb",
@@ -162,16 +162,26 @@ def search(entries, pages, query, limit=40):
     res = []
     text_pages = {e["page"].id for e in entries
                   if all(w in e["text"].lower() or w in e["crumb"].lower() for w in words)}
-    for p in pages:  # page-level hits (title + everyday words)
-        hay = (p.title + " " + WORDS.get(p.id, "")).lower()
-        if all(w in hay for w in words):
-            if q in p.title.lower():
-                score = -2 if p.title.lower().startswith(q) else -1
+    named = set()
+    for p in pages:  # page-level hits (title + everyday words); pages that are tabs count as pages too
+        parts = getattr(p, "parts", {})
+        spots = [(p.title, "" if p.id in parts else WORDS.get(p.id, ""), None, "Page")]
+        for pid, part in parts.items():
+            spots.append((p.tabs.child_get_property(part.widget, "title"), WORDS.get(pid, ""), pid, p.title))
+        for title, more, tab, crumb in spots:
+            hay = (title + " " + more).lower()
+            if not all(w in hay for w in words) or (p.id, title.lower()) in named:
+                continue
+            if q in title.lower():
+                score = -2 if title.lower().startswith(q) else -1
             else:  # matched an everyday word only: the real hits on that page come first
-                score = 20 if p.id in text_pages else 1.5
-            res.append((score, {"text": p.title, "page": p, "widget": None, "crumb": "Page", "rank": 0}))
+                score = 20 if p.id in text_pages else 1.5 if q in hay else 6  # 6: the words are there, but not together
+            named.add((p.id, title.lower()))
+            res.append((score, {"text": title, "page": p, "widget": None, "tab": tab, "crumb": crumb, "rank": 0}))
     for e in entries:
         t = e["text"].lower()
+        if (e["page"].id, t) in named:
+            continue
         if not all(w in t or w in e["crumb"].lower() for w in words):
             continue
         if q in t:
@@ -200,7 +210,7 @@ def snippet(text, query, width=78):
 def reveal(win, entry):
     """Open the page, switch inner tabs / expanders so the widget shows, scroll to it, flash it."""
     page = entry["page"]
-    win.show_page(page.id)
+    win.show_page(entry.get("tab") or page.id)
     w = entry.get("widget")
     if w is None:
         return

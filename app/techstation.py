@@ -35,11 +35,11 @@ import longterm  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.15.0"
+VERSION = "3.16.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
-ORDER = [pid for g in layout.DEFAULT for pid in g["pages"]]  # build order (and the default sidebar)
+ORDER = [pid for g in layout.DEFAULT for pid in g["pages"]] + sorted(layout.OFF_SIDEBAR)  # the default sidebar
 
 
 class Window(Gtk.ApplicationWindow):
@@ -344,7 +344,6 @@ class Window(Gtk.ApplicationWindow):
                 eye.set_relief(Gtk.ReliefStyle.NONE)
                 eye.set_tooltip_text("Show this page" if hid else "Hide this page from the sidebar (search still "
                                                                   "finds it)")
-                eye.set_sensitive(pid not in layout.NEVER_HIDE)
                 eye.connect("clicked", lambda *_a, pid=pid: self._edit_toggle_hide(pid))
                 pb.pack_start(eye, False, False, 0)
                 row.add(pb)
@@ -443,8 +442,7 @@ class Window(Gtk.ApplicationWindow):
             mv.set_submenu(sub)
             m.append(mv)
             hid = row.key in self._edit_hidden
-            item("Show page" if hid else "Hide page", lambda: self._edit_toggle_hide(row.key),
-                 row.key not in layout.NEVER_HIDE)
+            item("Show page" if hid else "Hide page", lambda: self._edit_toggle_hide(row.key))
         else:
             item("Rename", lambda: self._build_edit(focus_gid=row.key))
             item("Delete category", lambda: self._edit_delete(row.key), len(self._edit_groups) > 1)
@@ -492,7 +490,9 @@ class Window(Gtk.ApplicationWindow):
     def _switched(self, *_):
         name = self.stack.get_visible_child_name()
         row = self.side_rows.get(name)
-        if row is not None and self.side.get_selected_row() is not row:
+        if row is None:  # Settings, from the gear button
+            self.side.unselect_all()
+        elif self.side.get_selected_row() is not row:
             self.side.select_row(row)
         self._apply_collapse()
         if self._current and self._current in self.pages:
@@ -500,12 +500,15 @@ class Window(Gtk.ApplicationWindow):
         self._current = name
         if name in self.pages and self.get_visible():
             self.pages[name].shown()
-        su.conf_set("last_page", name)
+        su.conf_set("last_page", getattr(self.pages.get(name), "here", name))
 
     def show_page(self, name=None):
-        name = name or su.conf_get("last_page", "health")
+        want = name or su.conf_get("last_page", "health")
+        name = layout.INSIDE.get(want, want)  # pages that share a spot keep their own names
         if name not in self.pages:
-            name = "health"
+            want = name = "health"
+        if hasattr(self.pages[name], "open_tab"):
+            self.pages[name].open_tab(want)
         if self.stack.get_visible_child_name() == name:
             self.pages[name].shown()
         else:
@@ -865,9 +868,7 @@ class App(Gtk.Application):
             made.pop("scanlab")
         # network first: Bluetooth reuses Wi-Fi Hub's controller switching
         built = {}
-        for pid in ["network"] + [p for p in ORDER if p != "network"]:
-            if pid not in made:
-                continue
+        for pid in ["network"] + [p for p in made if p != "network"]:
             try:
                 built[pid] = made[pid]()
             except Exception as e:  # noqa: BLE001
@@ -876,6 +877,11 @@ class App(Gtk.Application):
                 built[pid] = embed.Embedded(self, pid, pid.title(), "dialog-error",
                                             lambda e=e, pid=pid: embed.missing_page(pid.title(), "This page",
                                                                                      f"It crashed while loading: {e}"))
+        from pages.tabbed import TabbedPage
+        for spot, (title, parts) in layout.TABS.items():
+            built[spot] = TabbedPage(self, title, [(built[p], label) for p, label in parts])
+        if hasattr(built["network"], "add_part"):
+            built["network"].add_part(built["channels"], "Channels")
         self.pages = [built[p] for p in ORDER if p in built]
         ui.install_css(1)  # ours last, so the embedded apps match
         self.win = Window(self)
@@ -1006,6 +1012,13 @@ class App(Gtk.Application):
         except Exception as e:  # noqa: BLE001
             print("login tasks:", e)
         return False
+
+    def page(self, pid):
+        """A page by name, also when it's a tab inside another one. None if it isn't there."""
+        for p in self.pages:
+            if pid in getattr(p, "parts", {}):
+                return p.parts[pid]
+        return next((p for p in self.pages if p.id == pid), None)
 
     def open_page(self, page=None):
         self.win.show_page(page)

@@ -12,6 +12,7 @@ from gi.repository import Gtk
 
 import sysutil as su
 import ui
+from pages.tabbed import Tabs
 
 WIFI_DIR = os.path.join(su.HOME, ".local", "share", "wifi-hub")
 DS4_DIR = os.path.join(su.HOME, ".local", "share", "ds4-hub", "app")
@@ -101,6 +102,10 @@ def scanlab_page(app):
     return ScanLabPage(app)
 
 
+class WifiPage(Tabs, Embedded):
+    """Wi-Fi Hub's window, the hotspot, and the channel planner (added once it's built)."""
+
+
 def wifi_page(app):
     mod, core = load_wifi()
     app.embeds["wifi_core"] = core
@@ -144,8 +149,12 @@ def wifi_page(app):
         box.pack_start(sw, False, False, 0)
         box.pack_start(tabs, True, True, 0)
         box.show_all()
+        made.append(tabs)
         return box
-    return Embedded(app, "network", "Wi-Fi", "network-wireless", build)
+    made = []
+    page = WifiPage(app, "network", "Wi-Fi", "network-wireless", build)
+    page.use_tabs(made[0])
+    return page
 
 
 def ds4_page(app):

@@ -6,25 +6,60 @@ import secrets
 import sysutil as su
 
 DEFAULT = [
-    {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "graphics", "display",
-                                                 "boot"]},
-    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "wardrive", "scanlab",
-                                                     "channels"]},
+    {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "display"]},
+    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "wardrive", "scanlab"]},
     {"id": "security", "name": "Security", "pages": ["netwatch", "sniffer", "pentest", "safety", "crypto",
                                                      "toolbox", "wallet"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
-                                                   "watch", "quest"]},
-    {"id": "androiddev", "name": "Android dev", "pages": ["androiddev", "devlogs", "devapp", "devtools"]},
-    {"id": "work", "name": "Repair kit", "pages": ["jobs", "customers", "repairkit", "transfer"]},
-    {"id": "hub", "name": "Tech Station", "pages": ["settings"]},
+                                                   "keys", "watch", "quest", "androiddev"]},
+    {"id": "work", "name": "Repair kit", "pages": ["jobs", "repairkit", "transfer"]},
 ]
-REVISION = 4  # bump when DEFAULT moves pages between categories, and teach _migrate about it
+# Pages that share one spot in the sidebar: {the spot: (its title, [(page, tab label)])}. The spot goes by its
+# first page's id, so it stays where you had that page.
+TABS = {
+    "power": ("Power & restart", [("power", "Power"), ("boot", "Restart into…")]),
+    "display": ("Display & graphics", [("display", "Display"), ("graphics", "Graphics")]),
+    "androiddev": ("Android dev", [("androiddev", "Build & install"), ("devlogs", "Logs & crashes"),
+                                   ("devapp", "App inspector"), ("devtools", "Device tools")]),
+    "jobs": ("Jobs", [("jobs", "Jobs"), ("customers", "Customers")]),
+}
+INSIDE = {p: spot for spot, (_t, parts) in TABS.items() for p, _l in parts if p != spot}
+INSIDE["channels"] = "network"  # the Wi-Fi page builds its own tabs (embed.py)
+OFF_SIDEBAR = {"settings"}  # it has the gear button in the title bar
+REVISION = 5  # bump when DEFAULT moves pages between categories, and teach _migrate about it
 HOME_OF = {p: g["id"] for g in DEFAULT for p in g["pages"]}  # where a page lives by default
-NEVER_HIDE = {"settings"}  # so you can always get back to un-hide things
 MAX_NAME = 24
 
 
 def _migrate(stored):
+    return _tidy(_regroup(stored))
+
+
+def _tidy(stored):
+    """3.16 put related pages together as tabs, moved Settings to the gear button, Phone Keys next to Phone, and
+    the Android dev page into Devices. Same rule as before: what you arranged yourself stays put."""
+    groups = {g.get("id"): g for g in stored if isinstance(g, dict)}
+    hide = set(su.conf_get("side_hidden", []) or [])
+    for spot in set(INSIDE.values()):  # one of them was still showing? then the page they share shows
+        if any(p not in hide for p, s in INSIDE.items() if s == spot):
+            hide.discard(spot)
+    su.conf_set("side_hidden", sorted(hide - set(INSIDE) - OFF_SIDEBAR))
+    for g in groups.values():
+        g["pages"] = [p for p in g.get("pages", []) if p not in INSIDE and p not in OFF_SIDEBAR]
+    dev = groups.get("devices")
+    wl, ad, hub = groups.get("wireless"), groups.get("androiddev"), groups.get("hub")
+    if dev and wl and "keys" in wl["pages"]:
+        wl["pages"].remove("keys")
+        dev["pages"].insert(dev["pages"].index("phone") + 1 if "phone" in dev["pages"] else len(dev["pages"]), "keys")
+    if dev and ad and ad["pages"] == ["androiddev"] and ad.get("name") == "Android dev":
+        stored.remove(ad)
+        dev["pages"].append("androiddev")
+    if hub and not hub["pages"]:
+        stored.remove(hub)
+    return stored
+
+
+def _regroup(stored):
     """Tech Station 3.12 split a Security category out of Wireless (Network watch, Packet sniffer, Pentest,
     Safety check, Crypto, Toolbox). Earlier, 3.2 reshuffled the sidebar: Phone, Watch and VR Headset into Devices, Phone Keys into
     Wireless, and Android dev got its own category. Move pages only if they're still where the old
@@ -75,6 +110,7 @@ def load(available):
         su.conf_set("side_layout", stored)
         su.conf_set("side_layout_rev", REVISION)
     stored = stored or copy.deepcopy(DEFAULT)
+    available = [p for p in available if p not in OFF_SIDEBAR]
     groups, seen = [], set()
     for g in stored:
         if not isinstance(g, dict) or not g.get("id"):
@@ -97,14 +133,14 @@ def load(available):
 
 
 def hidden():
-    return set(su.conf_get("side_hidden", []) or []) - NEVER_HIDE
+    return set(su.conf_get("side_hidden", []) or [])
 
 
 def save(groups, hide=None):
     su.conf_set("side_layout_rev", REVISION)
     su.conf_set("side_layout", [{"id": g["id"], "name": g["name"], "pages": list(g["pages"])} for g in groups])
     if hide is not None:
-        su.conf_set("side_hidden", sorted(set(hide) - NEVER_HIDE))
+        su.conf_set("side_hidden", sorted(hide))
 
 
 def reset():

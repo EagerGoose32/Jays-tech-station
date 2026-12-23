@@ -1,4 +1,4 @@
-"""A friendly face on GnuPG for the Crypto tab: list your keys, make a new one, import/export, and encrypt, decrypt,
+"""A friendly face on GnuPG for the Encryption page: list your keys, make a new one, import/export, and encrypt, decrypt,
 sign or verify text. The parsing here (gpg's colon output) is pure and tested; the actual gpg calls go through
 sysutil.run. Tech Station never handles your passphrase — when gpg needs it, gpg's own pin dialog asks you."""
 import re
@@ -100,7 +100,7 @@ def verify(text):
 def _io(cmd, text):
     """Run a gpg command that reads stdin and writes stdout. Returns (ok, output_or_error)."""
     if not have_gpg():
-        return False, "GnuPG isn't installed. Install it from the Toolbox, or: sudo apt install gnupg"
+        return False, "GnuPG isn't installed. Install it from Security tools, or: sudo apt install gnupg"
     rc, out, err = su.run(cmd, input=text, timeout=120)
     if rc == 0 and out.strip():
         return True, out

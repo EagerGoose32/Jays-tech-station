@@ -1,4 +1,4 @@
-"""Capture: play the Xbox (or anything HDMI) on the laptop through the capture card,
+"""Capture card: play the Xbox (or anything HDMI) on the laptop through the capture card,
 record it with the graphics card's encoder, keep an instant-replay buffer, grab screenshots."""
 import os
 import subprocess
@@ -15,7 +15,7 @@ LOG = os.path.join(su.HOME, ".cache", "jays-tech-station", "capture.log")
 
 class CapturePage(ui.Page):
     id = "capture"
-    title = "Capture"
+    title = "Capture card"
     icon = "camera-video"
     poll_ms = 3000
 
@@ -28,7 +28,7 @@ class CapturePage(ui.Page):
         self.tick_src = None
         self.devs = []
         cap.loopback_off()          # leftover from a crash
-        self.header("Capture", "Play the Xbox (or anything with HDMI) on this screen through the capture card, "
+        self.header("Capture card", "Play the Xbox (or anything with HDMI) on this screen through the capture card, "
                                "record it, or save the last minute after something good happens.")
         self.note = ui.label("", "note", wrap=True)
         self.body.pack_start(self.note, False, False, 0)

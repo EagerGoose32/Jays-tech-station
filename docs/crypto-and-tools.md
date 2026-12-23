@@ -1,10 +1,10 @@
-# Crypto, Toolbox and Wallet
+# Encryption, Security tools and Wallet
 
-Three tabs under **Security** for working with encryption and the other security tools on your PC.
+Three pages under **Security** for working with encryption and the other security tools on your PC.
 
-## Crypto (PGP)
+## Encryption (PGP)
 
-A friendly front end for **GnuPG** (`gpg`). If gpg isn't installed, the tab says so and points you at the Toolbox.
+A friendly front end for **GnuPG** (`gpg`). If gpg isn't installed, the page says so and points you at Security tools.
 
 - **Encrypt / Decrypt** — type or paste a message, pick who it's for (you need their public key), and get a PGP block
   back. Decrypt does the reverse. Tick *sign it too* to prove it came from you.
@@ -16,7 +16,7 @@ A friendly front end for **GnuPG** (`gpg`). If gpg isn't installed, the tab says
 Tech Station never asks for, shows, or stores your passphrase. When gpg needs it — to decrypt, sign, or create a key —
 **gpg's own pin dialog** asks you. Exporting a private key warns you first, because that key *is* the secret.
 
-## Toolbox
+## Security tools
 
 The standard, dual-use security tools this PC can run. For each one it shows whether it's installed and its version,
 and lets you:

@@ -1,4 +1,4 @@
-"""A self-custody key tool for the Crypto corner: make a new recovery phrase, import one, and see the addresses and
+"""A self-custody key tool for the Wallet page: make a new recovery phrase, import one, and see the addresses and
 watch-only key (xpub) it gives you — for several coins. It's built on the well-tested `bip_utils` library (we don't
 hand-roll any of the crypto), it never touches the network, and it never sends or spends anything: it only makes and
 reads keys. Saved wallets are encrypted at rest with GnuPG, and gpg's own pop-up handles the passphrase — Tech

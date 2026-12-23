@@ -109,7 +109,7 @@ class CustomersPage(ui.Page):
             self.status("They have jobs on record, so they stay (delete the jobs first if you really mean it).")
 
     def _jobs_page(self):
-        return next((p for p in self.app.pages if getattr(p, "id", "") == "jobs"), None)
+        return self.app.page("jobs")
 
     def open_job(self, jid):
         page = self._jobs_page()

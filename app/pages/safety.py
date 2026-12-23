@@ -1,4 +1,4 @@
-"""Safety check: is this network (public Wi-Fi, a hotel, a dorm…) safe to be on right now?"""
+"""Network safety: is this network (public Wi-Fi, a hotel, a dorm…) safe to be on right now?"""
 from gi.repository import GLib, Gtk
 
 import netcheck as nc
@@ -10,7 +10,7 @@ ICON = {"ok": ("✔", "ok"), "info": ("ℹ", "dim"), "warn": ("⚠", "warnc"), "
 
 class SafetyPage(ui.Page):
     id = "safety"
-    title = "Safety check"
+    title = "Network safety"
     icon = "security-medium"
     poll_ms = 60000
 
@@ -18,7 +18,7 @@ class SafetyPage(ui.Page):
         super().__init__(app)
         self.busy = False
         self.wifi = {}
-        self.header("Safety check", "Is the network you're on safe right now? Checks the VPN, the network's DNS and "
+        self.header("Network safety", "Is the network you're on safe right now? Checks the VPN, the network's DNS and "
                                     "router, copycat networks, and what your laptop has open to everyone else on the network.")
         box, b = ui.card()
         row = Gtk.Box(spacing=14)
@@ -83,7 +83,7 @@ class SafetyPage(ui.Page):
             b.pack_start(row, False, False, 0)
             self.list.pack_start(box, False, False, 0)
         self.list.show_all()
-        self.status(f"Safety check: {text.lower()}.")
+        self.status(f"Network safety: {text.lower()}.")
 
     # ------------------------------------------------------------ fixes
     def fix(self, action):

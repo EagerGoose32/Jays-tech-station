@@ -1,4 +1,4 @@
-"""Crypto (PGP): encrypt, decrypt, sign and verify text, and manage your keys — a friendly face on GnuPG. Tech
+"""Encryption (PGP): encrypt, decrypt, sign and verify text, and manage your keys — a friendly face on GnuPG. Tech
 Station never asks for or stores your passphrase; when gpg needs it, gpg's own pop-up asks you."""
 import time
 
@@ -18,16 +18,16 @@ def _date(v):
 
 class CryptoPage(ui.Page):
     id = "crypto"
-    title = "Crypto"
+    title = "Encryption"
     icon = "application-certificate"
 
     def __init__(self, app):
         super().__init__(app)
-        self.header("Crypto (PGP)", "Scramble a message so only the right person can read it, sign one so people know "
+        self.header("Encryption (PGP)", "Scramble a message so only the right person can read it, sign one so people know "
                                     "it's really from you, and manage your keys. Tech Station never sees your passphrase "
                                     "— gpg's own pop-up asks for it.")
         if not pgp.have_gpg():
-            self.body.pack_start(ui.cls(ui.label("GnuPG isn't installed yet. Add it from the Toolbox tab (it's listed as "
+            self.body.pack_start(ui.cls(ui.label("GnuPG isn't installed yet. Add it from the Security tools page (it's listed as "
                                                  "GnuPG), then come back.", wrap=True), "warn"), False, False, 0)
             return
         self.tabs = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=90)

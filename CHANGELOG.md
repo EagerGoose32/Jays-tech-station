@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.16.0
+- **A shorter sidebar**: 29 pages in 5 categories, down from 37 in 7. Nothing was removed; pages that belong together are now tabs of one page:
+  - **Display & graphics**, **Power & restart** (Restart into… lives here), **Jobs** (with Customers), **Android dev** (all four pages, now under Devices), and the channel planner is a tab in **Wi-Fi**
+  - **Settings** is the gear button at the top right
+- Clearer names: Toolbox is now **Security tools**, Crypto is **Encryption**, Pentest is **Security scan**, Safety check is **Network safety**, Capture is **Capture card**. Search still finds the old names
+- Phone Keys moved next to Phone
+- Fixed: long pages had a black strip around the cards
+- If you arranged the sidebar yourself, your order and category names are kept. Shortcuts like `tech-station --page graphics` still work
+
 ## 3.15.0
 - Health → **Checkup**: a 3-minute diagnostic. Works the processor, memory and drive hard, checks every answer, and says in plain English whether the PC is stable, cool and up to speed. Results are kept, so you can compare
 - Repair kit: a checkup can go on a job report as before and after ("11°C cooler under load"), and it's on the toolkit stick too: `bash station-diag.sh --checkup`

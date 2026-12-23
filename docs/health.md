@@ -8,7 +8,7 @@ Four tabs, from "am I fine?" to "is it getting worse?".
   them until something new happens. If your account can't read the system log, it says so.
 - **Temperature, last hour.** Click a moment to see which apps were busy and which held the memory. The small triangles are things that
   went wrong. This lives in memory only and is recorded while Tech Station runs, in the tray too.
-- **Is it being held back?** Heat, a power limit, or a limit you set on the Power page. NVIDIA cards and Intel processors report heat
+- **Is it being held back?** Heat, a power limit, or a limit you set in Power & restart. NVIDIA cards and Intel processors report heat
   themselves. A processor's power limit is worked out from its clock speed, and the page says so.
 - **Crash protection.** zram and earlyoom.
 
