@@ -5,11 +5,14 @@ import time
 from gi.repository import GLib, Gtk
 
 import backup
+import daily
 import homeinfo as hi
 import layout
+import sysutil as su
 import trouble
 import ui
 from pages.healthtabs import MARKS
+from pages.weatherbox import WeatherBox
 
 CARD_WIDTH = 330    # a new column for every this many pixels
 MOST_COLUMNS = 4
@@ -24,12 +27,13 @@ class HomePage(ui.Page):
 
     def __init__(self, app):
         super().__init__(app)
-        head = ui.vbox(ui.label("Jay's Tech Station", "h1"), gap=2)
+        self.say = ui.hideable(ui.label("", "say", wrap=True))
         self.live = ui.label(platform.node(), "dim", "small")
-        head.pack_start(self.live, False, False, 0)
+        head = ui.vbox(ui.label("Jay's Tech Station", "h1"), self.say, self.live, gap=3)
+        self.weather = WeatherBox(app)
         edit = ui.button("✎  Edit home", lambda: self.app.win.set_editing(True), tip="Move, rename, hide or pin pages")
         edit.set_valign(Gtk.Align.CENTER)
-        self.body.pack_start(ui.hbox(head, edit, expand_first=True), False, False, 0)
+        self.body.pack_start(ui.hbox(head, self.weather.widget, edit, gap=14, expand_first=True), False, False, 0)
         self.notes = ui.vbox(gap=8)
         self.body.pack_start(self.notes, False, False, 0)
         self.quick = ui.vbox(gap=8)
@@ -51,6 +55,9 @@ class HomePage(ui.Page):
         return h if hasattr(h, "found") else None  # (it's a plain message if the page crashed)
 
     def refresh(self):
+        self.say.set_text(daily.line())  # every time: Home can stay open past midnight
+        self.say.set_visible(su.conf_get("home_say", True))
+        self.weather.tick()
         notes = list(self.app.vitals.notes)
         self.live.set_text(" · ".join(x for x in (platform.node(), hi.live(notes)) if x))
         h = self._health()

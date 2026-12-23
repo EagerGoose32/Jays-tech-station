@@ -22,7 +22,10 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
                "scanlab_planes", False),
     "maps": ("Map pictures", "OpenStreetMap", "Which parts of the map you look at, and how closely. Each picture is kept, so "
              "it's only asked for once.", "net_maps", True),
+    "weather": ("Weather on Home", "MET Norway", "Where you are to within about 5 miles, about twice an hour while Home is open.",
+                "home_weather", False),
     "updates": ("Look for updates every day", "GitHub", "Nothing about you or this PC.", "update_check", False),
+    "town": ("Finding your town for the weather", "OpenStreetMap", "The town or ZIP you type, once.", None, None),
     "wigle": ("WiGLE account", "WiGLE", "Your runs and token, when you press Upload or Load my stats.", None, None),
     "downloads": ("Rescue disk downloads", "Linux Mint, Ubuntu, SystemRescue", "Which file you want.", None, None),
     "scan": ("Security scan", "The site you type, or ipify for your public address", "A normal connection.", None, None),

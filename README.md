@@ -16,6 +16,8 @@ The pages are grouped the way they are on **Home**, the first thing you see. (Yo
 
 ![Home: every page on one screen](docs/screenshots/home.png)
 
+The top of Home also has a kind word for the day and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
+
 ### System
 
 | Page | What it does |
