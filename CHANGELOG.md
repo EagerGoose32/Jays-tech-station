@@ -2,7 +2,7 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.20.0
+## 3.22.0
 - Scan Lab: **nameless Bluetooth devices get names** like "Apple device", "Android phone or tablet" or "Samsung device", going by what they broadcast
 - **Click anything** in Around you to read everything it's sending in plain words: who made it, what it can do, whether its address is real or made up, and the raw bytes. All from lists on your PC, nothing is looked up online
 - More makers are recognised: Tech Station now also uses the maker lists that come with Linux
@@ -11,6 +11,21 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - Scan Lab notices when the card is stuck on one channel while your other card hears more, and walks you through fixing it
 - Fixed: Wi-Fi Hub put your internet straight back on the USB adapter whenever you plugged it in, even if you only use it for scanning
 - Fixed: a scan didn't pick up again if the card was unplugged and came back switched off
+
+## 3.21.0
+- **A Home page instead of the long sidebar.** Every page on one screen, each with a plain line about what it's for. The Home button is top left (or Alt+Home)
+- Inside a page there's a short list of just that category, with the others folded. The list button in the title bar hides it for good
+- **Pin** the pages you use most: the button in the title bar, or right-click a page on Home. Until you pin something, Home offers the common jobs ("My Wi-Fi is slow", "Back up my files")
+- Home tells you when something needs a look: problems in the log, a processor that stays hot, memory running out, a backup that's over two weeks old. When all is well it says nothing
+- Search moved to the title bar, so it's on every page, and results get the whole window
+- **Customize sidebar** is now **Edit home**. Your order, names and hidden pages came along
+- A fresh start opens on Home. For a different page, or the one you were on last: Settings → Open on. The tray icon still brings back the page you were on
+
+## 3.20.0
+- **Search understands plain English.** "My computer is slow", "no sound" or "is someone on my network" now find the right page. Before, every word had to be on the page, so most real questions found nothing
+- Searching "wifi" also finds everything spelled "Wi-Fi"
+- Looking for printers or a virus scan? Search now says where that lives instead of finding nothing
+- Fixed: opening Settings forgot your "Open on" page if its add-on wasn't installed at the time
 
 ## 3.19.0
 - New **Privacy** page (under Security). See everything Tech Station may send, switch it off piece by piece, and see what went out since you opened it. One setting makes the whole app go online **only while your VPN is on**, or **never**

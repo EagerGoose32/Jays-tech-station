@@ -12,7 +12,9 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 ## What's inside
 
-The pages are grouped the way they are in the sidebar. (You can drag them into your own order, rename the categories, or hide what you don't use.)
+The pages are grouped the way they are on **Home**, the first thing you see. (You can drag them into your own order, rename the categories, pin what you use most, or hide what you don't.)
+
+![Home: every page on one screen](docs/screenshots/home.png)
 
 ### System
 
@@ -150,7 +152,7 @@ More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 | Page | What it does |
 |---|---|
-| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, notifications, **drag-and-drop sidebar** (reorder pages, rename categories), back up / restore settings, add-ons. |
+| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. |
 
 Search (Ctrl+K) finds any setting on any page.
 

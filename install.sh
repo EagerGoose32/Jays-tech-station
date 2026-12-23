@@ -220,7 +220,7 @@ pkill -u "$(id -u)" -f 'jays-tech-station/app/techstation\.py' 2>/dev/null || tr
 sleep 0.5
 nohup "$APP/techstation.py" --tray >/dev/null 2>&1 &
 sleep 1
-"$APP/techstation.py" --page health >/dev/null 2>&1 &
+"$APP/techstation.py" --page home >/dev/null 2>&1 &
 cat <<'EOF'
 
 Done! Jay's Tech Station is in your app menu, and its icon sits in the tray (click it to open).

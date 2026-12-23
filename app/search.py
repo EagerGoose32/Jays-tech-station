@@ -5,10 +5,12 @@ import re
 
 from gi.repository import GLib, Gtk
 
+import plainwords
+
 WORDS = {
     "health": "ram memory cpu temperature temps zram swap earlyoom freeze crash crashed error errors log logs journal what went wrong failed service history graph overheating hot throttle shut down power cut segfault system uptime",
     "watch": "galaxy watch pixel watch smartwatch wear os wearos files music ringtones watch face faces tiles always on display aod brightness battery saver debloat apps sideload wireless debugging pair theater",
-    "settings": "settings preferences options sidebar customize reorder rename category categories hide accent color theme text size font compact tray startup login autostart notifications export import backup reset about version tools update updates upgrade check github new version changelog",
+    "settings": "settings preferences options home page list sidebar customize pin reorder rename category categories hide accent color theme text size font compact tray startup login autostart notifications export import backup reset about version tools update updates upgrade check github new version changelog",
     "drives": "usb flash stick thumb ssd nvme hdd disk drive format iso ventoy smart wipe fake f3 speed test eject rescue ddrescue recover dying failing image clone certificate erase destroy sanitize nist",
     "backups": "backup timeshift snapshot rsync restore versions copy",
     "power": "battery turbo sleep suspend lid power profile cpu speed fans performance",
@@ -36,6 +38,7 @@ WORDS = {
     "capture": "xbox hdmi record recording replay clip obs stream capture card screenshot hdcp",
     "phone": "adb android samsung pixel debloat bloat mirror scrcpy photos apk",
     "keys": "phone keys keyboard remote touchpad pin receiver phone keyboard",
+    "privacy": "privacy private tracking location gate offline online only vpn forget history leaves this pc sent",
     "safety": "safe safety check vpn public wifi hotel cafe dorm dns hijack firewall ufw evil twin portal login mac address spoofing",
     "channels": "channel channels planner congestion crowded wifi channel 2.4 5ghz 6ghz hotspot signal walk best spot",
     "boot": "restart reboot windows safe mode bios uefi boot dual boot no networking",
@@ -157,35 +160,51 @@ def crawl(pages):
     return out
 
 
-def search(entries, pages, query, limit=40):
-    q = " ".join(query.lower().split())
-    if not q:
-        return []
-    words = q.split()
-    res = []
-    text_pages = {e["page"].id for e in entries
-                  if all(w in e["text"].lower() or w in e["crumb"].lower() for w in words)}
-    named = set()
-    for p in pages:  # page-level hits (title + everyday words); pages that are tabs count as pages too
+def _spots(pages):
+    """(title, page id, everyday words, tab or None, page) for every page, and for pages that are tabs in another one."""
+    out = []
+    for p in pages:
         parts = getattr(p, "parts", {})
-        spots = [(p.title, "" if p.id in parts else WORDS.get(p.id, ""), None, "Page")]
+        out.append((p.title, "" if p.id in parts else p.id, None, p))
         for pid, part in parts.items():
-            spots.append((p.tabs.child_get_property(part.widget, "title"), WORDS.get(pid, ""), pid, p.title))
-        for title, more, tab, crumb in spots:
-            hay = (title + " " + more).lower()
-            if not all(w in hay for w in words) or (p.id, title.lower()) in named:
-                continue
-            if q in title.lower():
-                score = -2 if title.lower().startswith(q) else -1
-            else:  # matched an everyday word only: the real hits on that page come first
-                score = 20 if p.id in text_pages else 1.5 if q in hay else 6  # 6: the words are there, but not together
-            named.add((p.id, title.lower()))
-            res.append((score, {"text": title, "page": p, "widget": None, "tab": tab, "crumb": crumb, "rank": 0}))
-    for e in entries:
-        t = e["text"].lower()
-        if (e["page"].id, t) in named:
+            out.append((p.tabs.child_get_property(part.widget, "title"), pid, pid, p))
+    return [(title, pid, WORDS.get(pid, ""), tab, p) for title, pid, tab, p in out]
+
+
+def search(entries, pages, query, limit=40):
+    ws = plainwords.words(query)
+    if not ws:
+        return []
+    q = " ".join(ws)
+    res, named = [], set()
+    text_pages = {e["page"].id for e in entries
+                  if all(w in plainwords.norm(e["text"]) or w in plainwords.norm(e["crumb"]) for w in ws)}
+    spots = _spots(pages)
+
+    def hit(i, score):
+        title, _pid, _more, tab, p = spots[i]
+        named.add((p.id, title.lower()))
+        res.append((score, {"text": title, "page": p, "widget": None, "tab": tab, "crumb": p.title if tab else "Page", "rank": 0}))
+    for i, (title, pid, more, _tab, p) in enumerate(spots):  # page-level hits (title + everyday words)
+        name, asked = plainwords.norm(title), plainwords.asked(pid, ws)
+        hay = name + " " + plainwords.norm(more)
+        if not asked and not all(w in hay for w in ws) or (p.id, title.lower()) in named:
             continue
-        if not all(w in t or w in e["crumb"].lower() for w in words):
+        if q in name:
+            hit(i, -2 if name.startswith(q) else -1)
+        elif asked:  # that's how people describe what this page is for
+            hit(i, -0.5)
+        else:  # matched an everyday word only: the real hits on that page come first
+            hit(i, 20 if p.id in text_pages else 1.5 if q in hay else 6)  # 6: the words are there, but not together
+    if not named:  # no page knows all those words: the ones that know most of them
+        best = plainwords.guess([(i, s[1], s[0] + " " + s[2]) for i, s in enumerate(spots) if s[1]], ws)
+        for n, i in enumerate(best):
+            hit(i, 3 + n / 10)
+    for e in entries:
+        t = plainwords.norm(e["text"])
+        if (e["page"].id, e["text"].lower()) in named:
+            continue
+        if not all(w in t or w in plainwords.norm(e["crumb"]) for w in ws):
             continue
         if q in t:
             i = t.find(q)
@@ -199,12 +218,13 @@ def search(entries, pages, query, limit=40):
 
 def snippet(text, query, width=78):
     t = text
-    i = t.lower().find(query.lower().split()[0]) if query.split() else -1
+    ws = plainwords.words(query)
+    i = t.lower().find(ws[0]) if ws else -1
     if len(t) > width:
         start = max(0, min(i - 20, len(t) - width)) if i >= 0 else 0
         t = ("…" if start else "") + t[start:start + width].strip() + ("…" if start + width < len(text) else "")
     esc = GLib.markup_escape_text(t)
-    for w in sorted(set(query.lower().split()), key=len, reverse=True):
+    for w in sorted(set(ws), key=len, reverse=True):
         esc = re.sub("(" + re.escape(GLib.markup_escape_text(w)) + ")", r"<b><span foreground='#ff8a8d'>\1</span></b>",
                      esc, flags=re.I)
     return esc
