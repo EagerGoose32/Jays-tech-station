@@ -12,10 +12,12 @@ import sysutil as su
 import ui
 import wardrive as wd
 
+from . import groups as gr
 from . import hearing as hr
 from . import monitor as mon
 from . import planes as pl
 from . import signatures as sg
+from . import sorting as so
 
 PLANE_EVERY = 10        # seconds between plane updates (the feeds allow 1 a second; no need to push it)
 BANDS = [("2", "2.4 GHz only (quickest, best for Flock)"), ("25", "2.4 + 5 GHz"), ("256", "2.4 + 5 + 6 GHz")]
@@ -49,6 +51,7 @@ class ScanLabPage(ui.Page):
     def __init__(self, app):
         super().__init__(app)
         self.watch = sg.Watcher()
+        self.sorter = so.Sorter()
         self.loiter = pl.Loiter()
         self.planes = []
         self.p_time = 0          # when the plane list was last updated
@@ -163,10 +166,35 @@ class ScanLabPage(ui.Page):
 
     def _around_tab(self):
         """Everything it hears, flagged or not, so a working scan never looks like a dead one."""
-        box, b = ui.card(None)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        again = lambda *_: self._redraw(force=True)  # noqa: E731
+        row = Gtk.Box(spacing=8)
         self.a_find = Gtk.SearchEntry(placeholder_text="Filter by name, address, maker or flag")
-        self.a_find.connect("search-changed", lambda *_: self._redraw(force=True))
-        b.pack_start(self.a_find, False, False, 0)
+        self.a_find.connect("search-changed", again)
+        row.pack_start(self.a_find, True, True, 0)
+        self.a_kind = ui.combo([("all", "Wi-Fi and Bluetooth"), ("wifi", "Wi-Fi only"), ("bt", "Bluetooth only")], "all", again)
+        self.a_order = ui.combo([("signal", "Closest first"), ("new", "Newest first"), ("name", "A–Z")],
+                                su.conf_get("scanlab_around_sort", "signal"),
+                                lambda v: (su.conf_set("scanlab_around_sort", v), again()))
+        self.a_as = ui.combo([("groups", "By type"), ("list", "Full list")], su.conf_get("scanlab_around_as", "groups"),
+                             lambda v: (su.conf_set("scanlab_around_as", v), again()))
+        for w in (self.a_kind, self.a_order, self.a_as):
+            row.pack_start(w, False, False, 0)
+        outer.pack_start(row, False, False, 0)
+        row = Gtk.Box(spacing=10)
+        self.a_note = ui.label("", "dim", "small", wrap=True)
+        row.pack_start(self.a_note, True, True, 0)
+        self.a_all = ui.button("Open all", self._groups_all)
+        self.a_empty = Gtk.CheckButton(label="Show empty types", active=su.conf_get("scanlab_empty_groups", False))
+        self.a_empty.connect("toggled", lambda w: (su.conf_set("scanlab_empty_groups", w.get_active()), again()))
+        for w in (self.a_all, self.a_empty):
+            row.pack_end(ui.hideable(w), False, False, 0)
+        outer.pack_start(row, False, False, 0)
+        self.groups = ui.hideable(gr.Groups())
+        outer.pack_start(self.groups, False, False, 0)
+        box, b = ui.card(None)
+        self.a_box = box
+        outer.pack_start(box, False, False, 0)
         # rank (flagged first, then signal), flag, flag colour, signal, dBm text, name, address, maker, where, security,
         # security colour, type
         self.a_store = Gtk.ListStore(float, str, str, int, str, str, str, str, str, str, str, str)
@@ -195,9 +223,12 @@ class ScanLabPage(ui.Page):
         self.a_scroll.set_size_request(-1, 460)
         self.a_scroll.add(tv)
         b.pack_start(self.a_scroll, False, False, 0)
-        self.a_note = ui.label("", "dim", "small", wrap=True)
-        b.pack_start(self.a_note, False, False, 0)
-        return box
+        ui.hideable(box)
+        return outer
+
+    def _groups_all(self):
+        self.groups.open_all(not self.groups.any_open())
+        self._redraw(force=True)
 
     def _flag_tab(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -805,7 +836,19 @@ class ScanLabPage(ui.Page):
             return  # still building
         tab = self.tabs.get_visible_child_name()
         if tab == "around":
-            rows = self._around()
+            rows, grouped = self._around(), self.a_as.get_active_id() != "list"
+            self.groups.set_visible(grouped)
+            self.a_box.set_visible(not grouped)
+            for w in (self.a_order, self.a_all, self.a_empty):  # the full list sorts by clicking a column
+                w.set_visible(grouped)
+            if not self.scanning():
+                self.sorter.reset()
+            if grouped:
+                self._drawn = None
+                got = self.sorter.sort(rows, self._my_gear() if rows else (), self.a_order.get_active_id(), time.time())
+                self.groups.update(got, self.a_empty.get_active())
+                self.a_all.set_label("Close all" if self.groups.any_open() else "Open all")
+                return self._around_note(rows)
             key = ("around", tuple((n["mac"], n["type"], n.get("ssid"), n.get("rssi"), n.get("channel"),
                                     f["hits"][0] if f else None) for n, f in rows))
             if force or key != self._drawn:
@@ -837,7 +880,8 @@ class ScanLabPage(ui.Page):
         live = list(self._wd.live.values())
         for n in live:
             n.setdefault("maker", wd.vendor(n["mac"]))
-        return hr.around(live, flagged, self.a_find.get_text(), time.time())
+        rows, kind = hr.around(live, flagged, self.a_find.get_text(), time.time()), self.a_kind.get_active_id()
+        return rows if kind == "all" else [r for r in rows if (r[0]["type"] in ("BT", "BLE")) == (kind == "bt")]
 
     def _draw_around(self, rows):
         adj = self.a_scroll.get_vadjustment()
@@ -859,10 +903,8 @@ class ScanLabPage(ui.Page):
         if not self.scanning():
             t = "Press Start scanning to see every Wi-Fi network and Bluetooth gadget it hears."
         elif rows:
-            n = sum(1 for _n, f in rows if f)
-            t = f"{hr.plural(len(rows), 'thing', 'things')} heard in the last {hr.FRESH} seconds. " + (
-                f"{n} are flagged, at the top." if n > 1 else
-                "The flagged one is at the top." if n else "Nothing here is on the watch list.")
+            n, bt = sum(1 for _n, f in rows if f), sum(1 for d, _f in rows if d["type"] in ("BT", "BLE"))
+            t = f"{len(rows) - bt} Wi-Fi · {bt} Bluetooth · " + (f"{n} on the watch list" if n else "none on the watch list")
         elif self.a_find.get_text().strip():
             t = "Nothing it hears matches that."
         else:

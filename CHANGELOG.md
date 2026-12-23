@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.18.0
+- Scan Lab: **Around you** now sorts everything by type, with a live count for each: phones, headphones, watches, cars, TVs, smart home, open Wi-Fi, hidden Wi-Fi and more, with anything on the watch list first. Click a type to open it
+- Copies are folded together, so a hotel's nine access points are one row, and a hidden network says which box it looks like it comes from
+- Closest things rise to the top as you move, without jumping around on every scan. Things that just showed up are marked "new"
+- Show only Wi-Fi or only Bluetooth, sort by closest, newest or name, or switch back to the full list with every address
+
 ## 3.17.4
 - Fixed: Scan Lab couldn't show planes (error 400) if you'd marked your spot on a repeat of the world map. That saved a position that doesn't exist. A spot saved that way is put right by itself
 - Maps: dots and your position no longer go missing after dragging sideways past the edge of the world

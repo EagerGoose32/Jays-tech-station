@@ -10,6 +10,7 @@ from scanlab import frames as fr  # noqa: E402
 from scanlab import hearing as hr  # noqa: E402
 from scanlab import planes as pl  # noqa: E402
 from scanlab import signatures as sg  # noqa: E402
+from scanlab import sorting as so  # noqa: E402
 
 
 def u16(n):
@@ -331,6 +332,58 @@ class Hearing(unittest.TestCase):
         self.assertIn("5 min ago", hr.planes_line(True, True, 3, False, "timed out", 0, "5 min ago"))
         self.assertEqual(hr.planes_line(True, True, 3, False, "", 0, ""), "3 in the air")
         self.assertEqual(hr.planes_line(False, True, 3, False, "x", 0, ""), "Off")
+
+
+class Sorting(unittest.TestCase):
+    WPA2 = "[WPA2-PSK-CCMP][ESS]"
+
+    def net(self, name, mac, rssi=-60, auth=WPA2, ch=36, seen=100.0):
+        return {"mac": mac, "ssid": name, "type": "WIFI", "rssi": rssi, "auth": auth, "channel": ch,
+                "freq": 5000 + 5 * ch, "seen": seen}
+
+    def test_groups(self):
+        for name, auth, want in (("Smith family", self.WPA2, "wifi"), ("Hotel guest", "[ESS]", "open"), ("", self.WPA2, "hidden"),
+                                 ("Jo's iPhone", self.WPA2, "phone"), ("DIRECT-roku-123", self.WPA2, "tv"),
+                                 ("DIRECT-4F-HP OfficeJet", self.WPA2, "smart"), ("Toyota Corolla", self.WPA2, "car"),
+                                 ("Bedford Inn", self.WPA2, "wifi"), ("Kiana", self.WPA2, "wifi")):
+            self.assertEqual(so.group(self.net(name, "02:00:00:00:00:01", auth=auth)), want, name)
+        led = {"mac": "02:00:00:00:00:02", "ssid": "MELK-AB12", "type": "BLE", "gadget": {"kind": "other"}}
+        self.assertEqual(so.group(led), "smart")
+        self.assertEqual(so.group(dict(led, ssid="", gadget={"kind": "watch"})), "wear")
+        self.assertEqual(so.group(led, mine=True), "mine")
+        self.assertEqual(so.group(led, flagged=True, mine=True), "flag")
+
+    def test_one_name_is_one_row_and_hidden_ones_find_their_box(self):
+        rows = [(self.net("Inn", "00:19:92:00:00:0a", -70), None), (self.net("Inn", "00:19:92:00:01:0a", -80, ch=48), None),
+                (self.net("", "00:19:92:00:00:09", -70), None), (self.net("", "00:19:92:00:00:08", ch=40), None)]
+        got = so.Sorter().sort(rows, now=100)
+        self.assertEqual([(r["title"], len(r["devs"])) for r in got["wifi"]], [("Inn", 2)])
+        self.assertIn("2 signals · 5 GHz ch 36, 48", got["wifi"][0]["sub"])
+        self.assertEqual(sorted(r["box"] for r in got["hidden"]), ["", "Inn"])  # the other one is on another channel
+
+    def test_closest_first_without_the_jitter(self):
+        s = so.Sorter()
+        order = lambda a, b, t: [r["title"] for r in s.sort([  # noqa: E731
+            (self.net("A", "02:00:00:00:00:01", a, seen=t), None), (self.net("B", "02:00:00:00:00:02", b, seen=t), None)], now=t)["wifi"]]
+        self.assertEqual(order(-50, -60, 100), ["A", "B"])
+        self.assertEqual(order(-61, -60, 104), ["A", "B"])  # one wobble isn't a reason to swap
+        for t in range(108, 140, 4):
+            last = order(-80, -50, t)
+        self.assertEqual(last, ["B", "A"])
+
+    def test_new_things_are_marked_but_not_at_the_start(self):
+        s = so.Sorter()
+        a, b = self.net("A", "02:00:00:00:00:01"), self.net("B", "02:00:00:00:00:02", seen=160.0)
+        self.assertFalse(s.sort([(a, None)], now=100)["wifi"][0]["new"])
+        got = s.sort([(dict(a, seen=160.0), None), (b, None)], order="new", now=160)["wifi"]
+        self.assertEqual([(r["title"], r["new"]) for r in got], [("B", True), ("A", False)])
+
+    def test_odd_input(self):
+        rows = [({"mac": "attack:1", "type": "ATTACK", "ssid": None, "rssi": None, "seen": 1}, None),
+                ({"mac": "x", "type": "BLE", "seen": 1}, None)]
+        got = so.Sorter().sort(rows, now=2)
+        self.assertEqual(sum(len(r["devs"]) for g in got.values() for r in g), 2)
+        self.assertEqual(so.summary([{"title": t} for t in "abcdef"]), "a, b, c, d and 2 more")
 
 
 if __name__ == "__main__":

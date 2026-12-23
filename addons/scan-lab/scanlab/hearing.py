@@ -77,7 +77,7 @@ def around(live, flagged, q="", now=0):
             for k, f in flagged.items() if k not in used]
     if q:
         out = [(n, f) for n, f in out if q in " ".join(
-            (n.get("ssid") or "", n["mac"], n.get("maker") or "", f["hits"][0].label if f else "")).lower()]
+            (n.get("ssid") or "", n["mac"], n.get("maker") or "", (n.get("gadget") or {}).get("model") or "", f["hits"][0].label if f else "")).lower()]
     return sorted(out, key=lambda r: (-(r[1]["hits"][0].score if r[1] else 0), -(r[0].get("rssi") or -100), r[0]["mac"]))
 
 

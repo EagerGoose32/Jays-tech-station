@@ -17,6 +17,8 @@ button:disabled { color: #77717b; background: #18161a; }
 button.go { background: #c9252d; border-color: #e5484d; color: #ffffff; font-weight: bold; }
 button.go:hover { background: #dd333b; }
 button.go:disabled { background: #3a1d20; border-color: #4a2529; color: #a58a8c; }
+button.group-head { background: transparent; border: none; padding: 2px 6px 2px 0; }
+button.group-head:hover { background: #1e1b22; }
 button.danger { border-color: #e5484d; color: #ff9a9d; }
 .page { padding: 18px 22px 22px 22px; }
 .th-side { background: #100f12; border-right: 1px solid #2a272c; }
