@@ -75,6 +75,7 @@ NETMON = "/usr/local/libexec/jays-tech-station-netmon"
 TOOL_PKGS = {"aircrack-ng", "gnupg", "hashcat", "john", "johnny", "nmap", "tcpdump", "wireshark", "zenmap"}
 RUN_DIR = "/run/jays-tech-station"
 LISTEN_RULES = "/etc/udev/rules.d/90-jays-tech-station-listen-only.rules"  # also read by app/wardrive.py and Wi-Fi Hub
+LISTEN_NM = "/etc/NetworkManager/conf.d/90-jays-tech-station-listen-only.conf"
 SAVE = f"{SAVE_DIR}/power.json"
 EPP = {"default", "performance", "balance_performance", "balance_power", "power"}
 ZRAM_CONF = "/etc/systemd/zram-generator.conf"
@@ -397,24 +398,32 @@ def fresh_bss(text, newest=10000):
 
 
 def listen_only(iface, on):
-    """NetworkManager leaves a device alone if udev marks it NM_UNMANAGED. The rule goes by the card's own address, so it
-    holds wherever and whenever it's plugged in. Picking the card in Wi-Fi Hub or with nmcli can still overrule it."""
+    """NetworkManager leaves a device alone if udev marks it NM_UNMANAGED, unless some [device] setting of its own says
+    otherwise, and those can be there for other reasons. So it gets one of those too. The rule goes by the address built into
+    the chip (the one in use is often a random stand-in), so it holds wherever and whenever it's plugged in. Picking the card in Wi-Fi Hub or with nmcli can still overrule it."""
     phy = os.path.basename(os.path.realpath(f"/sys/class/net/{iface}/phy80211"))
     mac = (read(f"/sys/class/ieee80211/{phy}/macaddress") or "").strip().lower()  # the real one, not a random stand-in
     if not re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", mac):
         die(f"{iface} isn't a Wi-Fi card.")
     if on and re.search(r"^\s*type AP$", run("iw", "dev", iface, "info", check=False).stdout, re.M):
         die("This card is running your hotspot. Stop the hotspot first.")
-    macs = set(re.findall(r'ATTR\{address\}=="([0-9a-f:]{17})"', (read(LISTEN_RULES) or "") if os.path.exists(LISTEN_RULES) else ""))
+    macs = set(re.findall(r'macaddress\}=="([0-9a-f:]{17})"', (read(LISTEN_RULES) or "") if os.path.exists(LISTEN_RULES) else ""))
     macs = macs | {mac} if on else macs - {mac}
     if macs:
         write(LISTEN_RULES, "# Jay's Tech Station: Wi-Fi cards kept for listening (Scan Lab settings)\n" + "".join(
-            f'ACTION!="remove", SUBSYSTEM=="net", ATTR{{address}}=="{m}", ENV{{NM_UNMANAGED}}="1"\n' for m in sorted(macs)))
+            f'ACTION!="remove", SUBSYSTEM=="net", ATTR{{phy80211/macaddress}}=="{m}", ENV{{NM_UNMANAGED}}="1"\n' for m in sorted(macs)))
         os.chmod(LISTEN_RULES, 0o644)
-    elif os.path.exists(LISTEN_RULES):
-        os.remove(LISTEN_RULES)
+        os.makedirs(os.path.dirname(LISTEN_NM), exist_ok=True)
+        write(LISTEN_NM, "# Jay's Tech Station: Wi-Fi cards kept for listening (Scan Lab settings)\n[device-jays-tech-station-listen]\n"
+              f"match-device={','.join('mac:' + m for m in sorted(macs))}\nmanaged=0\n")
+        os.chmod(LISTEN_NM, 0o644)
+    else:
+        for f in (LISTEN_RULES, LISTEN_NM):
+            if os.path.exists(f):
+                os.remove(f)
+    run("nmcli", "general", "reload", "conf", check=False)
     run("udevadm", "control", "--reload-rules", check=False)
-    if on:  # let go first: that also gives the card its own address back, which the rule goes by
+    if on:
         run("nmcli", "device", "disconnect", iface, check=False)
         run("nmcli", "device", "set", iface, "managed", "no", check=False)
     run("udevadm", "trigger", "--action=change", f"/sys/class/net/{iface}", check=False)
