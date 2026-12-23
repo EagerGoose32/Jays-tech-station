@@ -829,19 +829,33 @@ class ScanLabPage(ui.Page):
 
     def _ask_spot(self):
         if self.map.ask:  # pressed again: never mind
-            self.map.ask = None
+            self.map.ask_place(None)
             self.spot_b.set_label("Set my spot")
-            return self.m_info.set_text("Left your spot as it was.")
+            self.map.say("Left your spot as it was", secs=3)
+            return
         self.tabs.set_visible_child_name("map")
-        self.map.ask = self._set_spot
         self.spot_b.set_label("Cancel")
-        self.m_info.set_text("Scroll to zoom in, drag to move, then click where you are.")
+        here = self._where()
+        if here:  # close enough to pick out a building
+            self._fitted = True
+            self.map.center_on(here[0], here[1], max(self.map.z, 14))
+        self.map.ask_place(self._set_spot)
+        self.status("Click where you are on the map.")
+        GLib.timeout_add(120, self._show_map)  # once the tab has its size
+
+    def _show_map(self):
+        """Scrolls the page so the whole map is in view: its button can be pressed from the top of the page."""
+        at = self.map.translate_coordinates(self.body, 0, 0)
+        adj = self.widget.get_vadjustment()
+        if at:
+            adj.set_value(min(at[1] - 60, adj.get_upper() - adj.get_page_size()))
+        return False
 
     def _set_spot(self, lat, lon):
         self.spot_b.set_label("Set my spot")
         self.map.set_me(lat, lon, None)
         self._fitted = True
-        self.m_info.set_text("Saved as your spot, on this PC only.")
+        self.map.say("Saved: this is your spot", "Kept on this PC only", 5)
         self._learn(lat, lon)
 
     def _plane_tick(self):
