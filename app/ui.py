@@ -80,6 +80,7 @@ list row label, checkbutton label, radiobutton label { color: #eeeaec; }
 treeview.view { background: #100f12; color: #eeeaec; }
 treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
+.say { font-size: 112%; color: #ff9a9d; }
 button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
 button.tile:hover, button.tile:focus { background: #221f25; }
 button.pin { padding: 7px 14px; }

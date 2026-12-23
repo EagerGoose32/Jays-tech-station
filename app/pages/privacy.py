@@ -11,6 +11,7 @@ import privacy as pv
 import sysutil as su
 import ui
 import wardrive as wd
+import weather
 
 WITH_SWITCH = [s for s, v in pv.SERVICES.items() if v[3]]
 TWINS = {"place": ("wardrive", "online"), "planes": ("scanlab", "sw_planes"), "updates": ("settings", "sw_upd")}
@@ -61,7 +62,7 @@ class PrivacyPage(ui.Page):
         self.places = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.pack_start(self.places, False, False, 0)
         b.pack_start(ui.hbox(ui.button("Forget where I've been", self._wipe, "danger",
-                                       tip="Places, saved spot, remembered lookups, headphone locations and map pictures")),
+                                       tip="Places, saved spot, weather town, remembered lookups, headphone locations and map pictures")),
                      False, False, 0)
         self.body.pack_start(box, False, False, 0)
 
@@ -141,7 +142,7 @@ class PrivacyPage(ui.Page):
 
     def _wipe(self):
         if not ui.confirm(self.app.win, "Forget where you've been?",
-                          "Deletes the places this PC knows, your saved spot, remembered location lookups, where your headphones "
+                          "Deletes the places this PC knows, your saved spot, your weather town, remembered location lookups, where your headphones "
                           "were last seen, and saved map pictures. Your wardriving runs stay: delete those on the Wardriving page. "
                           "This can't be undone.", ok="Forget it all", danger=True):
             return
@@ -155,6 +156,7 @@ class PrivacyPage(ui.Page):
 def forget_everything():
     places.forget()
     su.conf_set("wd_home", None)
+    weather.forget()
     su.conf_set("headphones_seen", {})
     if os.path.exists(wd.DB_PATH):
         db = wd.connect()

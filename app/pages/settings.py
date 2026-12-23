@@ -120,6 +120,11 @@ class SettingsPage(ui.Page):
                              ui.button("Reset to original", self.reset_side)), False, False, 0)
         self.side_info = ui.label("", "dim", "small", wrap=True)
         x.pack_start(self.side_info, False, False, 0)
+        self.sw_say = ui.switch(su.conf_get("home_say", True), lambda v: su.conf_set("home_say", v))
+        x.pack_start(ui.setting_row("A kind word a day", self.sw_say, "One line at the top of Home, a new one each day. They come "
+                                    "with the app, so nothing goes online."), False, False, 0)
+        x.pack_start(ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "At the top of "
+                                    "Home. Off until you turn it on, because it has to go online."), False, False, 0)
         self.sw_list = ui.switch(su.conf_get("side_shown", True), lambda v: self._loading or self.app.win.show_list(v))
         x.pack_start(ui.setting_row("Page list beside pages", self.sw_list, "The rest of the category you're in, one click away. "
                                     "The list button in the title bar does the same."), False, False, 0)
