@@ -11,7 +11,7 @@ DEFAULT = [
     {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "wardrive", "scanlab",
                                                      "channels"]},
     {"id": "security", "name": "Security", "pages": ["netwatch", "sniffer", "pentest", "safety", "crypto",
-                                                     "toolbox"]},
+                                                     "toolbox", "wallet"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
                                                    "watch", "quest"]},
     {"id": "androiddev", "name": "Android dev", "pages": ["androiddev", "devlogs", "devapp", "devtools"]},

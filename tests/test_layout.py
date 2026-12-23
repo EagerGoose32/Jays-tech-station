@@ -26,7 +26,7 @@ class Sidebar(unittest.TestCase):
 
     def test_default_has_a_security_category(self):
         g = layout.load(ALL)
-        self.assertEqual(self._ids(g, "security"), ["netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox"])
+        self.assertEqual(self._ids(g, "security"), ["netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox", "wallet"])
         self.assertNotIn("crypto", self._ids(g, "wireless"))
 
     def test_upgrade_moves_pages_out_of_wireless(self):
