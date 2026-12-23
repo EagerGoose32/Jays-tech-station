@@ -28,7 +28,7 @@ WORDS = {
                 "networks bluetooth devices nearby location find me 6ghz",
     "scanlab": "scan lab scanner planes plane aircraft helicopter flight adsb ads-b police cops body cam bodycam axon flock "
                "alpr plate reader camera drone remote id surveillance tracker airtag flipper glasses radar rf sentinel monitor mode deauth alfa adapter antenna",
-    "audio": "sound volume speaker speakers mic microphone jamesdsp eq equalizer headphones output input",
+    "audio": "sound volume speaker speakers mic microphone jamesdsp easyeffects easy effects pulseeffects bass presets eq equalizer headphones output input",
     "headphones": "headphones earbuds headset sennheiser accentum momentum anc noise cancelling cancellation transparency eq "
                   "equalizer bass boost multipoint connected devices sidetone wind smart pause touch controls firmware find lost "
                   "location battery wearing podcast",
@@ -38,7 +38,9 @@ WORDS = {
     "capture": "xbox hdmi record recording replay clip obs stream capture card screenshot hdcp",
     "phone": "adb android samsung pixel debloat bloat mirror scrcpy photos apk",
     "keys": "phone keys keyboard remote touchpad pin receiver phone keyboard",
-    "privacy": "privacy private tracking location gate offline online only vpn forget history leaves this pc sent",
+    "privacy": "privacy private score audit dashboard leaks lock screen firewall mac address hostname camera microphone encryption "
+               "recent files thumbnails telemetry flatpak permissions vpn",
+    "online": "privacy private tracking location gate forget history leaves this pc sent weather online internet offline requests what went out location places forget vpn only",
     "safety": "safe safety check vpn public wifi hotel cafe dorm dns hijack firewall ufw evil twin portal login mac address spoofing",
     "channels": "channel channels planner congestion crowded wifi channel 2.4 5ghz 6ghz hotspot signal walk best spot",
     "boot": "restart reboot windows safe mode bios uefi boot dual boot no networking",

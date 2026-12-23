@@ -31,6 +31,10 @@ to a shell:
   windows-safeboot-clear           take Windows out of Safe Mode now
   boot-cancel                      cancel a pending one-time boot
   firewall on|off                  ufw: block incoming (your own hotspot and Phone Keys over it stay allowed)
+  wifi-address on|off              a made-up address on every Wi-Fi you join (a NetworkManager setting)
+  connectivity on|off              on: stop NetworkManager asking a web server whether you're online
+  everyday on|off                  stop (or go back to) asking the person at the PC for a password for the short list in
+                                   jays-tech-station-everyday. This action itself always asks
   mouse-access VID:PID…            let the desktop user change these mice's settings (udev rule)
   hid-access VID:PID…              same for keyboards (hidraw + USB nodes, so OpenRGB can light them)
   key-remap set KBD SC=KEY…        change what keys do on one keyboard (system key database, hwdb)
@@ -81,6 +85,11 @@ EPP = {"default", "performance", "balance_performance", "balance_power", "power"
 ZRAM_CONF = "/etc/systemd/zram-generator.conf"
 ZRAM_SYSCTL = "/etc/sysctl.d/99-jays-tech-station-zram.conf"
 OOM_DEFAULTS = "/etc/default/earlyoom"
+NM_CONF = "/etc/NetworkManager/conf.d/90-jays-tech-station-{}.conf"
+EVERYDAY_FOR = f"{SAVE_DIR}/everyday"
+EVERYDAY_ACTION = "io.github.eagergoose32.jaystechstation.everyday"
+EVERYDAY_RULE = "/etc/polkit-1/rules.d/49-jays-tech-station-everyday.rules"
+EVERYDAY_OLD = "/etc/polkit-1/localauthority/50-local.d/49-jays-tech-station-everyday.pkla"  # polkit before 0.106 (Mint 21)
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive", "LANG": "C.UTF-8"}
 
 
@@ -630,6 +639,55 @@ def shutil_which(name):
     return shutil.which(name, path=ENV["PATH"])
 
 
+def drop(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def put(path, text):
+    write(path, text)
+    os.chmod(path, 0o644)
+
+
+def nm_setting(name, text):
+    """Our own little NetworkManager file, or None to take it away. Then ask it to read its settings again."""
+    path = NM_CONF.format(name)
+    if text is None:
+        drop(path)
+    else:
+        put(path, "# Made by Jay's Tech Station (Privacy page). Switch it off there, or delete this file.\n" + text)
+    run("nmcli", "general", "reload", "conf")
+
+
+def everyday(on):
+    if not on:
+        for path in (EVERYDAY_RULE, EVERYDAY_OLD, EVERYDAY_FOR):
+            drop(path)
+        return print("It asks for your password again.")
+    import pwd
+    uid = os.environ.get("PKEXEC_UID", "")
+    user = pwd.getpwuid(int(uid)).pw_name if uid.isdigit() and int(uid) else ""
+    if not re.fullmatch(r"[a-z_][a-z0-9_.-]{0,31}", user):
+        die("Can't tell whose password to stop asking for.")
+    if os.path.isdir(os.path.dirname(EVERYDAY_RULE)):
+        put(EVERYDAY_RULE, f"""// Made by Jay's Tech Station (Settings > Password prompts). Delete this file to be asked again.
+polkit.addRule(function(action, subject) {{
+    if (action.id == "{EVERYDAY_ACTION}" && subject.user == "{user}" && subject.local && subject.active)
+        return polkit.Result.YES;
+}});
+""")
+    if os.path.isdir(os.path.dirname(EVERYDAY_OLD)):
+        put(EVERYDAY_OLD, f"[Tech Station everyday settings]\nIdentity=unix-user:{user}\nAction={EVERYDAY_ACTION}\n"
+                          "ResultAny=no\nResultInactive=no\nResultActive=yes\n")
+    if not os.path.exists(EVERYDAY_RULE) and not os.path.exists(EVERYDAY_OLD):
+        die("Couldn't find where this Linux keeps its password rules.")
+    os.makedirs(SAVE_DIR, exist_ok=True)
+    put(EVERYDAY_FOR, user + "\n")
+    print("Everyday settings won't ask for your password now.")
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("Must run through pkexec.")
@@ -988,6 +1046,22 @@ def main(argv):
         else:
             run("ufw", "disable", check=False)
             print("Firewall is off.")
+
+    elif verb == "wifi-address" and args in (["on"], ["off"]):
+        v = re.search(r"(\d+)\.(\d+)", run("nmcli", "--version").stdout)
+        how = "stable-ssid" if v and (int(v[1]), int(v[2])) >= (1, 46) else "stable"
+        nm_setting("wifi-address", None if args[0] == "off" else
+                   f"[connection-jays-tech-station]\nmatch-device=type:wifi\nwifi.cloned-mac-address={how}\n")
+        print("Wi-Fi networks see " + ("a made-up address" if args[0] == "on" else "your card's real address again") +
+              ", from the next time you connect.")
+
+    elif verb == "connectivity" and args in (["on"], ["off"]):
+        nm_setting("connectivity", "[connectivity]\nenabled=false\n" if args[0] == "on" else None)
+        print("Linux no longer asks a web server if you're online." if args[0] == "on" else
+              "Linux checks if you're online again, and login pages pop up.")
+
+    elif verb == "everyday" and args in (["on"], ["off"]):
+        everyday(args[0] == "on")
 
     elif verb == "mouse-access" and args and all(re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", a) for a in args):
         rules = "/etc/udev/rules.d/70-jays-tech-station-mice.rules"

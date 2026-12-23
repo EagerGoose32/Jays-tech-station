@@ -113,6 +113,16 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Open on", self.start_page), False, False, 0)
         b.pack_start(c, False, False, 0)
 
+        # ---- passwords
+        c, x = ui.card("Password prompts", "Tech Station itself never runs as administrator. Only the one change you ask for does.")
+        self.sw_every = ui.switch(su.everyday_on(), self._set_everyday)
+        x.pack_start(ui.setting_row("Don't ask for everyday settings", self.sw_every,
+                                    "Power, graphics mode, memory helpers, drive health, Wi-Fi scans, firewall on and the like just "
+                                    "happen. Any program you run could change those too without asking. It still asks before "
+                                    "erasing drives, reading network traffic or keys, installing things, starting Windows, or "
+                                    "turning protection off."), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
         # ---- home
         c, x = ui.card("Home & page list", "Drag pages and categories into your own order, rename categories, make new ones, pin "
                                            "the pages you use most and hide the ones you never do.")
@@ -252,6 +262,7 @@ class SettingsPage(ui.Page):
                                     + (f" · hidden: {', '.join(win.pages[p].title for p in hid if p in win.pages)}"
                                        if hid else "") + (" · customized" if layout.is_custom() else " · original"))
         self.sw_login.set_active(autostart_on())
+        self._show_everyday()
         self._fill_secrets()
         self._fill_addons()
         self._fill_tools()
@@ -259,6 +270,22 @@ class SettingsPage(ui.Page):
                                for n, p in data_places()], self._fill_data)
         self._about()
         self.fill_updates()
+
+    def _show_everyday(self):
+        self._loading = True
+        self.sw_every.set_active(su.everyday_on())
+        self._loading = False
+
+    def _set_everyday(self, on):
+        if self._loading:
+            return
+        self.sw_every.set_sensitive(False)
+        su.background(lambda: su.helper("everyday", "on" if on else "off"), self._did_everyday)
+
+    def _did_everyday(self, r):
+        self.sw_every.set_sensitive(True)
+        self._show_everyday()
+        self.status(r[1] if isinstance(r, tuple) else str(r))
 
     def _fill_data(self, rows):
         if isinstance(rows, Exception):

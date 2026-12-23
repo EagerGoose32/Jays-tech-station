@@ -55,6 +55,45 @@ class Gate(Base):
                         bad.append(os.path.relpath(path, ROOT))
         self.assertEqual(bad, [])
 
+    def test_raw_connections_are_all_accounted_for(self):
+        """The same promise for plain sockets and name lookups. New one? Ask privacy.why_not() or check_host() first, then
+        count it here with the reason it's fine."""
+        fine = {
+            "app/lan.py": 1,               # device names: asks why_not("dns") first
+            "app/netcheck.py": 1,          # the made-up name: asks why_not("dns") first
+            "app/pentest.py": 3,           # what you typed: check_host() first
+            "app/pages/pentest.py": 1,     # the same
+            "app/wardrive.py": 1,          # the GPS program on this PC
+            "app/keyboards/openrgb.py": 2,  # OpenRGB on this PC
+            "addons/phone-keys/receiver/phonekeys.py": 1,  # waits for your phone, never calls out
+        }
+        call = re.compile(r"socket\.(?:create_connection|getaddrinfo|gethostbyname\w*|gethostbyaddr|getnameinfo|getfqdn)\(|"
+                          r"socket\.socket\((?!socket\.AF_(?:UNIX|BLUETOOTH|PACKET)\b|fileno=)")
+        found = {}
+        for top in ("app", "addons", "root"):
+            for folder, _d, files in os.walk(os.path.join(ROOT, top)):
+                for f in files:
+                    path = os.path.join(folder, f)
+                    with open(path, "rb") as fh:
+                        raw = fh.read()
+                    if not (f.endswith(".py") or b"python" in raw[:60]):
+                        continue
+                    n = len(call.findall(raw.decode("utf-8", "replace")))
+                    if n:
+                        found[os.path.relpath(path, ROOT)] = n
+        self.assertEqual(found, fine)
+
+    def test_device_names_ask_first(self):
+        import lan
+        def rows():
+            return [{"ip": "192.168.1.5", "name": "", "self": False}]
+        with mock.patch.object(lan, "hostname", return_value="tv") as ask:
+            self.conf["net_mode"] = "off"
+            self.assertEqual((lan.names_for(rows())[0]["name"], ask.call_count), ("", 0))
+            self.conf["net_mode"] = "normal"
+            self.assertEqual((lan.names_for(rows())[0]["name"], ask.call_count), ("tv", 1))
+        self.assertEqual([e["service"] for e in privacy.LOG], ["dns"])
+
     def _open(self, service="planes"):
         with mock.patch.object(urllib.request.OpenerDirector, "open", return_value="answer") as o:
             try:
@@ -101,6 +140,71 @@ class Gate(Base):
     def test_locating_you_is_offline_unless_asked(self):
         with mock.patch.object(privacy, "urlopen", side_effect=AssertionError("went online")):
             self.assertIsNone(wd.locate([ap(1), ap(2)], db=wd.connect(os.path.join(self.dir, "w.db")))[0])
+
+
+STUB = "nameserver 127.0.0.53\n"
+
+
+class NameLookups(unittest.TestCase):
+    """Is a VPN that's "on" also where name lookups go?"""
+
+    def level(self, resolv=STUB, dns="", domain="", default="", routes=None):
+        import netcheck
+        routes = {"1.1.1.1": "proton0", **(routes or {})}
+        said = {"dns": dns, "domain": domain, "default-route": default}
+
+        def run(cmd, timeout=10, **_k):
+            if cmd[0] == "resolvectl":
+                return (1, "", "not running") if said[cmd[1]] is None else (0, said[cmd[1]], "")
+            if cmd[:2] == ["ip", "-j"]:
+                dev = routes.get(cmd[-1])
+                return (0, json.dumps([{"dev": dev}] if dev else []), "") if "get" in cmd else (0, "[]", "")
+            raise AssertionError(cmd)
+        with mock.patch.object(su, "run", run), mock.patch.object(su, "read", lambda _p, _d="": resolv):
+            r = netcheck.check_vpn()
+        self.title, self.detail = r["title"], r["detail"]
+        return r["level"]
+
+    WIFI_AND_VPN = "Global:\nLink 2 (wlp3s0): 192.168.1.1\nLink 5 (proton0): 10.2.0.1\n"
+
+    def test_the_vpn_claims_every_name(self):
+        self.assertEqual(self.level(dns=self.WIFI_AND_VPN, domain="Global:\nLink 2 (wlp3s0): lan\nLink 5 (proton0): ~.\n",
+                                    default="Link 2 (wlp3s0): yes\nLink 5 (proton0): yes\n"), "ok")
+
+    def test_the_wifi_is_asked_too(self):
+        both = "Link 2 (wlp3s0): yes\nLink 5 (proton0): yes\n"
+        self.assertEqual(self.level(dns=self.WIFI_AND_VPN, domain="Link 2 (wlp3s0):\nLink 5 (proton0):\n", default=both), "warn")
+        self.assertIn("192.168.1.1", self.detail)
+        self.assertNotIn("10.2.0.1", self.detail)
+        self.assertEqual(self.level(dns=self.WIFI_AND_VPN, domain="Link 2 (wlp3s0): ~.\nLink 5 (proton0): ~.\n", default=both), "warn")
+        self.assertEqual(self.level(dns=self.WIFI_AND_VPN, default="Link 2 (wlp3s0): no\nLink 5 (proton0): yes\n"), "ok")
+
+    def test_pc_wide_servers_go_where_the_traffic_goes(self):
+        dns = "Global: 9.9.9.9#dns.quad9.net [2620:fe::fe]:53\n"
+        self.assertEqual(self.level(dns=dns, routes={"9.9.9.9": "proton0"}), "ok")
+        self.assertEqual(self.level(dns=dns, routes={"9.9.9.9": "wlp3s0"}), "warn")
+        self.assertEqual(self.level(dns=dns, routes={"9.9.9.9": "proton0", "2620:fe::fe": "wlp3s0"}), "warn")
+
+    def test_without_systemd_resolved(self):
+        self.assertEqual(self.level("nameserver 10.2.0.1\n", routes={"10.2.0.1": "proton0"}), "ok")
+        self.assertEqual(self.level("nameserver 192.168.1.1\n", routes={"192.168.1.1": "wlp3s0"}), "warn")
+        self.assertEqual(self.level("nameserver fe80::1%wlp3s0\n"), "warn")
+
+    def test_not_knowing_isnt_ok(self):
+        for kw in ({"resolv": ""}, {"dns": None}, {"dns": ""}, {"resolv": "nameserver 127.0.1.1\n"},
+                   {"resolv": "nameserver what\n"}):
+            self.assertEqual(self.level(**kw), "warn", kw)
+            self.assertIn("can't tell", self.title)
+
+    def test_both_leaks_are_named(self):
+        self.assertEqual(self.level(dns=self.WIFI_AND_VPN, default="Link 2 (wlp3s0): yes\n",
+                                    routes={"2606:4700:4700::1111": "wlp3s0"}), "warn")
+        self.assertIn("IPv6", self.detail)
+        self.assertIn("192.168.1.1", self.detail)
+
+    def test_leak_protection_leads_nowhere(self):
+        self.assertEqual(self.level(dns="Link 4 (ipv6leakintrf0): ::1\nLink 5 (proton0): 10.2.0.1\n",
+                                    domain="Link 4 (ipv6leakintrf0): ~.\nLink 5 (proton0): ~.\n"), "ok")
 
 
 class Files(Base):
@@ -168,6 +272,32 @@ class Places(Base):
         self.assertEqual([p["lat"] for p in places.all_places()], [41.0])
         places.forget()
         self.assertFalse(os.path.exists(places.PATH))
+
+    def test_forget_everything_leaves_nothing(self):
+        import backup
+        db_path, tiles = os.path.join(self.dir, "w.db"), os.path.join(self.dir, "tiles")
+        copy = os.path.join(self.dir, "copy.db")
+        os.makedirs(tiles)
+        places.learn(40.0, -74.0, [ap(1), ap(2)], "a")
+        self.conf.update(wd_home={"lat": 40.0}, safety_gw={"Hotel": "aa:bb"}, my_networks=["aa:bb"], lan_names={"aa:bb": "TV"},
+                         walk_spots=[{"ssid": "Hotel"}], headphones_seen={"x": 1}, accent="red",
+                         weather_place={"name": "Town", "lat": 40.0, "lon": -74.0})
+        real = wd.connect
+        db = real(db_path)
+        db.execute("INSERT INTO geocache VALUES('de:ad:be:ef:00:01',40.0,-74.0,1)")
+        db.commit()
+        db.close()
+        with mock.patch.object(wd, "DB_PATH", db_path), mock.patch.object(wd, "connect", lambda: real(db_path)), \
+                mock.patch.object(backup, "WARD_DB", db_path), mock.patch.object(backup, "WARD_COPY", copy):
+            backup.snapshot_wardrive_db()
+            self.assertEqual(stat.S_IMODE(os.stat(copy).st_mode), 0o600)
+            places.forget_everything(tiles)
+        self.assertEqual({k: v for k, v in self.conf.items() if v}, {"accent": "red"})
+        self.assertFalse(os.path.exists(copy) or os.path.exists(tiles) or os.path.exists(places.PATH))
+        for f in os.listdir(self.dir):
+            if f.startswith("w.db"):
+                with open(os.path.join(self.dir, f), "rb") as fh:
+                    self.assertNotIn(b"de:ad:be:ef:00:01", fh.read(), f)
 
     def test_damaged_file(self):
         os.makedirs(os.path.dirname(places.PATH))

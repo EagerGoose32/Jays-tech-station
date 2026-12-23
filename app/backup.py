@@ -20,7 +20,8 @@ LINKS_OK = {"ext4", "ext3", "btrfs", "xfs", "ntfs", "ntfs3", "f2fs"}
 SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/home", "/usr", "/var", "[SWAP]"}
 DEFAULT_SOURCES = ["Documents", "Desktop", "Pictures", "Music", "Videos", "Downloads", "cursed-controller", "ds4-hub",
                    ".thunderbird", ".config", ".local/share/jays-tech-station", ".local/share/wifi-hub",
-                   ".local/share/ds4-hub", ".kodi/userdata", ".var/app/me.timschneeberger.jdsp4linux"]
+                   ".local/share/ds4-hub", ".kodi/userdata", ".var/app/me.timschneeberger.jdsp4linux",
+                   ".local/share/easyeffects", ".var/app/com.github.wwmm.easyeffects"]
 EXCLUDES = [".cache/", "*.iso", "*.ISO", "node_modules/", ".gradle/", "__pycache__/", "Cache/", "Code Cache/",
             "GPUCache/", "CachedData/", "Crashpad/", "*.tmp", ".local/share/Trash/",
             ".local/share/jays-tech-station/app/", ".local/share/jays-tech-station/wardrive.db*", ".var/app/*/cache/"]
@@ -137,12 +138,14 @@ def snapshot_wardrive_db():
     if not os.path.exists(WARD_DB):
         return
     try:
+        os.close(os.open(WARD_COPY, os.O_WRONLY | os.O_CREAT, 0o600))
+        os.chmod(WARD_COPY, 0o600)  # it says where you've been, same as the real one
         src = sqlite3.connect(WARD_DB, timeout=10)
         dst = sqlite3.connect(WARD_COPY)
         src.backup(dst)
         dst.close()
         src.close()
-    except sqlite3.Error as e:
+    except (OSError, sqlite3.Error) as e:
         print("wardrive db copy:", e)
 
 

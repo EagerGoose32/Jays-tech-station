@@ -2,6 +2,24 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.24.0
+- Privacy opens on a new **Dashboard**: a score out of 100 for how private this PC is, what's worth fixing first, and how much each fix adds. What it can't check says so and stays out of the score
+- **Change Linux's own settings right there**: firewall, a made-up address on every Wi-Fi, keeping your PC's name from the network, "is the internet up?" checks, screen lock, screen-off time, lock on sleep, recent files, and closing your home folder to other accounts. Switch off to put it back
+- It also looks at: programs going around your VPN, leaks, open ports, usage reporters, microphone and camera, Flatpaks that can open all your files, drive encryption, and automatic login. It only looks, and nothing leaves the PC
+- What was on the Privacy page is now its **Going online** tab
+- Settings → **Password prompts**: "Don't ask for everyday settings". Tech Station still never runs as administrator, and still asks before erasing drives, reading network traffic or keys, installing things, starting Windows, or turning protection off
+- Audio: use **any equalizer app**, not just JamesDSP. Pick it under "Equalizer & effects". **Automatic** uses whichever one is open, or else the one you have installed
+- **Easy Effects** works like JamesDSP does: switch presets and turn effects on or off from here (it has no way to save a preset from outside, so that's done in Easy Effects)
+- Any other app in your menu can be picked too, and opened from here
+- Changing the output no longer pulls apps out of Easy Effects, and it says so if two effects apps are on at once
+- Backups: new backups include Easy Effects presets too
+- Fixed: the page froze for a moment when opening JamesDSP, and kept saying "Not running" after it had started
+- Fixed: **"Only while my VPN is on" trusted a VPN that leaks name lookups.** If the names of the sites you open are looked up outside the VPN, it no longer counts as on. Network safety shows it too, and says which server is hearing them
+- Fixed: **"Forget where I've been" left things behind**: routers by Wi-Fi name, networks you said are yours, names you gave devices, and signal walks. It takes those too now, and wipes old lookups so they can't be read back out of the file. Network safety will treat your router as new once
+- It also tells you that backups you made earlier still have those things
+- Fixed: making a backup left a copy of your wardriving database that other accounts on the same PC could read
+- Fixed: Network watch looked up device names even with Tech Station set to never go online
+
 ## 3.23.0
 - Scan Lab: **nameless Bluetooth devices get names** like "Apple device", "Android phone or tablet" or "Samsung device", going by what they broadcast
 - **Click anything** in Around you to read everything it's sending in plain words: who made it, what it can do, whether its address is real or made up, and the raw bytes. All from lists on your PC, nothing is looked up online

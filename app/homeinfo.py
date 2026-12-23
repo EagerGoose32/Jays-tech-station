@@ -20,7 +20,7 @@ ABOUT = {
     "crypto": "Lock files and messages with a key (PGP)",
     "toolbox": "Nmap, Wireshark and other testing tools",
     "wallet": "Make and keep crypto wallet keys, offline",
-    "privacy": "What this app sends, and a switch for each",
+    "privacy": "How private this PC is, and what this app sends",
     "audio": "Speakers, mic, volume and headphones",
     "mouse": "Speed, buttons and lights",
     "keyboard": "Lights, key changes and shortcuts",

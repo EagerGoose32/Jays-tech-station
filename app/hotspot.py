@@ -269,6 +269,7 @@ def start(c, pw=None):
              "802-11-wireless.band", band, "802-11-wireless.channel", str(ch),
              "802-11-wireless.hidden", "yes" if c["hidden"] else "no",
              "802-11-wireless.powersave", "2",
+             "802-11-wireless.cloned-mac-address", "permanent",  # "made-up address" is for joining, and trips some cards here
              "ipv4.method", "shared", "ipv6.method", "ignore", *sec, "wifi-sec.psk", pw]
     if exists():
         _nm("con", "down", CON, timeout=15)
