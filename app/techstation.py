@@ -32,10 +32,11 @@ except (ValueError, ImportError):
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
 import longterm  # noqa: E402
+import plainwords  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.19.0"
+VERSION = "3.20.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -161,7 +162,8 @@ class Window(Gtk.ApplicationWindow):
             self.results.remove(c)
         if not hits:
             row = Gtk.ListBoxRow(selectable=False, activatable=False)
-            row.add(ui.label(f"Nothing called '{q}'. Try a simpler word.", "dim", "small", wrap=True))
+            row.add(ui.label(plainwords.elsewhere(plainwords.words(q)) or f"Nothing called '{q}'. Try a simpler word.",
+                             "dim", "small", wrap=True))
             self.results.add(row)
         for e in hits:
             row = Gtk.ListBoxRow()

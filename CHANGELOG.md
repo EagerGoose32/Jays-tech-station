@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.20.0
+- **Search understands plain English.** "My computer is slow", "no sound" or "is someone on my network" now find the right page. Before, every word had to be on the page, so most real questions found nothing
+- Searching "wifi" also finds everything spelled "Wi-Fi"
+- Looking for printers or a virus scan? Search now says where that lives instead of finding nothing
+- Fixed: opening Settings forgot your "Open on" page if its add-on wasn't installed at the time
+
 ## 3.19.0
 - New **Privacy** page (under Security). See everything Tech Station may send, switch it off piece by piece, and see what went out since you opened it. One setting makes the whole app go online **only while your VPN is on**, or **never**
 - **It knows where you are without asking anyone.** Mark your spot once and it learns the Wi-Fi around it. From then on it recognises the place by itself, with nothing sent. Works for as many places as you like, and it notices when you're somewhere new instead of pretending you're at your saved spot
