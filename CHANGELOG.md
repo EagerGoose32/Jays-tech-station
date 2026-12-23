@@ -2,6 +2,17 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.15.0
+- Health → **Checkup**: a 3-minute diagnostic. Works the processor, memory and drive hard, checks every answer, and says in plain English whether the PC is stable, cool and up to speed. Results are kept, so you can compare
+- Repair kit: a checkup can go on a job report as before and after ("11°C cooler under load"), and it's on the toolkit stick too: `bash station-diag.sh --checkup`
+- Health → **Over time**: is cooling getting worse at the same work, are the fans working harder, and how fast are the drives wearing out, with a forecast. The drive part is a tiny once-a-day background job that only reads, and it's off until you switch it on
+- Health: **click any moment on a graph** to see which apps were busy and holding memory. Things that went wrong are marked on it
+- Health: warns you **before** memory runs out, with the biggest apps by name, and points out apps that keep growing
+- Health: says when the processor or graphics card is **being held back**, and whether that's heat, power, or your own setting
+
+## 3.14.1
+- Settings → Updates: says that a brand-new version can take about 5 minutes to show up, instead of insisting you have the newest
+
 ## 3.14.0
 - Health: **What went wrong** — the last 7 days from your PC's own logs, in plain English: apps closed because memory ran out, drive errors, overheating, graphics hiccups, crashes, services that didn't start, and times it went off without shutting down. Each says what to do about it, and you can clear them
 - Health: **temperature graph** of the last hour with the highest point, plus CPU and memory graphs under the new **Details** tab. Kept in memory only, while Tech Station runs

@@ -1,0 +1,22 @@
+[Unit]
+Description=Tech Station: note once a day how worn the built-in drives are (read-only)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/jays-tech-station-drivelog
+StateDirectory=jays-tech-station
+StateDirectoryMode=0755
+UMask=0022
+Nice=10
+# It asks drives a question and writes one file. Everything else is closed off.
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

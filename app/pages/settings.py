@@ -11,6 +11,7 @@ import sys
 from gi.repository import Gtk
 
 import layout
+import longterm
 import sysutil as su
 import ui
 import updates
@@ -25,13 +26,14 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
          ("ffmpeg", "Capture"), ("mpv", "Capture preview"), ("rsync", "Backups"), ("ufw", "Firewall"),
          ("timeshift", "System snapshots")]
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
-                ("scanlab", "Scan Lab: something spotted nearby"), ("update", "New version of Tech Station")]
+                ("scanlab", "Scan Lab: something spotted nearby"), ("memory", "Memory is almost full"),
+                ("update", "New version of Tech Station")]
 
 
 def data_places():
     return [("Settings", su.CONF_PATH), ("Wardriving database", os.path.join(su.HOME, ".local", "share", "jays-tech-station",
                                                                             "wardrive.db")),
-            ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
+            ("Health history", longterm.FILE), ("Job reports", su.repair_dir("Reports")), ("Drive rescues", su.repair_dir("Rescues")),
             ("Wipe certificates", su.repair_dir("Wipes")), ("Client diagnostics", su.repair_dir("Diagnostics")),
             ("Wardriving exports", os.path.join(su.HOME, "Documents", "Wardriving")),
             ("Captures", os.path.join(su.HOME, "Videos", "Capture")),
@@ -332,13 +334,16 @@ class SettingsPage(ui.Page):
         elif new:
             text = f"Version {new[0][0]} is out. You have {techstation.VERSION}."
         elif last:
-            text = f"You have the newest version ({techstation.VERSION}). Checked " + \
+            text = f"No newer version found. You have {techstation.VERSION}. Checked " + \
                 dt.datetime.fromtimestamp(last).strftime("%b %-d at %H:%M") + "."
         else:
             text = f"You have version {techstation.VERSION}. Not checked for a newer one yet."
         self.upd_l.set_text(text)
-        self.upd_notes.set_text("\n".join(f"{v}\n" + "\n".join(f"  • {n}" for n in notes) for v, notes in new[:5]))
-        self.upd_notes.set_visible(bool(new))
+        notes = "\n".join(f"{v}\n" + "\n".join(f"  • {n}" for n in what) for v, what in new[:5])
+        if not new and last and not problem:  # GitHub keeps handing out the old file for up to 5 minutes
+            notes = "Just released something? GitHub can take about 5 minutes to show it, so check again in a bit."
+        self.upd_notes.set_text(notes)
+        self.upd_notes.set_visible(bool(notes))
         self.upd_go.set_visible(bool(new))
 
     def check_now(self):

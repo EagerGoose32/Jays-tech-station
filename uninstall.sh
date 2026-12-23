@@ -33,9 +33,12 @@ if [[ -f /etc/udev/hwdb.d/70-jays-tech-station-keys.hwdb ]]; then   # key change
   echo "Your keys are back to normal."
 fi
 sudo systemctl disable jays-tech-station-restore.service 2>/dev/null || true
-sudo rm -f /etc/systemd/system/jays-tech-station-restore.service /etc/jays-tech-station/power.json
+sudo systemctl disable --now jays-tech-station-drivelog.timer 2>/dev/null || true
+sudo rm -f /etc/systemd/system/jays-tech-station-restore.service /etc/jays-tech-station/power.json \
+           /etc/systemd/system/jays-tech-station-drivelog.{service,timer} /usr/local/libexec/jays-tech-station-drivelog
+sudo rm -rf /var/lib/jays-tech-station
 sudo systemctl daemon-reload
 sudo rm -rf /run/jays-tech-station
 sudo udevadm control --reload-rules
-[[ "${1:-}" == "--all" ]] && rm -rf "$CONF"
+[[ "${1:-}" == "--all" ]] && rm -rf "$CONF" "$HOME/.local/share/jays-tech-station/health.json" "$HOME/.local/share/jays-tech-station/checkups"
 echo "Jay's Tech Station removed."

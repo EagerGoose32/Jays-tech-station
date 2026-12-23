@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+"""Tech Station's drive log: once a day, asks each built-in drive how worn it is and writes one line about it to
+/var/lib/jays-tech-station/drives.json, which anyone on this PC can read. That's all it does. It only reads the drives, takes
+no arguments, has no network (see the .service), and leaves sleeping hard drives asleep.
+
+Runs from jays-tech-station-drivelog.timer, and only if you switched it on: Health → Over time."""
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+
+OUT = "/var/lib/jays-tech-station/drives.json"
+KEEP = 1500  # days
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"}
+LIFE_LEFT = {"SSD_Life_Left", "Percent_Lifetime_Remain", "Media_Wearout_Indicator", "Wear_Leveling_Count", "Remaining_Lifetime_Perc"}
+
+
+def ask(*cmd):
+    try:
+        return json.loads(subprocess.run(cmd, capture_output=True, text=True, env=ENV, timeout=60).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def wear(j):
+    """[life left %, TB written, hours on, bad spots] from smartctl's answer, or None if it says nothing useful."""
+    hours = (j.get("power_on_time") or {}).get("hours")
+    nv = j.get("nvme_smart_health_information_log")
+    if nv:
+        used, units = nv.get("percentage_used"), nv.get("data_units_written")
+        return [None if used is None else max(0, 100 - used), None if units is None else round(units * 512000 / 1e12, 2), hours,
+                nv.get("media_errors") or 0]
+    life = tb = None
+    bad = 0
+    table = (j.get("ata_smart_attributes") or {}).get("table") or []
+    for a in table:
+        name, raw = a.get("name", ""), (a.get("raw") or {}).get("value") or 0
+        if name in LIFE_LEFT and life is None:
+            life = a.get("value")
+        elif name == "Total_LBAs_Written":
+            tb = round(raw * 512 / 1e12, 2)
+        elif a.get("id") in (5, 197, 198):  # moved, waiting to be moved, unreadable
+            bad += raw
+    return [life, tb, hours, bad] if table else None
+
+
+def main():
+    today = datetime.date.today().isoformat()
+    try:
+        with open(OUT) as f:
+            data = json.load(f)
+        data["drives"].items()
+    except (OSError, ValueError, KeyError, AttributeError):
+        data = {"drives": {}}
+    for d in ask("lsblk", "-J", "-d", "-o", "NAME,TYPE,TRAN,MODEL,SERIAL,ROTA").get("blockdevices", []):
+        name = d.get("name", "")
+        if d.get("type") != "disk" or d.get("tran") == "usb" or not re.fullmatch(r"sd[a-z]{1,2}|nvme\d+n\d+", name):
+            continue
+        row = wear(ask("smartctl", "-j", "-a", *([] if name.startswith("nvme") else ["-n", "standby"]), "/dev/" + name))
+        if row is None:
+            continue
+        # not the serial number itself: this file is readable by everyone on the PC
+        key = hashlib.sha256(f"{d.get('model')}|{d.get('serial')}".encode()).hexdigest()[:12]
+        it = data["drives"].setdefault(key, {"log": []})
+        it.update(model=(d.get("model") or name).strip(), name=name,
+                  kind="NVMe SSD" if name.startswith("nvme") else "Hard drive" if d.get("rota") else "SATA SSD")
+        it["log"] = ([r for r in it["log"] if r[0] != today] + [[today, *row]])[-KEEP:]
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT + ".tmp", "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.chmod(OUT + ".tmp", 0o644)
+    os.replace(OUT + ".tmp", OUT)
+    print(f"Noted {sum(it['log'][-1][0] == today for it in data['drives'].values())} drive(s).")
+
+
+if __name__ == "__main__":
+    main()

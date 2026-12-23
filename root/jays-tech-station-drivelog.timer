@@ -1,0 +1,10 @@
+[Unit]
+Description=Tech Station: daily drive wear note
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target

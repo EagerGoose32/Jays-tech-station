@@ -18,7 +18,7 @@ The pages are grouped the way they are in the sidebar. (You can drag them into y
 
 | Page | What it does |
 |---|---|
-| **Health** | **What went wrong** lately, in plain English, from your PC's own logs: apps closed because memory ran out, drive errors, overheating, crashes, services that didn't start, times it went off without shutting down, and what to do about each. Live CPU / GPU / drive temperatures with a **graph of the last hour**, plus fans, CPU, memory and the apps using the most RAM under **Details**. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
+| **Health** | **What went wrong** lately, in plain English, from your PC's own logs: apps closed because memory ran out, drive errors, overheating, crashes, services that didn't start, times it went off without shutting down, and what to do about each. Live CPU / GPU / drive temperatures with a **graph of the last hour**: click any moment to see which apps were behind it. Says when the processor or graphics card is **being held back** (heat, power, or your own setting), and **warns you before memory runs out**. **Over time**: is cooling getting worse, and how fast are the drives wearing out. **Checkup**: a 3-minute diagnostic that tells you if the PC is stable, cool and up to speed. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
 | **Drives** | Every drive with free space and health (SMART). For USB sticks: speed test, **fake-capacity check**, write an ISO, make a **Ventoy** multi-boot stick, format, **wipe with a certificate**, and **rescue a dying drive** (ddrescue, with a live map). |
 | **Backups** | Timeshift system snapshots, plus versioned file backups to any USB drive that run by themselves when you plug it in. |
 | **Power** | Power profile, CPU turbo and speed limits, screen-off / sleep / lid, battery health. |
@@ -28,11 +28,17 @@ The pages are grouped the way they are in the sidebar. (You can drag them into y
 
 <p>
   <img src="docs/screenshots/health.png" width="49%" alt="Health: what went wrong, and what to do about it">
-  <img src="docs/screenshots/health-details.png" width="49%" alt="Health details: CPU and memory over the last hour, sensors, memory hogs">
+  <img src="docs/screenshots/health-details.png" width="49%" alt="Health: which apps were behind a moment on the graph, sensors, and an app that keeps growing">
+</p>
+<p>
+  <img src="docs/screenshots/health-time.png" width="49%" alt="Health over time: cooling and drive wear, month to month">
+  <img src="docs/screenshots/health-checkup.png" width="49%" alt="The 3-minute checkup, compared with last month's">
 </p>
 <p>
   <img src="docs/screenshots/drives.png" width="49%" alt="Drives page">
 </p>
+
+More on Health: **[docs/health.md](docs/health.md)**.
 
 ### Wireless
 
@@ -128,7 +134,7 @@ More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch
 |---|---|
 | **Jobs** | For people who fix computers: a **jobs board** from check-in to pickup, **check-in sheet + claim ticket** (condition photos straight from your phone, drop-off terms, QR code), a **BitLocker check** before you touch anything, quotes and invoices with your **house-call rules** built in (free under X minutes / over $Y, still charged if declined), paid/unpaid, and a **guarantee countdown** that flags comebacks. |
 | **Customers** | Everyone you've worked for, their devices and jobs. Stored only on your PC. |
-| **Toolkit stick** | Your ISO library synced to a Ventoy stick, **checked for newer versions** (Linux Mint, Ubuntu, SystemRescue: downloaded from the official site and SHA-256 verified), and read-only **client diagnostics** (drives, battery, BitLocker, start-up time, startup apps, Defender/malware, activation, driver errors, blue screens) that give your report a **before & after**. |
+| **Toolkit stick** | Your ISO library synced to a Ventoy stick, **checked for newer versions** (Linux Mint, Ubuntu, SystemRescue: downloaded from the official site and SHA-256 verified), and read-only **client diagnostics** (drives, battery, BitLocker, start-up time, startup apps, Defender/malware, activation, driver errors, blue screens) that give your report a **before & after**. From a live Linux it can run the 3-minute checkup too (heat, speed, memory and processor errors). |
 | **Data transfer** | Old PC → new PC: pick the customer's user folder, copy, and **check every file** against the original. Leaves a file list and a "Data moved" section on the job report. |
 
 <p>
@@ -202,6 +208,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Restart into Windows** backs up Windows' boot settings before changing them, checks the change, and puts the original back if anything looks wrong. With BitLocker, the Safe Mode options refuse.
 - **Network watch** pausing/measuring is locked to networks you confirm you own (remembered by the router's MAC) and refuses on public/guest Wi‑Fi. It redirects traffic through this PC (ARP) only for the devices you pick, only on the local subnet, never the router or this PC, and puts everyone's ARP back when you stop. The **sniffer** only watches; it sends nothing. It only looks inside packets while "This is my own network" is switched on in its Packets tab; that switch is the only check, it stays how you left it, and what it reads is never saved. Doing either to a network you don't control is snooping and usually illegal.
 - **The Pentest tab is look‑only** and stays locked behind a checkbox where you confirm you own the systems or are allowed to test them — that box is the only gate and it stays how you left it. It scans ports, reads TLS certificates and reads Wi‑Fi security; it never logs in, guesses passwords or sends an exploit. Scanning "My public address" asks api.ipify.org what your address is; the other scans don't contact any outside service. Pointing a port scan at systems you don't own or have permission to test is illegal in most places, checkbox or not.
+- **Health reads, it doesn't change things.** It looks at this PC's own logs and sensors, and keeps each day's average temperatures on this PC. The **drive wear note** is a background job that runs as administrator (drives only answer to one), so it's off until you switch it on, can only read, and has no network. The **Checkup** works the PC hard for 3 minutes, writes and deletes one 256 MB file, and stops by itself if it gets too hot. Don't run it on a drive that's failing.
 - **OpenRGB** (keyboard lighting) only runs for this PC. If your OpenRGB can't be limited to this PC, Tech Station won't start it unless the firewall is on.
 - **Wardriving only listens.** It never joins, probes or attacks anything. Without GPS it can work out a rough spot from nearby routers: that sends *their* addresses (never names) to beaconDB, and to WiGLE if you've added your token. It's on by default; switch off **Look up Wi-Fi positions online** to keep it offline.
 - **Scan Lab only listens** too. In monitor mode it reads Wi-Fi announcements only; the kernel drops people's actual traffic before the app sees it, and the card goes back to normal when you stop. Its plane list is off until you switch it on, because it asks adsb.fi / adsb.lol over the internet (they see your IP address and a position rounded to about 1 km).

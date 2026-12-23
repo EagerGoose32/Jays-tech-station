@@ -100,6 +100,9 @@ sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-netmon" /usr/l
 sudo install -o root -g root -m 644 "$HERE/root/io.github.eagergoose32.jaystechstation.policy" \
   /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy
 sudo install -o root -g root -m 644 "$HERE/root/jays-tech-station-restore.service" /etc/systemd/system/jays-tech-station-restore.service
+# the daily drive-wear note: only put in place here. It stays off until you switch it on (Health → Over time)
+sudo install -o root -g root -m 755 "$HERE/root/jays-tech-station-drivelog" /usr/local/libexec/jays-tech-station-drivelog
+sudo install -o root -g root -m 644 "$HERE/root/jays-tech-station-drivelog.service" "$HERE/root/jays-tech-station-drivelog.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
 # let you change the settings of the mice Tech Station has drivers for
 IDS="$(/usr/bin/python3 - "$HERE/app" <<'PY' 2>/dev/null

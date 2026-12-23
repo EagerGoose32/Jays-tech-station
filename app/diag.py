@@ -126,6 +126,12 @@ def section_html(r):
         rows.append(("Antivirus", av + ("" if sec.get("defender_on") in (None, True) else " (Defender off)")))
         if sec.get("threats") is not None:
             rows.append(("Threats Defender has seen", str(sec["threats"])))
+    ck = r.get("checkup") or {}
+    if ck.get("cpu"):
+        n, bad = checkup_numbers(r), [f[1] for f in ck.get("findings") or [] if f[0] in ("bad", "warn")]
+        rows.append(("3-minute checkup", "; ".join(bad) if bad else "passed"))
+        if n["work_c"]:
+            rows.append(("Hottest under full load", f"{n['work_c']:.0f}°C"))
     tr = "".join(f"<tr><td>{e(k)}</td><td class=r>{e(str(v))}</td></tr>" for k, v in rows if v)
     when = (r.get("when") or "")[:16].replace("T", " ")
     return f"<h2>Hardware check</h2><p class=meta>Checked {e(when)}</p><table>{tr}</table>"
@@ -153,7 +159,15 @@ def metrics(r):
             "threats_active": _num(sec.get("active_threats")),
             "hottest": max([t["c"] for t in (r or {}).get("temps") or [] if isinstance(t.get("c"), (int, float))
                             and 0 < t["c"] < 130] or [0]) or None,
-            "activated": w.get("activated")}
+            "activated": w.get("activated"), **checkup_numbers(r)}
+
+
+def checkup_numbers(r):
+    """The 3-minute checkup's results, when the report has one."""
+    c = ((r or {}).get("checkup") or {}).get("cpu") or {}
+    reads = [d["read"] for d in ((r or {}).get("checkup") or {}).get("drives") or [] if d.get("read")]
+    return {"work_mbs": _num(c.get("mbs")), "work_c": _num(c.get("peak_c")), "work_drop": _num(c.get("drop_pct")),
+            "drive_mbs": max(reads) if reads else None}
 
 
 COMPARE = [  # key, label, unit, lower is better?
@@ -161,7 +175,12 @@ COMPARE = [  # key, label, unit, lower is better?
     ("free_c_gb", "Free space (C: drive)", " GB", False), ("temp_gb", "Junk/temp files", " GB", True),
     ("programs", "Installed programs", "", True), ("driver_errors", "Devices with driver problems", "", True),
     ("threats_active", "Active malware threats", "", True), ("hottest", "Hottest temperature", "°C", True),
+    ("work_mbs", "Processor speed score, flat out", "", False), ("work_c", "Hottest under full load", "°C", True),
+    ("work_drop", "Speed lost to heat and power limits", "%", True), ("drive_mbs", "Drive read speed", " MB/s", False),
 ]
+NOISE = {"work_mbs": 0.03, "drive_mbs": 0.10}  # two runs are never exactly equal: smaller changes than this are "same"
+CLOSE = {"work_c": 2, "work_drop": 3}
+WHOLE = ("boot_s", "startup", "programs", "driver_errors", "threats_active", "hottest", "work_mbs", "work_c", "work_drop", "drive_mbs")
 
 
 def compare(before, after):
@@ -172,9 +191,8 @@ def compare(before, after):
         x, y = a.get(key), b.get(key)
         if x is None or y is None:
             continue
-        fmt = (lambda v: f"{v:.0f}{unit}") if key in ("boot_s", "startup", "programs", "driver_errors",
-                                                       "threats_active", "hottest") else (lambda v: f"{v:.1f}{unit}")
-        verdict = "same" if abs(x - y) < 0.05 else ("better" if (y < x) == lower else "worse")
+        fmt = (lambda v: f"{v:.0f}{unit}") if key in WHOLE else (lambda v: f"{v:.1f}{unit}")
+        verdict = "same" if abs(x - y) < max(0.05, NOISE.get(key, 0) * x, CLOSE.get(key, 0)) else ("better" if (y < x) == lower else "worse")
         rows.append((lab, fmt(x), fmt(y), verdict))
     if a.get("activated") is False and b.get("activated"):
         rows.append(("Windows activation", "not activated", "activated", "better"))
@@ -205,4 +223,8 @@ def headline(before, after):
         bits.append(f"{b['free_c_gb'] - a['free_c_gb']:.1f} GB freed")
     if a["threats_active"] and not b["threats_active"]:
         bits.append("malware removed")
+    if a["work_c"] and b["work_c"] and a["work_c"] - b["work_c"] >= 4:
+        bits.append(f"{a['work_c'] - b['work_c']:.0f}°C cooler under load")
+    if a["work_mbs"] and b["work_mbs"] and b["work_mbs"] >= a["work_mbs"] * 1.05:
+        bits.append(f"{100 * (b['work_mbs'] / a['work_mbs'] - 1):.0f}% faster under load")
     return (bits[0][:1].upper() + bits[0][1:] + (", " + ", ".join(bits[1:]) if bits[1:] else "") + ".") if bits else ""
