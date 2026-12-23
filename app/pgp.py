@@ -73,12 +73,12 @@ def fingerprints_with_secret():
 
 # ------------------------------------------------------------------ text crypto (passphrase handled by gpg's own dialog)
 def encrypt(text, recipients, sign_as=None):
-    cmd = [_gpg(), "--armor", "--batch", "--yes", "--trust-model", "always", "--encrypt"]
+    cmd = [_gpg(), "--armor", "--batch", "--yes", "--trust-model", "always"]
     for r in recipients:
         cmd += ["--recipient", r]
     if sign_as:
-        cmd = cmd[:-1] + ["--local-user", sign_as, "--sign", "--encrypt"]
-    return _io(cmd, text)
+        cmd += ["--local-user", sign_as, "--sign"]
+    return _io(cmd + ["--encrypt"], text)
 
 
 def decrypt(text):
@@ -109,10 +109,40 @@ def _io(cmd, text):
 
 # ------------------------------------------------------------------ making / moving keys
 def generate(name, email, kind="default", expire="2y"):
-    """Make a new key pair. No --batch, so gpg's own dialog asks for the passphrase — we never see it."""
+    """Make a new key pair. Returns (ok, message). --batch stops gpg looking for a terminal (an app opened from the
+    menu hasn't got one). The passphrase still comes from gpg's own dialog — we never see it."""
     uid = userid(name, email)
-    rc, out, err = su.run([_gpg(), "--quick-generate-key", uid, kind, "default", expire], timeout=600)
-    return rc == 0, (err or out).strip().splitlines()[-1] if (err or out).strip() else ("Key created." if rc == 0 else "Failed.")
+    if kind == "default":
+        cmd, recipe = [_gpg(), "--batch", "--quick-generate-key", uid, "default", "default", expire], None
+    else:  # the quick way makes an RSA key that can only sign, so spell out both halves
+        cmd, recipe = [_gpg(), "--batch", "--full-generate-key"], rsa_recipe(name, email, kind, expire)
+    rc, out, err = su.run(cmd, input=recipe, timeout=600)
+    if rc == 0:
+        return True, f"Key created for {uid}."
+    return False, _why(err or out)
+
+
+def rsa_recipe(name, email, kind="rsa4096", expire="2y"):
+    """gpg's unattended key recipe: one RSA key to sign with, and one to encrypt to. Pure."""
+    bits = kind.removeprefix("rsa")
+    one_line = " ".join(userid(name, "").split())  # a line break would start a new instruction
+    lines = ["Key-Type: RSA", f"Key-Length: {bits}", "Key-Usage: sign",
+             "Subkey-Type: RSA", f"Subkey-Length: {bits}", "Subkey-Usage: encrypt", f"Name-Real: {one_line}"]
+    if email.strip():
+        lines.append(f"Name-Email: {email.strip()}")
+    return "\n".join(lines + [f"Expire-Date: {expire}", "%commit", ""])
+
+
+def _why(err):
+    """gpg's complaint in plain English where we know it, else its last line. Pure."""
+    low = err.lower()
+    if "cancel" in low:
+        return "Cancelled, no key was made."
+    if "already exists" in low:
+        return "You already have a key with that name and email."
+    if "inappropriate ioctl" in low or "no pinentry" in low:
+        return "gpg couldn't open its passphrase window. Try: sudo apt install pinentry-gnome3"
+    return (err.strip() or "gpg couldn't make the key.").splitlines()[-1]
 
 
 def export_public(keyid):
