@@ -272,7 +272,7 @@ class AudioPage(ui.Page):
         bt = {(c.get("properties") or {}).get("api.bluez5.address"): c
               for c in cards if str(c.get("name", "")).startswith("bluez_card.")}
         if sinks:
-            grid = Gtk.Grid(column_spacing=24, row_spacing=8)
+            grid = Gtk.Grid(column_spacing=48, row_spacing=8, halign=Gtk.Align.START)  # stay together on wide screens
             for col, head in enumerate(("Output", "Codec", "Format")):
                 grid.attach(ui.label(head, "dim", "small"), col, 0, 1, 1)
             for n, s in enumerate(sinks, 1):
@@ -307,7 +307,6 @@ class AudioPage(ui.Page):
         if others:
             names.append(ui.label("Also supports " + ", ".join(others), "dim", "small", wrap=True))
         title.pack_start(ui.vbox(*names, gap=0), True, True, 0)
-        title.set_hexpand(True)
         cell = ui.vbox(ui.label(codec, "b" if s["name"].startswith("bluez_") else "dim"), gap=0)
         if note:
             cell.pack_start(ui.label(note, "dim", "small"), False, False, 0)
