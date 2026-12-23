@@ -109,7 +109,7 @@ class SettingsPage(ui.Page):
                                     "Closing the window hides it instead of quitting, so hotspot, backups and "
                                     "wardriving keep going."), False, False, 0)
         self.start_page = ui.combo([("last", "The page you were on last")], su.conf_get("start_page", "last"),
-                                   lambda v: su.conf_set("start_page", v))
+                                   lambda v: self._loading or su.conf_set("start_page", v))
         x.pack_start(ui.setting_row("Open on", self.start_page), False, False, 0)
         b.pack_start(c, False, False, 0)
 
