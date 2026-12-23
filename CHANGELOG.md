@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.14.1
+- Settings → Updates: says that a brand-new version can take about 5 minutes to show up, instead of insisting you have the newest
+
 ## 3.14.0
 - Health: **What went wrong** — the last 7 days from your PC's own logs, in plain English: apps closed because memory ran out, drive errors, overheating, graphics hiccups, crashes, services that didn't start, and times it went off without shutting down. Each says what to do about it, and you can clear them
 - Health: **temperature graph** of the last hour with the highest point, plus CPU and memory graphs under the new **Details** tab. Kept in memory only, while Tech Station runs
