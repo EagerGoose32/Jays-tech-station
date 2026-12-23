@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.12.1
+- Sidebar: a new **Security** category (Network watch, Packet sniffer, Pentest, Safety check, Crypto, Toolbox), split out of the crowded Wireless list. Your own arrangement is kept; only pages still in their default spot move
+- Distinct icons for the Crypto and Safety tabs
+
 ## 3.12.0
 - New **Crypto (PGP)** tab: encrypt, decrypt, sign and verify text, and manage your keys (make, import, export, delete) — a friendly face on GnuPG. Your passphrase stays between you and gpg
 - New **Toolbox** tab: see which security tools are installed (Nmap, Wireshark, tcpdump, Aircrack-ng, John the Ripper, Hashcat, GnuPG), launch them, check for updates and install or reinstall them

@@ -11,7 +11,7 @@ ICON = {"ok": ("✔", "ok"), "info": ("ℹ", "dim"), "warn": ("⚠", "warnc"), "
 class SafetyPage(ui.Page):
     id = "safety"
     title = "Safety check"
-    icon = "security-high"
+    icon = "security-medium"
     poll_ms = 60000
 
     def __init__(self, app):

@@ -19,7 +19,7 @@ def _date(v):
 class CryptoPage(ui.Page):
     id = "crypto"
     title = "Crypto"
-    icon = "security-high"
+    icon = "application-certificate"
 
     def __init__(self, app):
         super().__init__(app)

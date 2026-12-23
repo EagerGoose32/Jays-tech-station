@@ -8,22 +8,25 @@ import sysutil as su
 DEFAULT = [
     {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "graphics", "display",
                                                  "boot"]},
-    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "netwatch", "sniffer", "pentest", "crypto", "toolbox", "wardrive",
-                                                     "scanlab", "safety", "channels"]},
+    {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "keys", "wardrive", "scanlab",
+                                                     "channels"]},
+    {"id": "security", "name": "Security", "pages": ["netwatch", "sniffer", "pentest", "safety", "crypto",
+                                                     "toolbox"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
                                                    "watch", "quest"]},
     {"id": "androiddev", "name": "Android dev", "pages": ["androiddev", "devlogs", "devapp", "devtools"]},
     {"id": "work", "name": "Repair kit", "pages": ["jobs", "customers", "repairkit", "transfer"]},
     {"id": "hub", "name": "Tech Station", "pages": ["settings"]},
 ]
-REVISION = 3  # bump when DEFAULT moves pages between categories, and teach _migrate about it
+REVISION = 4  # bump when DEFAULT moves pages between categories, and teach _migrate about it
 HOME_OF = {p: g["id"] for g in DEFAULT for p in g["pages"]}  # where a page lives by default
 NEVER_HIDE = {"settings"}  # so you can always get back to un-hide things
 MAX_NAME = 24
 
 
 def _migrate(stored):
-    """Tech Station 3.2 reshuffled the sidebar: Phone, Watch and VR Headset into Devices, Phone Keys into
+    """Tech Station 3.12 split a Security category out of Wireless (Network watch, Packet sniffer, Pentest,
+    Safety check, Crypto, Toolbox). Earlier, 3.2 reshuffled the sidebar: Phone, Watch and VR Headset into Devices, Phone Keys into
     Wireless, and Android dev got its own category. Move pages only if they're still where the old
     default put them (anything you moved yourself stays put)."""
     groups = {g.get("id"): g for g in stored if isinstance(g, dict)}
@@ -33,6 +36,15 @@ def _migrate(stored):
             + ["transfer"]
         if work.get("name") == "Work":
             work["name"] = "Repair kit"
+    if "security" not in groups:  # 3.12: a Security category split out of Wireless
+        wl = groups.get("wireless")
+        sec = {"id": "security", "name": "Security", "pages": []}
+        for pid in ("netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox"):
+            if wl and pid in wl.get("pages", []):
+                wl["pages"].remove(pid)
+                sec["pages"].append(pid)
+        stored.insert((stored.index(wl) + 1) if wl in stored else len(stored), sec)
+        groups["security"] = sec
     old = groups.get("phonevr")
     if old is None:
         return stored
