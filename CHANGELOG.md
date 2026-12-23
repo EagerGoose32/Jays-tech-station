@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.12.0
+- New **Crypto (PGP)** tab: encrypt, decrypt, sign and verify text, and manage your keys (make, import, export, delete) — a friendly face on GnuPG. Your passphrase stays between you and gpg
+- New **Toolbox** tab: see which security tools are installed (Nmap, Wireshark, tcpdump, Aircrack-ng, John the Ripper, Hashcat, GnuPG), launch them, check for updates and install or reinstall them
+
 ## 3.11.0
 - New **Pentest** tab (Wireless): scan your own network for open ports and risky/plaintext services, check any site or device's TLS certificate and encryption, and read your Wi-Fi's security. Look-only — it connects and reads, never logs in or attacks. Locked behind one box: you confirm you own the systems or are allowed to test them
 - Packet sniffer: **open a saved .pcap** in the Packets tab

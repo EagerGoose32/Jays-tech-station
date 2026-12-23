@@ -49,6 +49,7 @@ to a shell:
   wifi-monitor-off IFACE           put a card stuck in monitor mode back to normal
   net-set IP watch|pause|throttle [KBPS]   manage one device (writes the control file)
   net-clear                        stop managing every device
+  tool-install PKG [reinstall]     apt-get install (or --reinstall) one of a fixed list of security tools
   timeshift-list                   list system snapshots
   timeshift-create COMMENT         take a system snapshot now
 Drive actions only ever touch a USB disk whose path, serial and exact size all
@@ -66,6 +67,8 @@ import sys
 PSTATE = "/sys/devices/system/cpu/intel_pstate"
 SAVE_DIR = "/etc/jays-tech-station"
 NETMON = "/usr/local/libexec/jays-tech-station-netmon"
+# the ONLY packages this helper will ever install — must match app/tools.py INSTALLABLE
+TOOL_PKGS = {"aircrack-ng", "gnupg", "hashcat", "john", "johnny", "nmap", "tcpdump", "wireshark", "zenmap"}
 RUN_DIR = "/run/jays-tech-station"
 SAVE = f"{SAVE_DIR}/power.json"
 EPP = {"default", "performance", "balance_performance", "balance_power", "power"}
@@ -1047,6 +1050,16 @@ def main(argv):
         ctl = os.path.join(RUN_DIR, "netwatch.json")
         write(ctl, "{}")
         print("Not managing any devices.")
+
+    elif verb == "tool-install" and len(args) in (1, 2) and args[0] in TOOL_PKGS and args[1:] in ([], ["reinstall"]):
+        cmd = ["apt-get", "install", "-y"] + (["--reinstall"] if args[1:] == ["reinstall"] else []) + [args[0]]
+        print(f"Running: {' '.join(cmd)}", flush=True)
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
+        for line in p.stdout:
+            if line.strip():
+                print(line.rstrip(), flush=True)
+        rc = p.wait()
+        die(f"apt couldn't finish ({rc}).") if rc != 0 else print(f"{args[0]} is ready.")
 
     elif verb == "timeshift-list" and not args:
         p = run("timeshift", "--list", "--scripted", check=False)
