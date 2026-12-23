@@ -9,6 +9,7 @@ import json
 import math
 import os
 import secrets
+import shutil
 import threading
 import time
 
@@ -109,6 +110,32 @@ def all_places():
     with _lock:
         return [{"id": i, "lat": p["lat"], "lon": p["lon"], "routers": len(p["aps"]), "last": p["last"], "how": p.get("how", "")}
                 for i, p in enumerate(_load()["places"])]
+
+
+# Settings that say where you've been: your spot, routers by Wi-Fi name, networks you called yours, signal walks, names you
+# gave devices, and where your headphones were. A new setting like that belongs here too.
+TRACES = {"wd_home": None, "safety_gw": {}, "my_networks": [], "walk_spots": [], "lan_names": {}, "headphones_seen": {}}
+
+
+def forget_everything(tiles):
+    """All of it: places, TRACES, remembered lookups, the backup's leftover database copy, and map pictures (`tiles`)."""
+    import backup
+    import wardrive as wd
+    forget()
+    for key, empty in TRACES.items():
+        su.conf_set(key, empty)
+    if os.path.exists(wd.DB_PATH):
+        db = wd.connect()
+        try:
+            db.execute("PRAGMA secure_delete=ON")  # overwrite it, or it can still be read out of the file
+            db.execute("DELETE FROM geocache")
+            db.commit()
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            db.close()
+    if os.path.exists(backup.WARD_COPY):
+        os.remove(backup.WARD_COPY)  # the next backup makes a new one
+    shutil.rmtree(tiles, ignore_errors=True)
 
 
 def forget(lat=None, lon=None):

@@ -137,12 +137,14 @@ def snapshot_wardrive_db():
     if not os.path.exists(WARD_DB):
         return
     try:
+        os.close(os.open(WARD_COPY, os.O_WRONLY | os.O_CREAT, 0o600))
+        os.chmod(WARD_COPY, 0o600)  # it says where you've been, same as the real one
         src = sqlite3.connect(WARD_DB, timeout=10)
         dst = sqlite3.connect(WARD_COPY)
         src.backup(dst)
         dst.close()
         src.close()
-    except sqlite3.Error as e:
+    except (OSError, sqlite3.Error) as e:
         print("wardrive db copy:", e)
 
 

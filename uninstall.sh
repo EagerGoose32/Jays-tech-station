@@ -22,6 +22,13 @@ if [[ -f /etc/jays-tech-station/windows-safeboot.json ]]; then   # don't leave W
 fi
 PIDF="$HOME/.cache/jays-tech-station/openrgb.pid"   # the OpenRGB Tech Station started (OpenRGB itself stays installed)
 [[ -f "$PIDF" ]] && kill -- -"$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"
+sudo rm -f /etc/polkit-1/rules.d/49-jays-tech-station-everyday.rules \
+           /etc/polkit-1/localauthority/50-local.d/49-jays-tech-station-everyday.pkla \
+           /etc/jays-tech-station/everyday /usr/local/libexec/jays-tech-station-everyday
+if ls /etc/NetworkManager/conf.d/90-jays-tech-station-*.conf >/dev/null 2>&1; then   # network settings from the Privacy page
+  sudo rm -f /etc/NetworkManager/conf.d/90-jays-tech-station-*.conf
+  sudo nmcli general reload conf || true
+fi
 sudo rm -f /usr/local/libexec/jays-tech-station-helper \
            /usr/local/libexec/jays-tech-station-netmon \
            /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy \

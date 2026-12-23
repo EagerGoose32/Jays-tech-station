@@ -517,7 +517,7 @@ class WifiScanner:
         if self.use_root and os.path.exists(su.HELPER):
             self.mode = "root"
             try:
-                self.proc = subprocess.Popen(["pkexec", su.HELPER, "wifi-scan", self.iface, str(self.interval)],
+                self.proc = subprocess.Popen(su.as_root("wifi-scan", self.iface, str(self.interval)),
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                              errors="replace", bufsize=1)
                 buf, inside = [], False

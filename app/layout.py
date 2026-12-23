@@ -22,6 +22,7 @@ TABS = {
     "display": ("Display & graphics", [("display", "Display"), ("graphics", "Graphics")]),
     "androiddev": ("Android dev", [("androiddev", "Build & install"), ("devlogs", "Logs & crashes"),
                                    ("devapp", "App inspector"), ("devtools", "Device tools")]),
+    "privacy": ("Privacy", [("privacy", "Dashboard"), ("online", "Going online")]),
     "jobs": ("Jobs", [("jobs", "Jobs"), ("customers", "Customers")]),
 }
 INSIDE = {p: spot for spot, (_t, parts) in TABS.items() for p, _l in parts if p != spot}

@@ -36,6 +36,9 @@ WORDS = {
     "capture": "xbox hdmi record recording replay clip obs stream capture card screenshot hdcp",
     "phone": "adb android samsung pixel debloat bloat mirror scrcpy photos apk",
     "keys": "phone keys keyboard remote touchpad pin receiver phone keyboard",
+    "privacy": "privacy private score audit dashboard leaks lock screen firewall mac address hostname camera microphone encryption "
+               "recent files thumbnails telemetry flatpak permissions vpn",
+    "online": "privacy online internet offline requests what went out location places forget vpn only",
     "safety": "safe safety check vpn public wifi hotel cafe dorm dns hijack firewall ufw evil twin portal login mac address spoofing",
     "channels": "channel channels planner congestion crowded wifi channel 2.4 5ghz 6ghz hotspot signal walk best spot",
     "boot": "restart reboot windows safe mode bios uefi boot dual boot no networking",

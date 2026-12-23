@@ -1,5 +1,6 @@
 """The one door to the internet. Every request Tech Station makes itself goes through urlopen() here, so one setting can
-shut it, and the Privacy page can show what went out. tests/test_privacy.py fails if any other file opens its own.
+shut it, and the Privacy page can show what went out. The few that can't use it (name lookups, port scans) ask why_not() or
+check_host() first. tests/test_privacy.py fails if any other file opens its own.
 
 It's a promise about this app, not a firewall: links open in your browser, "Update now" and add-on installs run in a
 terminal, and other programs do what they like. No windows in here."""
@@ -26,7 +27,8 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "wigle": ("WiGLE account", "WiGLE", "Your runs and token, when you press Upload or Load my stats.", None, None),
     "downloads": ("Rescue disk downloads", "Linux Mint, Ubuntu, SystemRescue", "Which file you want.", None, None),
     "scan": ("Security scan", "The site you type, or ipify for your public address", "A normal connection.", None, None),
-    "dns": ("DNS honesty test", "Your network's DNS", "One made-up name, while Network safety is open.", None, None),
+    "dns": ("Name lookups", "Your DNS server", "One made-up name while Network safety is open, and the local addresses of devices "
+            "around you when Network watch asks what they're called.", None, None),
 }
 LOG = deque(maxlen=100)  # in memory only: a record of your lookups on disk would be one more thing to leak
 _lock = threading.Lock()
