@@ -165,6 +165,7 @@ class MapView(Gtk.DrawingArea):
         self.on_pick = on_pick
         self.on_menu = on_menu  # right-click: on_menu(lat, lon, event)
         self.ask = None         # while set, the next click gives its place to ask(lat, lon) instead of picking a dot
+        self.banner = None      # (big line, small line) across the top of the map
         self.style = style
         self.tiles = _Tiles(style, self.queue_draw)
         self._drag = None
@@ -201,6 +202,21 @@ class MapView(Gtk.DrawingArea):
         if follow and self.me:
             self.center_on(lat, lon)
         self.queue_draw()
+
+    def ask_place(self, fn):
+        """The next click gives its place to fn(lat, lon). It says so on the map itself. None = never mind."""
+        self.ask = fn
+        self.say("Click where you are", "Scroll to zoom, drag to move") if fn else self.say(None)
+        win = self.get_window()
+        if win:
+            win.set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "crosshair") if fn else None)
+
+    def say(self, big, small="", secs=0):
+        """A message on the map, for some seconds or until the next one."""
+        b = self.banner = (big, small) if big else None
+        self.queue_draw()
+        if secs:
+            GLib.timeout_add_seconds(secs, lambda: (self.banner is b and self.say(None), False)[1])
 
     def center_on(self, lat, lon, z=None):
         if z is not None:
@@ -327,7 +343,25 @@ class MapView(Gtk.DrawingArea):
         cr.set_source_rgba(0.85, 0.82, 0.86, 0.9)
         cr.move_to(14, 22)
         cr.show_text(f"z {self.z}")
+        if self.banner:
+            self._draw_banner(cr, w)
         return False
+
+    def _draw_banner(self, cr, w):
+        lines = [(t, size, y) for t, size, y in zip(self.banner, (17, 12), (27, 46)) if t]
+        high = 58 if len(lines) > 1 else 40
+        cr.set_source_rgba(0.78, 0.13, 0.17, 0.95)
+        wide = 0
+        for t, size, _y in lines:
+            cr.set_font_size(size)
+            wide = max(wide, cr.text_extents(t).x_advance)
+        cr.rectangle((w - wide) / 2 - 22, 10, wide + 44, high)
+        cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        for t, size, y in lines:
+            cr.set_font_size(size)
+            cr.move_to((w - cr.text_extents(t).x_advance) / 2, 10 + y)
+            cr.show_text(t)
 
     # ------------------------------------------------------------ input
     def _at(self, ev):
@@ -347,7 +381,7 @@ class MapView(Gtk.DrawingArea):
         if self._drag:
             x0, y0, cx, cy, moved = self._drag
             dx, dy = ev.x - x0, ev.y - y0
-            if moved or abs(dx) + abs(dy) > 4:
+            if moved or abs(dx) + abs(dy) > (12 if self.ask else 4):  # a wobbly click still counts when you're marking a place
                 self._drag = (x0, y0, cx, cy, True)
                 self.cx, self.cy = cx - dx, cy - dy
                 self.queue_draw()
@@ -356,8 +390,9 @@ class MapView(Gtk.DrawingArea):
     def _release(self, _w, ev):
         if self._drag and not self._drag[4]:
             if self.ask:
-                ask, self.ask = self.ask, None
-                ask(*self._at(ev))
+                ask, where = self.ask, self._at(ev)
+                self.ask_place(None)
+                ask(*where)
             else:
                 self._pick(ev.x, ev.y)
         self._drag = None

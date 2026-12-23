@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.25.1
+- Fixed: **"Set my spot" looked like it did nothing** in Scan Lab. It was waiting for you to click the map, but only said so in small print below it, often off-screen. Now it scrolls to the map, zooms in on where it thinks you are, and says "Click where you are" across the top. It tells you when it's saved, too
+- Fixed: a click with a slightly shaky mouse counted as dragging the map, so your spot wasn't saved
+- Hidden Wi-Fi is matched to its router in more cases, like when the router changes the start of the address too
+
 ## 3.25.0
 - Scan Lab: the **Full list names things too**. It said "(no name)" for everything the By type view already had a name for. Wardriving's live list does the same now
 - **Click a row in the Full list** to read what it's sending, like in By type

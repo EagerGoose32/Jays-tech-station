@@ -85,6 +85,14 @@ def _split(mac):
     return mac[:15], int(mac[15:17], 16)
 
 
+def _twin(a, b):
+    """Routers also make up an address for an extra network by flipping bits near the front: bc:af:6e:5b:82:57 and
+    be:af:6e:7b:82:57. One of them is marked as made up, the maker's part otherwise matches, and so does the end."""
+    x, y = (bytes.fromhex(m.replace(":", "")) for m in (a, b))
+    return (bool((x[0] ^ y[0]) & 2) and x[1:3] == y[1:3] and x[4:] == y[4:] and bin(x[3] ^ y[3]).count("1") <= 1
+            and not (x[0] ^ y[0]) & 1)
+
+
 def sibling(n, named):
     """A hidden network is often one more signal from a box that also has a named one: same address but for the last
     bit, on the same channel. named = [(first five parts, last part, channel, name)]. Returns that name, or ""."""
@@ -94,7 +102,9 @@ def sibling(n, named):
         return ""
     near = [(abs(l - last), name) for h, l, ch, name in named
             if h == head and ch == n.get("channel") and 0 < abs(l - last) <= 8]
-    return min(near)[1] if near else ""
+    if near:
+        return min(near)[1]
+    return next((name for h, l, ch, name in named if ch == n.get("channel") and _twin(n["mac"], f"{h}{l:02x}")), "")
 
 
 def named_boxes(rows):

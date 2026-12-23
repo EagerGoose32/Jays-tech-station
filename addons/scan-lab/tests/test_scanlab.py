@@ -361,6 +361,15 @@ class Sorting(unittest.TestCase):
         self.assertIn("2 signals · 5 GHz ch 36, 48", got["wifi"][0]["sub"])
         self.assertEqual(sorted(r["box"] for r in got["hidden"]), ["", "Inn"])  # the other one is on another channel
 
+    def test_hidden_twin_with_a_changed_front(self):
+        named = so.named_boxes([(self.net("Moms", "bc:af:6e:5b:82:57"), None)])
+        look = lambda mac, ch=36: so.sibling(self.net("", mac, ch=ch), named)  # noqa: E731
+        self.assertEqual(look("be:af:6e:7b:82:57"), "Moms")
+        self.assertEqual(look("be:af:6e:7b:82:57", 40), "")   # another channel
+        self.assertEqual(look("be:af:6e:7b:82:99"), "")       # another end
+        self.assertEqual(look("be:aa:6e:7b:82:57"), "")       # another maker
+        self.assertEqual(look("bc:af:6e:7b:82:57"), "")       # both are real addresses, so two different routers
+
     def test_a_name_you_gave_gets_its_own_row(self):
         a, b = self.net("Inn", "00:19:92:00:00:0a"), dict(self.net("Inn", "00:19:92:00:01:0a"), called="Lobby box")
         got = so.Sorter().sort([(a, None), (b, None)], now=100)["wifi"]
