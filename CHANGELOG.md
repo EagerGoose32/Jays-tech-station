@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.25.0
+- Scan Lab: the **Full list names things too**. It said "(no name)" for everything the By type view already had a name for. Wardriving's live list does the same now
+- **Click a row in the Full list** to read what it's sending, like in By type
+- **Name it yourself**: a "Name it" button on anything whose address stays put (or double-click it in the Full list). Only you see it, it's kept on this PC, and "Forget where I've been" clears it. Phones and most trackers change address every few minutes, so a name can't stick to those
+- A device that gives no name but does say what it is gets called that: "Samsung TV or streamer" instead of "Samsung device"
+- Hidden Wi-Fi in the Full list says which named network it seems to share a router with
+- The Maker column shows who made it even when the address is made up, if the device says so
+
 ## 3.24.0
 - Privacy opens on a new **Dashboard**: a score out of 100 for how private this PC is, what's worth fixing first, and how much each fix adds. What it can't check says so and stays out of the score
 - **Change Linux's own settings right there**: firewall, a made-up address on every Wi-Fi, keeping your PC's name from the network, "is the internet up?" checks, screen lock, screen-off time, lock on sleep, recent files, and closing your home folder to other accounts. Switch off to put it back

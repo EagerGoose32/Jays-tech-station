@@ -7,6 +7,8 @@ import time
 
 from gi.repository import GLib, GObject, Gtk, Pango
 
+import broadcast as bc
+import devnames as dn
 import mapview
 import places
 import privacy
@@ -207,14 +209,14 @@ class ScanLabPage(ui.Page):
         for w in (self.a_all, self.a_empty):
             row.pack_end(ui.hideable(w), False, False, 0)
         outer.pack_start(row, False, False, 0)
-        self.groups = ui.hideable(gr.Groups())
+        self.groups = ui.hideable(gr.Groups(on_named=again))
         outer.pack_start(self.groups, False, False, 0)
         box, b = ui.card(None)
         self.a_box = box
         outer.pack_start(box, False, False, 0)
         # rank (flagged first, then signal), flag, flag colour, signal, dBm text, name, address, maker, where, security,
-        # security colour, type
-        self.a_store = Gtk.ListStore(float, str, str, int, str, str, str, str, str, str, str, str)
+        # security colour, type, the type's short code
+        self.a_store = Gtk.ListStore(float, str, str, int, str, str, str, str, str, str, str, str, str)
         tv = self.a_view = Gtk.TreeView(model=self.a_store)
 
         def col(title, cell, sort=None, expand=False, width=0, **attrs):
@@ -240,8 +242,42 @@ class ScanLabPage(ui.Page):
         self.a_scroll.set_size_request(-1, 460)
         self.a_scroll.add(tv)
         b.pack_start(self.a_scroll, False, False, 0)
+        # what the row you clicked is sending
+        self.a_pick, self.a_rows, self.a_filling = None, {}, False
+        self.a_text = ui.label("Click a row to read what it's sending. Double-click to name it.", "dim", "small", wrap=True, sel=True)
+        self.a_name = ui.hideable(ui.button("Name it", self._name_picked))
+        self.a_name.set_valign(Gtk.Align.START)
+        row = Gtk.Box(spacing=12)
+        row.pack_start(self.a_text, True, True, 0)
+        row.pack_end(self.a_name, False, False, 0)
+        b.pack_start(row, False, False, 0)
+        tv.get_selection().connect("changed", self._around_picked)
+        tv.connect("row-activated", lambda *_: self._name_picked())
         ui.hideable(box)
         return outer
+
+    def _around_picked(self, sel):
+        if self.a_filling:
+            return
+        model, it = sel.get_selected()
+        self.a_pick = (model[it][6], model[it][12]) if it else None
+        self._around_info()
+
+    def _around_info(self):
+        n = self.a_rows.get(self.a_pick)
+        self.a_name.set_visible(bool(n))
+        if not n:
+            return self.a_text.set_text("It's gone quiet. Click another row to read what it's sending." if self.a_pick else
+                                        "Click a row to read what it's sending. Double-click to name it.")
+        gr.name_button(self.a_name, n)
+        text = "\n".join(f"{k}: {v}" for k, v in bc.explain(n)) or "Nothing more to read."
+        if self.a_text.get_text() != text and not any(self.a_text.get_selection_bounds() or ()):
+            self.a_text.set_text(text)
+
+    def _name_picked(self):
+        n = self.a_rows.get(self.a_pick)
+        if n:
+            gr.ask_name(self.app.win, n, lambda: self._redraw(force=True))
 
     def _groups_all(self):
         self.groups.open_all(not self.groups.any_open())
@@ -985,7 +1021,7 @@ class ScanLabPage(ui.Page):
                 self.groups.update(got, self.a_empty.get_active())
                 self.a_all.set_label("Close all" if self.groups.any_open() else "Open all")
                 return self._around_note(rows)
-            key = ("around", tuple((n["mac"], n["type"], n.get("ssid"), n.get("rssi"), n.get("channel"),
+            key = ("around", tuple((n["mac"], n["type"], n.get("ssid"), n.get("called"), n.get("rssi"), n.get("channel"),
                                     f["hits"][0] if f else None) for n, f in rows))
             if force or key != self._drawn:
                 self._drawn = key
@@ -1013,26 +1049,37 @@ class ScanLabPage(ui.Page):
         weak = self.weak.get_active()
         flagged = {d["mac"]: d for d in self.watch.here() if d["mac"] not in ignored and d["hits"][0].cat in cats
                    and (weak or d["hits"][0].score >= sg.PROBABLE)}
-        live = list(self._wd.live.values())
+        live, called = list(self._wd.live.values()), dn.saved()
         for n in live:
             n.setdefault("maker", wd.maker(n))
+            n["called"] = called.get(n["mac"], "")
         rows, kind = hr.around(live, flagged, self.a_find.get_text(), time.time()), self.a_kind.get_active_id()
         return rows if kind == "all" else [r for r in rows if (r[0]["type"] in ("BT", "BLE")) == (kind == "bt")]
 
     def _draw_around(self, rows):
         adj = self.a_scroll.get_vadjustment()
         pos = adj.get_value()
+        self.a_filling = True  # refilling the list isn't you clicking it
         self.a_store.clear()
+        self.a_rows, named = {(n["mac"], n["type"]): n for n, _f in rows}, so.named_boxes(rows)
         for n, f in rows:
             wifi, rssi = n["type"] == "WIFI", n.get("rssi") if n.get("rssi") is not None else -100
             h = f["hits"][0] if f else None
             sec = wd.sec_class(n.get("auth"), n["type"]) if wifi else ""
-            self.a_store.append([
+            box = so.sibling(n, named) if wifi and not n.get("ssid") else ""
+            made_up = (n.get("maker") or "").startswith("(")
+            it = self.a_store.append([
                 (h.score if h else 0) * 1000 + rssi, f"{sg.CAT[h.cat][2]} {h.label}" if h else "",
                 sg.CAT[h.cat][3] if h else "#cccccc", rssi, f"{rssi} dBm",
-                n.get("ssid") or ("(hidden)" if wifi else "(no name)"), n["mac"], n.get("maker") or "",
+                dn.title(n, n.get("called"), box), n["mac"],
+                (n.get("maker") if not made_up else "") or (n.get("gadget") or {}).get("maker") or
+                ("(made up)" if made_up else "(not on the lists)"),
                 f"{wd.band(n['freq'])} · ch {n['channel']}" if wifi else "", sec, wd.SEC_COLORS.get(sec, "#cccccc"),
-                {"BT": "Bluetooth", "BLE": "Bluetooth LE"}.get(n["type"], "Wi-Fi")])
+                {"BT": "Bluetooth", "BLE": "Bluetooth LE"}.get(n["type"], "Wi-Fi"), n["type"]])
+            if (n["mac"], n["type"]) == self.a_pick:
+                self.a_view.get_selection().select_iter(it)
+        self.a_filling = False
+        self._around_info()
         GLib.idle_add(lambda: (adj.set_value(pos), False)[1])
 
     def _around_note(self, rows):

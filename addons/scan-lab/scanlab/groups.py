@@ -3,6 +3,7 @@ updated in place, so nothing flickers and a card you're reading doesn't lose its
 from gi.repository import Gdk, Gtk, Pango
 
 import broadcast as bc
+import devnames as dn
 import sysutil as su
 import ui
 
@@ -14,14 +15,46 @@ def near(level):
             "nearby" if level >= -80 else "far off")
 
 
+def ask_name(parent, n, done):
+    """The little "what is it?" box. done() runs if you save."""
+    ok, note = dn.can_name(n)
+    if not ok:
+        return
+    d = Gtk.Dialog(title="Name this device", transient_for=parent, modal=True)
+    d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK)
+    d.set_default_response(Gtk.ResponseType.OK)
+    was = dn.saved().get(n["mac"], "")
+    e = Gtk.Entry(text=was, activates_default=True, max_length=40, placeholder_text="Like: my toothbrush")
+    box = d.get_content_area()
+    box.set_border_width(12)
+    note = ui.label(note + (" Leave it empty to take the name off." if was else ""), "dim", "small", wrap=True)
+    note.set_max_width_chars(48)
+    box.pack_start(ui.vbox(ui.label(dn.title(n), "b"), ui.label(n["mac"], "dim", "small"), e, note, gap=6), False, False, 0)
+    d.show_all()
+    save, name = d.run() == Gtk.ResponseType.OK, e.get_text()
+    d.destroy()
+    if save:
+        dn.set_name(n["mac"], name)
+        done()
+
+
+def name_button(b, n):
+    """Fits a "Name it" button to the device in question."""
+    ok, note = dn.can_name(n)
+    b.set_label("Rename" if n.get("called") else "Name it")
+    b.set_sensitive(ok)
+    b.set_tooltip_text(note)
+
+
 MOST = 20  # devices spelled out in one open row
 
 
 class _Row(Gtk.Box):
     """One line. Click it to read everything it's broadcasting."""
 
-    def __init__(self):
+    def __init__(self, on_named):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.on_named = on_named
         head = Gtk.Box(spacing=12)
         self.title, self.new = ui.label("", "b"), ui.label("new", "ok", "small")
         self.title.set_ellipsize(Pango.EllipsizeMode.END)
@@ -51,7 +84,7 @@ class _Row(Gtk.Box):
         self.more = ui.vbox(self.list, copy, gap=6)
         ui.cls(self.more, "note")
         self.pack_start(ui.hideable(self.more), False, False, 0)
-        self.open, self.r, self.labels = False, None, {}
+        self.open, self.r, self.labels = False, None, {}  # labels = {address: (its row, text, name button)}
         self.show_all()
 
     def set_open(self, on):
@@ -63,23 +96,35 @@ class _Row(Gtk.Box):
     def _details(self):
         devs = sorted(self.r["devs"][:MOST], key=lambda d: d["mac"])  # by address, so they hold still while you read
         for mac in [m for m in self.labels if m not in {d["mac"] for d in devs}]:
-            self.list.remove(self.labels.pop(mac))
+            self.list.remove(self.labels.pop(mac)[0])
         for i, d in enumerate(devs):
             text = "\n".join(f"{k}: {v}" for k, v in bc.explain(d)) or "Nothing more to read."
-            w = self.labels.get(d["mac"])
-            if w is None:
-                w = self.labels[d["mac"]] = ui.label("", "small", wrap=True, sel=True)
-                w.set_max_width_chars(130)
-                self.list.pack_start(w, False, False, 0)
-                w.show()
+            if d["mac"] not in self.labels:
+                w = ui.label("", "small", wrap=True, sel=True)
+                w.set_max_width_chars(110)
+                b = ui.button("Name it", lambda mac=d["mac"]: self._name(mac))
+                b.set_valign(Gtk.Align.START)
+                box = Gtk.Box(spacing=12)
+                box.pack_start(w, True, True, 0)
+                box.pack_end(b, False, False, 0)
+                self.labels[d["mac"]] = (box, w, b)
+                self.list.pack_start(box, False, False, 0)
+                box.show_all()
+            box, w, b = self.labels[d["mac"]]
+            name_button(b, d)
             if w.get_text() != text and not any(w.get_selection_bounds() or ()):  # don't wipe what you're selecting
                 w.set_text(text)
-            if self.list.child_get_property(w, "position") != i:
-                self.list.reorder_child(w, i)
+            if self.list.child_get_property(box, "position") != i:
+                self.list.reorder_child(box, i)
+
+    def _name(self, mac):
+        n = next((d for d in self.r["devs"] if d["mac"] == mac), None)
+        if n:
+            ask_name(self.get_toplevel(), n, self.on_named)
 
     def _copy(self):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(
-            self.title.get_text() + "\n" + "\n\n".join(w.get_text() for w in self.list.get_children()), -1)
+            self.title.get_text() + "\n" + "\n\n".join(self.labels[m][1].get_text() for m in sorted(self.labels)), -1)
 
     def update(self, r):
         self.r = r
@@ -95,10 +140,10 @@ class _Row(Gtk.Box):
 
 
 class _Card(Gtk.Box):
-    def __init__(self, gid, name, emoji, is_open, on_toggle):
+    def __init__(self, gid, name, emoji, is_open, on_toggle, on_named):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         ui.cls(self, "card")
-        self.gid, self.rows, self.on_toggle = gid, {}, on_toggle
+        self.gid, self.rows, self.on_toggle, self.on_named = gid, {}, on_toggle, on_named
         head = Gtk.Box(spacing=12)
         icon = ui.label(emoji, "big")
         icon.set_size_request(44, -1)
@@ -138,7 +183,7 @@ class _Card(Gtk.Box):
         for i, r in enumerate(rows):
             w = self.rows.get(r["key"])
             if w is None:
-                w = self.rows[r["key"]] = _Row()
+                w = self.rows[r["key"]] = _Row(self.on_named)
                 self.list.pack_start(w, False, False, 0)
             w.update(r)
             if self.list.child_get_property(w, "position") != i:
@@ -146,12 +191,12 @@ class _Card(Gtk.Box):
 
 
 class Groups(Gtk.Box):
-    def __init__(self):
+    def __init__(self, on_named):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         was = su.conf_get("scanlab_groups_open", ["flag"]) or []
         self.cards = {}
         for gid, name, emoji in so.GROUPS:
-            c = self.cards[gid] = _Card(gid, name, emoji, gid in was, self._save)
+            c = self.cards[gid] = _Card(gid, name, emoji, gid in was, self._save, on_named)
             self.pack_start(c, False, False, 0)
 
     def _save(self):

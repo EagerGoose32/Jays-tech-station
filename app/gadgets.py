@@ -25,6 +25,9 @@ KINDS = [  # id, label, emoji
     ("tracker", "Trackers", "📍"), ("computer", "Computers", "💻"), ("tablet", "Tablets", "📲"),
     ("tv", "TVs & streamers", "📺"), ("gaming", "Game gear", "🎮"), ("input", "Keyboards & mice", "⌨"),
     ("car", "Cars", "🚗"), ("health", "Health gadgets", "🩺"), ("smart", "Smart home", "💡"), ("other", "Everything else", "📡")]
+ONE = {"phone": "phone", "earbuds": "earbuds or headset", "headphones": "headphones", "speaker": "speaker", "watch": "watch",
+       "fitness": "fitness band", "computer": "computer", "tablet": "tablet", "tv": "TV or streamer", "gaming": "game gear",
+       "input": "keyboard, mouse or remote", "car": "car", "health": "health gadget"}
 KIND_NAME = {k: n for k, n, _ in KINDS}
 KIND_EMOJI = {k: e for k, _, e in KINDS}
 
@@ -289,6 +292,7 @@ def identify(d):
         p.setdefault("tracker", {})
 
     by_name = name_kind(name)
+    says = appearance_kind(d.get("Appearance")) or cod_kind(d.get("Class"))  # the device's own word for what it is
     guesses = [(by_name, "its name"), (appearance_kind(d.get("Appearance")), "its appearance code"),
                (cod_kind(d.get("Class")), "its device class"), (icon_kind(d.get("Icon")), "BlueZ")]
     if not p["kind"] or (p["kind"] == "other" and by_name):
@@ -321,6 +325,9 @@ def identify(d):
         p["model"] = "Fast Pair headphones (pairing mode)"
     if not p["model"]:
         p["model"] = name or (p["maker"] + " device" if p["maker"] else "Unnamed device")
+    if not name and says in ONE and p["model"] in ("Unnamed device", p["maker"] + " device") and p["maker"] != "Apple":
+        p["model"] = f"{p['maker']} {ONE[says]}".strip()  # "Samsung TV or streamer" beats "Samsung device"
+        p["model"] = p["model"][:1].upper() + p["model"][1:]
     elif name and name.lower() not in p["model"].lower() and p["maker"] != "Apple":
         p["model"] = name
     if p["maker"] == "Apple" and name and "airpods" in name.lower():
