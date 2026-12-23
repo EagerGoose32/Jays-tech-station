@@ -206,7 +206,7 @@ class MapView(Gtk.DrawingArea):
     def ask_place(self, fn):
         """The next click gives its place to fn(lat, lon). It says so on the map itself. None = never mind."""
         self.ask = fn
-        self.say("Click where you are", "Scroll to zoom, drag to move") if fn else self.say(None)
+        self.say("Click where you are", "Search your town, scroll to zoom, drag to move") if fn else self.say(None)
         win = self.get_window()
         if win:
             win.set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "crosshair") if fn else None)
@@ -226,7 +226,17 @@ class MapView(Gtk.DrawingArea):
         self.queue_draw()
 
     def fit(self):
-        pts = [(p[0], p[1]) for p in self.points] + list(self.track)
+        self._fit([(p[0], p[1]) for p in self.points] + list(self.track))
+
+    def show_box(self, lat, lon, box=None):
+        """Goes to a place, zoomed so all of it (south, west, north, east) shows."""
+        if box and box[0] < box[2] and box[1] < box[3]:
+            self._fit([box[:2], box[2:]])
+            self.center_on(*unproject(self.cx, self.cy, self.z), min(self.z, 17))
+        else:
+            self.center_on(lat, lon, 13)
+
+    def _fit(self, pts):
         if not pts:
             return
         lats, lons = [p[0] for p in pts], [p[1] for p in pts]

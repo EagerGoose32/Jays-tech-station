@@ -74,6 +74,13 @@ class Reading(unittest.TestCase):
             "postcode": "07981", "town": "Hanover Township"}}, {"lat": "x"}, {"lat": "1", "lon": "2", "name": "Whippany", "address": {}}])
         self.assertEqual([t["name"] for t in got], ["Hanover Township", "Whippany"])
 
+    def test_how_big_a_town_is(self):
+        f = {"lat": "40.8", "lon": "-74.4", "name": "Whippany", "display_name": "Whippany, NJ"}
+        box = lambda b: weather.towns([dict(f, boundingbox=b)])[0].get("box")  # noqa: E731
+        self.assertEqual(box(["40.7", "40.9", "-74.5", "-74.3"]), (40.7, -74.5, 40.9, -74.3))  # south, west, north, east
+        for junk in (None, [], ["1", "2"], ["a", "b", "c", "d"], 7):
+            self.assertIsNone(box(junk))
+
 
 class Asking(unittest.TestCase):
     def setUp(self):

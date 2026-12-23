@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.26.0
+- **Search for your town on the map**, in Scan Lab and Wardriving. Type a town or ZIP above the map and press Enter, and it goes there. Handy for "Set my spot" when the map starts out in the wrong place
+- What you type goes to OpenStreetMap once, when you press Enter and not while you type. It follows "Only while my VPN is on" and "Never", and shows up in "What went out"
+
 ## 3.25.1
 - Fixed: **"Set my spot" looked like it did nothing** in Scan Lab. It was waiting for you to click the map, but only said so in small print below it, often off-screen. Now it scrolls to the map, zooms in on where it thinks you are, and says "Click where you are" across the top. It tells you when it's saved, too
 - Fixed: a click with a slightly shaky mouse counted as dragging the map, so your spot wasn't saved
