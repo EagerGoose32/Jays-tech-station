@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.22.0
+- Home: **a kind word a day**. One line at the top, a new one each day. They're built in, so nothing goes online. Settings → Home & page list turns it off
+- Home: **your weather**. Temperature, the next day's low and high, and when rain or snow starts or stops. **Off until you turn it on**, because it has to go online. Pick a town, or let this PC go by the places it already knows
+- The weather service gets a spot within about 5 miles of you, never the exact one. It has its own switch on the Privacy page, follows "Only while my VPN is on" and "Never", and shows up in "What went out"
+- "Forget where I've been" forgets your weather town too
+
 ## 3.21.0
 - **A Home page instead of the long sidebar.** Every page on one screen, each with a plain line about what it's for. The Home button is top left (or Alt+Home)
 - Inside a page there's a short list of just that category, with the others folded. The list button in the title bar hides it for good
