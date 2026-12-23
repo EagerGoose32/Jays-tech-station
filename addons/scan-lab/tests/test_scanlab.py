@@ -300,6 +300,10 @@ class Hearing(unittest.TestCase):
         self.assertIn("password", hr.empty(0, 5, True, True, 60, no_password=True))
         self.assertIn("busy", hr.empty(0, 5, True, True, 60, busy=True))
 
+    def test_only_hearing_its_own_router(self):
+        self.assertIn("one channel (165)", hr.empty(3, 2, True, True, 60, channel=165))
+        self.assertNotIn("one channel", hr.empty(3, 2, True, True, 8, channel=165))  # too early to say
+
     def test_no_verdict_while_a_radio_is_still_starting(self):
         t = hr.empty(0, 2, True, True, 8)
         self.assertIn("Still waiting for the first Wi-Fi", t)

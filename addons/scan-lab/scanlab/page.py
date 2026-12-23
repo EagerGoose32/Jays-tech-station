@@ -455,6 +455,12 @@ class ScanLabPage(ui.Page):
         return (wifi, len(now) - wifi, bool(self._wd.wifi.get_active_id()), bool(self._wd.bt_combo.get_active_id()),
                 t - self._since if self._since else 0)
 
+    def _one_channel(self):
+        """The Wi-Fi channel, if everything heard right now is on the same one (a sign the card isn't really scanning)."""
+        t = time.time()
+        chans = {n.get("channel") for n in list(self._wd.live.values()) if n["type"] == "WIFI" and t - n["seen"] < 45}
+        return chans.pop() if len(chans) == 1 else None
+
     def _empty_text(self):
         if not self.scanning():
             return "Press Start scanning and anything interesting nearby shows up here."
@@ -464,7 +470,7 @@ class ScanLabPage(ui.Page):
             and d["mac"] not in ignored)
         return hr.empty(*self._hearing(), hidden=hidden, monitor=self._monitoring(),
                         no_password=getattr(self._wd, "err", "").startswith("No password"),
-                        busy="busy with another scan" in getattr(self._wd, "err", ""))
+                        busy="busy with another scan" in getattr(self._wd, "err", ""), channel=self._one_channel())
 
     def _got(self, nets, fix):
         ignored = set(su.conf_get("scanlab_ignore", []) or [])
@@ -740,7 +746,7 @@ class ScanLabPage(ui.Page):
         for c in self.flags.get_children():
             self.flags.remove(c)
         if not rows:
-            deaf = self.scanning() and hr.deaf(*self._hearing())
+            deaf = self.scanning() and (hr.deaf(*self._hearing()) or "on one channel" in self._empty_text())
             self.flags.pack_start(ui.label(self._empty_text(), "warnc" if deaf else "dim", wrap=True), False, False, 0)
         for d in rows[:60]:
             self.flags.pack_start(self._flag_row(d), False, False, 0)

@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.17.1
+- Fixed: Wardriving and Scan Lab could hear only the router you're connected to, when an earlier Wi-Fi scan had hung and was blocking the card. Now that scan is called off so a real one can run
+- Scan Lab: warns when all the Wi-Fi it hears is on one channel, since that usually means the card isn't really scanning
+
 ## 3.17.0
 - Audio → **Headphones**, a new tab: noise cancelling, adaptive, transparency and wind reduction, a 5-band **equalizer** with presets (and your own), bass boost, touch, wearing and call settings, battery and firmware version. All of it is changed in the headphones themselves, no phone app needed. The first driver is for **Sennheiser ACCENTUM / MOMENTUM**, made around the ACCENTUM Plus
 - **Multipoint**: see every device your headphones remember and which ones are connected, then connect, disconnect or swap them

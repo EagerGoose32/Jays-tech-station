@@ -27,8 +27,9 @@ def listening(wifi, bt, wifi_on, bt_on, secs):
     return f"Hearing {heard(wifi, bt)}." + (f" {off[0]} is set to Off below." if off else "")
 
 
-def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=False, busy=False):
-    """What the Flagged tab says when its list is empty. hidden = weak guesses that aren't being shown."""
+def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=False, busy=False, channel=None):
+    """What the Flagged tab says when its list is empty. hidden = weak guesses that aren't being shown.
+    channel = the only Wi-Fi channel anything was heard on, if there's just one."""
     silent = deaf(wifi, bt, wifi_on, bt_on, secs)
     if not wifi and not bt and not silent:
         return "Listening. The first results take a few seconds."
@@ -41,6 +42,10 @@ def empty(wifi, bt, wifi_on, bt_on, secs, hidden=0, monitor=False, no_password=F
             f"Nothing it's sure about, but {plural(hidden, 'weak guess is', 'weak guesses are')} hidden: tick 'Show weak "
             "guesses too' to see " + ("it." if hidden == 1 else "them.") if hidden else
             "None of them are on the watch list, so there's nothing to flag. (See 'What it can't see'.)"))
+    if channel and wifi and secs >= WARMUP and not monitor:
+        out.append(f"All that Wi-Fi is on one channel ({channel}). Unless you're somewhere remote, the card isn't really "
+                   "scanning, only hearing the router you're on. Unplug the adapter, plug it back in and press Look again, "
+                   "or pick the other card above.")
     if silent:
         out.append(("It isn't hearing anything at all, so this is NOT an all-clear." if not wifi and not bt else
                     f"It isn't hearing any {silent[0]}, so it could be missing things."))
