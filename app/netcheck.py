@@ -224,6 +224,14 @@ def gateway(dev):
     return out.strip() or None
 
 
+def _on_this_network(ip, dev):
+    """Is this address part of the Wi-Fi's own range? True when we can't tell, so a real warning isn't lost."""
+    nets = [ipaddress.ip_network(f"{a['local']}/{a['prefixlen']}", strict=False)
+            for link in _j(["ip", "-j", "-4", "addr", "show", "dev", dev])
+            for a in link.get("addr_info", []) if a.get("local") and "prefixlen" in a]
+    return not nets or any(ipaddress.ip_address(ip) in n for n in nets)
+
+
 def check_gateway(wifi):
     if not wifi:
         return {"id": "gw", "level": "info", "title": "Not on Wi-Fi", "detail": "Router check skipped.", "fix": None}
@@ -236,10 +244,17 @@ def check_gateway(wifi):
     if not mac:
         return {"id": "gw", "level": "info", "title": "Couldn't see the router's address", "detail": gw, "fix": None}
     twins = sorted({n["dst"] for n in neigh if n.get("lladdr", "").lower() == mac and n.get("dst") != gw
-                    and ":" not in n.get("dst", "")})
+                    and ":" not in n.get("dst", "") and _on_this_network(n["dst"], wifi["dev"])})
     known = su.conf_get("safety_gw", {}) or {}
     key = wifi.get("ssid") or wifi.get("con") or "?"
     before = known.get(key)
+    if twins and before == mac:
+        # A spoofer has to swap the router's hardware address for their own. It hasn't changed, so these are the router's:
+        # a second address of its own, or it answers for other devices (hotels do that to keep guests apart).
+        return {"id": "gw", "level": "info", "title": "The router answers for other addresses too",
+                "detail": f"{', '.join(twins[:3])}{' and more' if len(twins) > 3 else ''} share{'s' if len(twins) == 1 else ''} "
+                          f"the router's hardware address ({mac}). It's the same router as before, so this is most likely "
+                          "just how the network is set up. Hotels and other shared Wi-Fi often do this.", "fix": None}
     if twins:
         return {"id": "gw", "level": "bad", "title": "Something is pretending to be the router",
                 "detail": f"{', '.join(twins)} uses the router's hardware address ({mac}). That's how someone on the "
