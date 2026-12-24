@@ -117,6 +117,10 @@ button.door { background: #1f181b; border: 1px solid transparent; border-radius:
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
 button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
+.pad-here { outline: none; box-shadow: 0 0 0 3px #ff9a9d, 0 0 18px 4px rgba(229, 72, 77, 0.55); }
+.pad-held { box-shadow: 0 0 0 3px #ffffff, 0 0 18px 4px rgba(229, 72, 77, 0.8); }
+row.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
+treeview.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
 .icon { color: #ff9a9d; }
 .look-bad { border-color: #ff7b7f; }
 .look-warn { border-color: #6b5a34; }

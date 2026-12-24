@@ -20,6 +20,8 @@ Click a category and its pages open below it. At the top is **what's playing**, 
 
 The top of Home also has a kind word for the day and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
+**On the couch?** Tech Station works with a **game controller**: press any button while its window is in front and a ring shows where you are. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. It never listens while another program is in front.
+
 ### System
 
 | Page | What it does |

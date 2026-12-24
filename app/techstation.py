@@ -34,11 +34,12 @@ import ui  # noqa: E402
 import homeinfo  # noqa: E402
 import longterm  # noqa: E402
 import plainwords  # noqa: E402
+import padnav  # noqa: E402
 import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.31.0"
+VERSION = "3.32.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -113,7 +114,11 @@ class Window(Gtk.ApplicationWindow):
         self.foot = ui.label("", "foot")
         main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         main.pack_start(self.view, True, True, 0)
-        main.pack_start(self.foot, False, False, 0)
+        self.pad_hint = ui.hideable(ui.label("", "foot"))  # what the controller's buttons do, while you use one
+        bottom = Gtk.Box()
+        bottom.pack_start(self.foot, True, True, 0)
+        bottom.pack_end(self.pad_hint, False, False, 0)
+        main.pack_start(bottom, False, False, 0)
         self.add(main)
 
         self.pages = {}
@@ -981,6 +986,8 @@ class App(Gtk.Application):
         ui.install_css(1)  # ours last, so the embedded apps match
         self.win = Window(self)
         self.win.pages["home"].fill()
+        self.nav = padnav.Nav(self)
+        self.nav.attach(self.win)
         self.show_update()
 
     def do_command_line(self, cl):
@@ -1270,6 +1277,7 @@ class App(Gtk.Application):
             panel.widget.get_parent().set_visible_child_name("hotspot")
 
     def leave(self):
+        self.nav.stop()
         for p in self.pages:  # finish a running drive / recording / backup cleanly
             if hasattr(p, "shutdown"):
                 try:

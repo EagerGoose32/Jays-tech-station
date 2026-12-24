@@ -1,0 +1,107 @@
+"""Reading game controllers: any the kernel knows as a joystick, over USB or Bluetooth, with nothing extra to install.
+Only while someone listens. No windows in here."""
+import array
+import fcntl
+import glob
+import os
+import struct
+
+AXMAP, BTNMAP, NAME = 0x80406A32, 0x84006A34, 0x80806A13  # joystick.h: which axis and button is which, and what it's called
+EVENT = struct.Struct("IhBB")                             # when, how far, what kind, which one
+BUTTON, AXIS, FIRST = 1, 2, 0x80                          # FIRST: how it was when we opened it, not something you just did
+SOUTH = 0x130
+BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "l1", 0x137: "r1",
+           0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
+PUSH, REST = 20000, 13000   # a stick counts as pushed from the first and as let go below the second (of 32767)
+LABELS = {"playstation": ("✕", "○", "□", "△"), "nintendo": ("B", "A", "Y", "X"), "xbox": ("A", "B", "X", "Y")}
+VENDORS = {"054c": "playstation", "057e": "nintendo"}
+
+
+class Pad:
+    """One controller. feed() turns what it sends into [(key, True for pressed)]; `scroll` is the right stick, -1 to 1."""
+
+    def __init__(self, axes, buttons, brand="xbox", name="", fd=None, node=""):
+        self.axes, self.brand, self.name, self.fd, self.node = list(axes), brand, name, fd, node
+        self.buttons = [BUTTONS.get(b) for b in buttons]
+        if brand == "xbox":  # that driver has its X and Y the other way round
+            self.buttons = [{"north": "west", "west": "north"}.get(b, b) for b in self.buttons]
+        self.right = 4 if 4 in self.axes else 5
+        self.at, self.pushed, self.scroll, self.rest = {}, {}, 0.0, b""
+
+    def labels(self):
+        """What's printed on the buttons for (open, back, west, north)."""
+        return LABELS[self.brand]
+
+    def feed(self, data):
+        out, data = [], self.rest + data
+        whole = len(data) // EVENT.size * EVENT.size
+        self.rest = data[whole:]
+        for _t, value, kind, n in EVENT.iter_unpack(data[:whole]):
+            first, kind = kind & FIRST, kind & ~FIRST
+            if kind == BUTTON and n < len(self.buttons) and self.buttons[n]:
+                if not first:
+                    out.append((self.buttons[n], bool(value)))
+            elif kind == AXIS and n < len(self.axes):
+                code = self.axes[n]
+                if code == self.right:
+                    self.scroll = 0.0 if abs(value) < 6000 else value / 32767
+                elif code in (0, 1, 0x10, 0x11):  # the left stick and the d-pad
+                    out += self._push(code, value, first)
+        return out
+
+    def _push(self, code, value, first):
+        less, more = ("left", "right") if code in (0, 0x10) else ("up", "down")
+        was = self.pushed.get(code)
+        if was and abs(value) > REST and (value > 0) == (was == more):
+            return []
+        now = None if abs(value) < PUSH else more if value > 0 else less
+        self.pushed[code] = now
+        return [] if first or now == was else [(was, False)] * bool(was) + [(now, True)] * bool(now)
+
+
+def _ask(fd, what, buf):
+    fcntl.ioctl(fd, what, buf)
+    return buf
+
+
+def open_pad(node):
+    """The controller behind /dev/input/jsN. None if it isn't one: motion sensors and some keyboards look like joysticks too."""
+    fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        axes = _ask(fd, AXMAP, array.array("B", bytes(64)))
+        buttons = _ask(fd, BTNMAP, array.array("H", bytes(1024)))
+        name = _ask(fd, NAME, array.array("B", bytes(128))).tobytes().split(b"\0")[0].decode(errors="replace")
+        axes, buttons = axes[:axes_of(fd, 0x80016A11)], buttons[:axes_of(fd, 0x80016A12)]
+        if SOUTH not in buttons:
+            os.close(fd)
+            return None
+        try:
+            with open(f"/sys/class/input/{os.path.basename(node)}/device/id/vendor") as f:
+                brand = VENDORS.get(f.read().strip().lower(), "xbox")
+        except OSError:
+            brand = "xbox"
+        return Pad(axes, buttons, brand, name, fd, node)
+    except OSError:
+        os.close(fd)
+        raise
+
+
+def axes_of(fd, what):
+    """How many axes (or buttons) it has."""
+    return _ask(fd, what, array.array("B", [0]))[0]
+
+
+def nodes():
+    return sorted(glob.glob("/dev/input/js*"))
+
+
+def mapper_open():
+    """Is AntiMicroX running? It turns the pad into keys and a mouse, so everything would happen twice."""
+    for p in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            with open(p) as f:
+                if f.read().strip() == "antimicrox" and os.stat(p).st_uid == os.getuid():
+                    return True
+        except OSError:
+            pass
+    return False

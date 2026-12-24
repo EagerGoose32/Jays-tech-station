@@ -135,3 +135,17 @@ def test_readme_lists_every_ghost_line():
         lines = [x.strip() for x in f if x.strip() and not x.startswith("#")]
     assert [x for x in lines if f"- {x}\n" not in readme] == []
     assert f"All {len(lines)} lines" in readme
+
+
+# ---------- standing aside ----------
+def test_mouse_mode_waits_for_programs_that_read_the_pad(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "RUNTIME", str(tmp_path))
+    ours, note = ["techstation.py", "techstation.py"], tmp_path / "jays-tech-station-pad"
+    assert desk.reads_pad(["kodi", "kodi"]) == "Kodi"
+    assert desk.reads_pad(["kodi", "kodi"], kodi=False) == ""
+    assert desk.reads_pad(ours) == ""                   # controller support is off there, so the mouse stays
+    note.write_text(str(os.getpid()))
+    assert desk.reads_pad(ours) == "Tech Station"
+    assert desk.reads_pad(["firefox", "firefox"]) == ""
+    note.write_text("999999999")                        # left behind by a crash
+    assert desk.reads_pad(ours) == ""
