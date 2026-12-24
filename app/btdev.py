@@ -95,6 +95,20 @@ def icon_of(d):
     return gadgets.KIND_EMOJI.get(kind, "🔹") if kind != "other" else "🔹"
 
 
+# the same things as drawings in app/icons, for places that don't use emoji
+DRAWN = {"🎧": "headphones", "🔊": "speaker", "📱": "smartphone", "🎮": "gamepad-2", "🖱": "mouse", "⌨": "keyboard", "💻": "laptop",
+         "⌚": "watch", "🖨": "printer", "🖊": "pen-tool"}
+
+
+def drawing_of(d):
+    return DRAWN.get(icon_of(d), "bluetooth")
+
+
+def battery_text(parts):
+    """'80%', '80% ⚡' or 'Left 80% · Right 75%'."""
+    return " · ".join((f"{name} " if len(parts) > 1 else "") + f"{pct}%" + (" ⚡" if charging else "") for name, pct, charging in parts)
+
+
 def plays_sound(d):
     return any(str(u).lower().startswith(SOUND) for u in d.get("UUIDs") or []) or str(d.get("Icon", "")).startswith("audio")
 

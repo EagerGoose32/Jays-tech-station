@@ -2,7 +2,10 @@
 
 Same black/red palette as DS4 Hub so the merged pages look like one app.
 """
-from gi.repository import Gdk, GLib, Gtk, Pango
+import math
+import os
+
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 CSS = b"""
 window, .page, stack { background-color: #0c0b0d; color: #eeeaec; }
@@ -82,8 +85,15 @@ treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
 .say { font-size: 112%; color: #ff9a9d; }
 button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
-button.tile:hover, button.tile:focus { background: #221f25; }
+button.tile:hover { background: #221f25; }
 button.pin { padding: 7px 14px; }
+button.quiet { background: transparent; border: none; padding: 2px 8px; color: #a79fab; }
+button.quiet:hover { background: #221f25; color: #eeeaec; }
+button.door { background: #17151a; border: 1px solid #29262d; border-radius: 12px; padding: 16px 12px; }
+button.door:hover { background: #221f25; border-color: #35313a; }
+button.door:checked { background: #3a1d20; border-color: #e5484d; color: #eeeaec; }
+button.pin, button.tile, button.door, button.quiet { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 8px; }
+.icon { color: #ff9a9d; }
 .look-bad { border-color: #ff7b7f; }
 .look-warn { border-color: #6b5a34; }
 flowbox, flowboxchild { background: transparent; padding: 0; }
@@ -275,6 +285,99 @@ def level(fraction, cool=False):
     if cool:
         cls(lb, "cool")
     return lb
+
+
+ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+_shapes = {}
+
+
+class Icon(Gtk.DrawingArea):
+    """One of the drawings in app/icons, in one color: the accent's light shade. They come with the app, so they look
+    the same whatever icon theme you use."""
+
+    def __init__(self, name, size=20):
+        super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        self.name, self.size = name, size
+        self.set_size_request(size, size)
+        cls(self, "icon")
+        self.connect("draw", self._draw)
+
+    def _shape(self):
+        k = self.get_scale_factor()
+        key = (self.name, self.size, k)
+        if key not in _shapes:
+            try:
+                with open(os.path.join(ICON_DIR, self.name + ".svg"), "rb") as f:
+                    svg = f.read().replace(b"currentColor", b"#ffffff")
+                px = self.size * k
+                pix = GdkPixbuf.Pixbuf.new_from_stream_at_scale(
+                    Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(svg)), px, px, True, None)
+                _shapes[key] = Gdk.cairo_surface_create_from_pixbuf(pix, k, None)
+            except (OSError, GLib.Error) as e:
+                print("icon", self.name, e)
+                _shapes[key] = None
+        return _shapes[key]
+
+    def _draw(self, _w, cr):
+        shape = self._shape()
+        if shape is None:
+            return
+        ctx, a = self.get_style_context(), self.get_allocation()
+        Gdk.cairo_set_source_rgba(cr, ctx.get_color(ctx.get_state()))
+        cr.mask_surface(shape, (a.width - self.size) / 2, (a.height - self.size) / 2)
+
+
+class Tiles(Gtk.Grid):
+    """Equal tiles in rows. set_columns() moves them without making new ones, so nothing loses its place."""
+
+    def __init__(self, gap=10, row_gap=8):
+        super().__init__(column_homogeneous=True, column_spacing=gap, row_spacing=row_gap)
+        self.tiles, self.columns = [], 1
+        self._end = Gtk.Box()  # empty, behind the last tile of the first row: keeps every column there when that row isn't full
+        self.attach(self._end, 0, 0, 1, 1)
+
+    def put(self, w):
+        w.set_hexpand(True)
+        self.tiles.append(w)
+        self.attach(w, *self._spot(len(self.tiles) - 1), 1, 1)
+
+    def _spot(self, i):
+        return i % self.columns, i // self.columns
+
+    def set_columns(self, n):
+        n = max(1, n)
+        if n == self.columns:
+            return
+        self.columns = n
+        self.child_set_property(self._end, "left-attach", n - 1)
+        for i, w in enumerate(self.tiles):
+            x, y = self._spot(i)
+            self.child_set_property(w, "left-attach", x)
+            self.child_set_property(w, "top-attach", y)
+
+    def clear(self):
+        for w in self.tiles:
+            w.destroy()
+        self.tiles = []
+
+
+def even_columns(n, most):
+    """Columns for n tiles when `most` fit side by side, so no row ends up with one lonely tile: 7 in 6 is 4 + 3."""
+    return math.ceil(n / math.ceil(n / max(1, most))) if n else 1
+
+
+def chars_wide(w, n):
+    """How wide n average letters are in this widget, so layouts follow the text size you picked."""
+    return w.create_pango_layout("n" * 20).get_pixel_size()[0] * n / 20
+
+
+def describe(w, name, text=""):
+    """What a screen reader says for it."""
+    a = w.get_accessible()
+    a.set_name(name)
+    if text:
+        a.set_description(text)
+    return w
 
 
 def hideable(w):

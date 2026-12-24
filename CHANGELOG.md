@@ -2,6 +2,17 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.29.0
+- **A new Home.** The big list of every page is gone. In its place are five doors (System, Wireless, Security, Devices, Repair kit): click one and its pages open right below, with an icon and a plain line about each. It remembers which one you left open. Your own categories, order, names, pins and hidden pages all carry over
+- **What's connected, at the top of Home.** Your Bluetooth devices with their battery, a Disconnect button, one-click Connect for the ones you've paired before, and "+ Add a device", which goes straight to searching
+- **Noise control on Home**, for headphones that have a driver (Sennheiser ACCENTUM and relatives so far): Noise cancelling, Adaptive, Transparency or Off, plus the strength slider that goes with it. "More settings" has the equalizer and the rest. Home lets go of the headphones two minutes after you last touched something, or when you leave the page, so the app on your phone can get in
+- "What do you need?" stays when you pin something. Before, your first pin made it vanish. Don't want it? Press Hide
+- "I fix PCs for people" is now "Pin these to the top", behind the Repair kit door
+- Home tells you if you've **never** made a backup. "Don't remind me" makes it stop for good
+- Keyboard and screen readers: you can see where you are now (a ring in your accent color), the Menu key or Shift+F10 pins a page, pinning something no longer loses your place, and screen readers read out what each page is for
+- Settings has switches for the connected devices and for "What do you need?"
+- Fixed: going quickly from one place that uses the headphones' settings to another could cut off the second one
+
 ## 3.28.1
 - Fixed: **Network safety could say "Something is pretending to be the router" when nothing was**, for example with a VPN on. It took any address that shares the router's hardware address as an attack. Now it first checks that the address belongs to this Wi-Fi, and whether the router is still the one it remembers
 - Real spoofing still gets the red warning: something on this Wi-Fi shares the router's address, and that address changed or Tech Station hasn't seen this network before

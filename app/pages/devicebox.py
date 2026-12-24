@@ -1,0 +1,315 @@
+"""What's connected right now, at the top of Home: battery, noise control for headphones that have a driver, and
+connecting the rest. Only lists what's paired with this PC: it never searches for anything by itself."""
+from gi.repository import GLib, Gtk, Pango
+
+import btdev as bt
+import headphones as hp
+import sysutil as su
+import ui
+from headphones.quick import Quick
+from pages.headphones import Row
+
+OFFERS = 3        # "Connect …" buttons, at most
+SETTLE = 500      # ms: changes come in bursts
+LOOK_EVERY = 60   # seconds. Changes arrive by themselves; this is for batteries only the kernel knows about
+NOISE = "noise"   # the driver setting that gets buttons here
+
+
+class Card(Gtk.Box):
+    """One connected device. Kept and updated in place, so nothing vanishes under your mouse."""
+
+    def __init__(self, box, path):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        ui.cls(self, "card")
+        self.path, self.drawn = path, None
+        self.name = ui.label("", "b")
+        self.name.set_ellipsize(Pango.EllipsizeMode.END)
+        self.sub = ui.label("", "dim", "small")
+        self.sub.set_ellipsize(Pango.EllipsizeMode.END)
+        self.spot = Gtk.Box()
+        self.off = ui.button("Disconnect", lambda: box.disconnect(path), "quiet")
+        self.off.set_valign(Gtk.Align.CENTER)
+        self.more = ui.hideable(ui.button("More settings", lambda: box.app.open_page("headphones"), "quiet",
+                                          tip="Equalizer, touch controls, other connected devices and the rest"))
+        self.more.set_valign(Gtk.Align.CENTER)
+        text = ui.vbox(self.name, self.sub, gap=1)
+        text.set_valign(Gtk.Align.CENTER)
+        self.top = Gtk.Box(spacing=12)
+        self.top.pack_start(self.spot, False, False, 0)
+        self.top.pack_start(text, True, True, 0)
+        self.top.pack_end(self.off, False, False, 0)
+        self.top.pack_end(self.more, False, False, 0)
+        self.pack_start(self.top, False, False, 0)
+
+    def update(self, d, parts, busy, extra=""):
+        name, icon = bt.name_of(d), bt.drawing_of(d)
+        if icon != self.drawn:
+            self.drawn = icon
+            for c in self.spot.get_children():
+                c.destroy()
+            self.spot.pack_start(ui.Icon(icon, 24), False, False, 0)
+            self.spot.show_all()
+        put(self.name, name)
+        level = f"Battery {bt.battery_text(parts)}" if parts else "Connected"
+        put(self.sub, " · ".join(x for x in (busy + "…" if busy else level, extra) if x))
+        ctx = self.sub.get_style_context()
+        low = bool(parts) and not busy and min(p for _n, p, _c in parts) <= 20
+        (ctx.add_class if low else ctx.remove_class)("bad")
+        (ctx.remove_class if low else ctx.add_class)("dim")
+        self.off.set_sensitive(not busy)
+        ui.describe(self.off, f"Disconnect {name}")
+
+
+class DeviceBox:
+    def __init__(self, app):
+        self.app, self.on, self.objs = app, False, {}
+        self.cards, self.busy, self.one_line = {}, {}, True
+        self.wide = None                      # the headphones that get noise control: (path, …)
+        self.rows, self.built = {}, None      # their settings, and which ones those are
+        self._loading = self._again = self._look = False
+        self._due = self._poll = 0
+        self._offer_key = None
+        self.quick = Quick(self._show_noise)
+        self.watch = bt.Watcher(self._changed)
+        self.title = ui.label("Connected", "h")
+        self.offers = Gtk.Box(spacing=6)
+        head = Gtk.Box(spacing=12)
+        head.pack_start(self.title, True, True, 0)
+        head.pack_end(self.offers, False, False, 0)
+        self.note = ui.hideable(ui.label("", "warnc", "small", wrap=True))
+        self.first = ui.hideable(Gtk.Box(orientation=Gtk.Orientation.VERTICAL))  # headphones with settings, full width
+        self.tiles = ui.hideable(ui.Tiles())
+        self.noise = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.widget = ui.hideable(ui.vbox(head, self.note, self.first, self.tiles, gap=8))
+
+    # ------------------------------------------------------------ staying up to date
+    def shown(self):
+        self.on = True
+        if not su.conf_get("home_devices", True):
+            return self.widget.set_visible(False)
+        try:
+            self.watch.start()
+        except GLib.Error as e:
+            print("home bluetooth watch:", e)
+        if not self._poll:
+            self._poll = GLib.timeout_add_seconds(LOOK_EVERY, lambda: (self.refresh(), True)[1])
+        self.quick.trouble, self._look = "", True  # you may have changed something from the phone meanwhile
+        self.refresh()
+
+    def hidden(self):
+        self.on = False
+        self.watch.stop()
+        for src in (self._poll, self._due):
+            if src:
+                GLib.source_remove(src)
+        self._poll = self._due = 0
+        for r in self.rows.values():
+            r.stop()
+        self.quick.close()  # lets the phone app (or the Headphones page) in
+
+    def _changed(self):
+        if self.on and not self._due:
+            self._due = GLib.timeout_add(SETTLE, self._settled)
+
+    def _settled(self):
+        self._due = 0
+        self.refresh()
+        return False
+
+    def refresh(self):
+        if self._loading:
+            self._again = True
+            return
+        self._loading = True
+        su.background(bt.objects, self._got)
+
+    def _got(self, objs):
+        self._loading = False
+        self.objs = {} if isinstance(objs, Exception) else objs  # no Bluetooth: nothing to say, the Bluetooth page explains
+        if self.on:
+            self._draw()
+        if self._again:
+            self._again = False
+            self._changed()
+
+    # ------------------------------------------------------------ drawing
+    def _draw(self):
+        radios = bt.radios(self.objs)
+        self.widget.set_visible(bool(radios) and su.conf_get("home_devices", True))
+        mine = bt.devices(self.objs)[0]
+        on = [r for r in mine if r[1].get("Connected")]
+        self.wide = next((r for r in hp.paired(self.objs) if r[1].get("Connected") and r[3]
+                          and any(c.key == NOISE for c in r[3].controls)), None)
+        wide = self.wide[0] if self.wide else None
+        self._place([p for p, _d, _b in on], wide)
+        for path, d, parts in on:
+            self.cards[path].update(d, parts, self.busy.get(path))
+        put(self.title, "Connected" if on else "Nothing connected")
+        self._draw_offers([(p, bt.name_of(d)) for p, d, _b in sorted(
+            (r for r in mine if not r[1].get("Connected")), key=lambda r: not bt.plays_sound(r[1]))])
+        if self.wide:
+            pc = self.objs.get(bt.adapter_of(wide), {}).get(bt.ADAPTER, {})
+            self.quick.use(wide, self.wide[3], pc.get("Alias") or pc.get("Name") or "")
+            if self._look or not (self.quick.state or self.quick.trouble):
+                self._look = False
+                self.quick.open()
+        else:
+            self.quick.use(None, None)
+        self._show_noise()
+
+    def _place(self, paths, wide):
+        """Cards for what's connected. The ones that stay are left alone."""
+        want = [(p, p == wide) for p in paths]
+        if want == [(p, c.wide) for p, c in self.cards.items()]:
+            return
+        if self.noise.get_parent():
+            self.noise.get_parent().remove(self.noise)
+        for c in self.first.get_children():
+            c.destroy()
+        self.tiles.clear()
+        self.cards = {}
+        for p, big in want:
+            c = self.cards[p] = Card(self, p)
+            c.wide = big
+            if big:
+                self.first.pack_start(c, False, False, 0)
+            else:
+                self.tiles.put(c)
+        self._put_noise()
+        for c in self.cards.values():
+            c.show_all()
+        self.first.set_visible(bool(self.first.get_children()))
+        self.tiles.set_visible(bool(self.tiles.tiles))
+
+    def _draw_offers(self, off):
+        key = (tuple(off[:OFFERS]), len(off), tuple(self.busy.items()))
+        if key == self._offer_key:
+            return
+        self._offer_key = key
+        for c in self.offers.get_children():
+            c.destroy()
+        for path, name in off[:OFFERS]:
+            b = ui.button((self.busy[path] + "…") if path in self.busy else f"Connect {name}", lambda path=path: self.connect(path), "pin")
+            b.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+            b.get_child().set_max_width_chars(28)
+            b.set_sensitive(path not in self.busy)
+            self.offers.pack_start(b, False, False, 0)
+        if len(off) > OFFERS:
+            self.offers.pack_start(ui.button(f"{len(off) - OFFERS} more", lambda: self.app.open_page("bluetooth"), "pin"), False, False, 0)
+        self.offers.pack_start(ui.button("+ Add a device", self._add, "pin", tip="Pair something new"), False, False, 0)
+        self.offers.show_all()
+
+    def _add(self):
+        self.app.open_page("bluetooth")
+        page = self.app.page("bluetooth")
+        if hasattr(page, "add_one"):
+            page.add_one()
+
+    def set_columns(self, n, one_line=True):
+        self.tiles.set_columns(n)
+        if one_line != self.one_line:
+            self.one_line = one_line
+            self._put_noise()
+
+    def _put_noise(self):
+        """The noise buttons go beside the headphones' name if there's room, or else below it."""
+        card = self.cards.get(self.wide[0]) if self.wide else None
+        if self.noise.get_parent():
+            self.noise.get_parent().remove(self.noise)
+        if card is None:
+            return
+        self.noise.set_valign(Gtk.Align.CENTER)
+        if self.one_line:
+            card.top.pack_start(self.noise, False, False, 0)
+        else:
+            card.pack_start(self.noise, False, False, 0)
+
+    # ------------------------------------------------------------ connecting
+    def _say(self, text):
+        self.note.set_text(text)
+        self.note.set_visible(bool(text))
+
+    def _act(self, path, work, word, after):
+        if path in self.busy:
+            return
+        name = bt.name_of(self.objs.get(path, {}).get(bt.DEV, {}))
+        self.busy[path] = word
+        self._say("")
+        self._draw()
+
+        def done(r):
+            self.busy.pop(path, None)
+            if isinstance(r, Exception):
+                self._say(f"{name}: {bt.explain(r)}")
+            else:
+                self.app.say(f"{name} {after}.")
+            self.refresh()
+        su.background(work, done)
+
+    def connect(self, path):
+        self._act(path, lambda: bt.connect(path), "Connecting", "connected")
+
+    def disconnect(self, path):
+        self._act(path, lambda: bt.disconnect(path), "Disconnecting", "disconnected")
+
+    # ------------------------------------------------------------ noise control
+    def change(self, key, value):  # (the settings rows call this)
+        self.quick.change(key, value)
+
+    def _show_noise(self):
+        """The mode buttons, and the one slider that goes with the mode you're in."""
+        if not self.wide or self.wide[0] not in self.cards:
+            return
+        path, d, parts, cls, _src = self.wide
+        card, q = self.cards[path], self.quick
+        s = q.state
+        if s.get("battery") is not None:
+            parts = [("Battery", s["battery"], bool(s.get("charging")))]
+        bits = [q.opening and "reading their settings…"]
+        if "worn" in s:
+            bits.append("on your head" if s["worn"] else "not being worn")
+        card.update(d, parts, self.busy.get(path), " · ".join(b for b in bits if b))
+        card.more.set_visible(True)
+        here = [c for c in cls.controls if c.key in s and (c.key == NOISE or (c.only and c.only[0] == NOISE and c.kind == "level"))]
+        key = (path, tuple(c.key for c in here))
+        if key != self.built:
+            self.built = key
+            for c in self.noise.get_children():
+                c.destroy()
+            for r in self.rows.values():
+                r.stop()
+            self.rows = {}
+            line = Gtk.Box(spacing=18)
+            for c in here:
+                row = self.rows[c.key] = Row(self, c, cls)
+                w = row.w
+                row.widget.remove(w)
+                if c.key != NOISE:
+                    w.set_size_request(150, -1)
+                    w = row.widget = ui.hideable(ui.hbox(ui.label(c.label, "dim", "small"), w, gap=10))
+                    w.set_tooltip_text(c.hint)
+                line.pack_start(w, False, False, 0)
+            self.trouble = ui.label("", "warnc", "small", wrap=True)
+            self.trouble.set_max_width_chars(70)
+            self.again = ui.button("Try again", q.open)
+            self.again.set_halign(Gtk.Align.START)
+            ui.hideable(self.trouble), ui.hideable(self.again)
+            if here:
+                self.noise.pack_start(line, False, False, 0)
+            self.noise.pack_start(self.trouble, False, False, 0)
+            self.noise.pack_start(self.again, False, False, 0)
+            self.noise.show_all()
+        for k, row in self.rows.items():
+            if k not in q.want and k != q.busy and not row.timer:
+                row.show(s[k], s.get(k + "_without", ()))
+            if row.c.only:
+                row.widget.set_visible(s.get(row.c.only[0]) == row.c.only[1])
+        self.trouble.set_text(q.trouble)
+        self.trouble.set_visible(bool(q.trouble))
+        self.again.set_visible(bool(q.trouble) and not s)
+
+
+def put(label, text):
+    """Only when it's different: GTK redraws a label even if you hand it the same words."""
+    if label.get_text() != text:
+        label.set_text(text)

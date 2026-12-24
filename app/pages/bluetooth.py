@@ -130,7 +130,7 @@ class BluetoothPage(ui.Page):
         self.rows, self.busy, self.last_bat, self.objs, self.radios, self.found = {}, {}, {}, {}, {}, []
         self.finding = None      # the radio we're searching on
         self._find_end = self._due = self._round = 0
-        self._loading = self._again = False
+        self._loading = self._again = self._add_now = False
         self._others_key = self._radio_key = None
         self._code = None        # the "type this code on the device" window
         self.watch = bt.Watcher(self._changed)
@@ -229,6 +229,8 @@ class BluetoothPage(ui.Page):
         self._show_mine(mine)
         self._show_others()
         self._show_radios()
+        if self._add_now and self.radios:
+            self._start_adding()
 
     def _show_mine(self, mine):
         paths = [p for p, _d, _b in mine]
@@ -299,6 +301,18 @@ class BluetoothPage(ui.Page):
             self.where.set_active_id(next((p for p, r in self.radios.items() if r["on"]), next(iter(self.radios), None)))
         self.where.set_visible(len(self.radios) > 1)
         self.find_btn.set_sensitive(bool(self.radios))
+
+    def add_one(self):
+        """'Add a device' on Home: start searching as soon as we know which radios there are."""
+        self._add_now = True
+        if self.radios:
+            self._start_adding()
+
+    def _start_adding(self):
+        self._add_now = False
+        self.find_btn.grab_focus()  # and scroll down to it
+        if not self.finding:
+            self.search()
 
     # ================================================================ your devices
     def act(self, path, work, word, after=""):

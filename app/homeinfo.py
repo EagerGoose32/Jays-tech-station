@@ -1,5 +1,6 @@
-"""What the Home page says: a line about every page, the common jobs, what needs a look, and how the cards are spread out.
+"""What the Home page says: a line and an icon for every page, the category doors, the common jobs and what needs a look.
 No GTK in here, so tests can run it anywhere."""
+import layout
 import sysutil as su
 
 # One plain line per page. Write it for someone who's used Linux for a week.
@@ -37,10 +38,32 @@ ABOUT = {
     "settings": "Updates, startup, look, your data",
 }
 
-# On Home until you've pinned something: (what you'd say, the page or tab it opens)
+# A drawing in app/icons for every page
+ICONS = {
+    "health": "heart-pulse", "drives": "hard-drive", "backups": "archive-restore", "power": "battery-charging", "display": "monitor",
+    "network": "wifi", "bluetooth": "bluetooth", "wardrive": "map-pin", "scanlab": "radar",
+    "netwatch": "users", "sniffer": "waypoints", "pentest": "scan-search", "safety": "shield-check", "crypto": "lock",
+    "toolbox": "toolbox", "wallet": "wallet", "privacy": "eye-off",
+    "audio": "volume-2", "mouse": "mouse", "keyboard": "keyboard", "controller": "gamepad-2", "capture": "video",
+    "phone": "smartphone", "keys": "touchpad", "watch": "watch", "quest": "rectangle-goggles", "androiddev": "code",
+    "jobs": "clipboard-list", "repairkit": "usb", "transfer": "folder-sync",
+}
+ANY_ICON = "app-window"
+# The categories on Home, each a door you open: (its icon, what's behind it)
+DOORS = {
+    "system": ("laptop", "Health, drives, backups, power and screens"),
+    "wireless": ("radio-tower", "Wi-Fi, Bluetooth, mapping signals nearby"),
+    "security": ("shield", "Who's on my Wi-Fi, safety, privacy, locks"),
+    "devices": ("headphones", "Sound, mouse, keyboard, phone, VR"),
+    "work": ("wrench", "For fixing other people's PCs"),
+}
+ADDONS = {"scanlab", "controller", "keys"}  # not everyone has these pages
+
+# "What do you need?" on Home: (what you'd say, the page or tab it opens)
 COMMON = [("My Wi-Fi is slow", "channels"), ("Sound from the wrong place", "audio"), ("Who's on my Wi-Fi?", "netwatch"),
           ("PC is slow or hot", "health"), ("Back up my files", "backups")]
-REPAIR = ["jobs", "repairkit", "transfer"]  # "I fix PCs for people" pins these
+REPAIR = ["jobs", "repairkit", "transfer"]  # "Pin these to the top" behind the Repair kit door
+NO_BACKUP = ("info", "No backup yet", "Tech Station hasn't backed up your files. If this drive dies, they go with it.", "backups")
 
 HOT = 90              # °C, and it has to stay there a while
 HOT_NOTES = 3         # readings in a row (they're 10 seconds apart)
@@ -67,9 +90,10 @@ def pin(pid, on=None):
 
 
 # ---------------------------------------------------------------- what needs a look
-def notices(now, notes, full=False, found=(), last_backup=None, space=()):
+def notices(now, notes, full=False, found=(), last_backup=None, space=(), nag=False):
     """[(level, title, detail, page)], worst first. Empty means there's nothing to say, so Home shows nothing.
-    notes: vitals' (when, readings). found: the Health page's findings you haven't cleared. space: what space.notices() says."""
+    notes: vitals' (when, readings). found: the Health page's findings you haven't cleared. space: what space.notices() says.
+    nag: mention it if there's never been a backup (until you say you don't want to hear it)."""
     out = list(space)
     if full:
         out.append(("bad", "Memory is almost full", "Save your work and close something, or Linux will close an app for you.", "health"))
@@ -87,6 +111,8 @@ def notices(now, notes, full=False, found=(), last_backup=None, space=()):
     if last_backup and now - last_backup > BACKUP_LATE:
         out.append(("warn", f"Your last backup was {int((now - last_backup) // 86400)} days ago", "Plug in the backup drive when you "
                     "get a chance.", "backups"))
+    if nag and not last_backup:
+        out.append(NO_BACKUP)
     return sorted(out, key=lambda n: n[0] != "bad")
 
 
@@ -99,13 +125,13 @@ def live(notes):
                       (("cpu_t", "CPU", "°C"), ("gpu_t", "graphics", "°C"), ("ram", "memory", "%")) if v.get(k) is not None)
 
 
-# ---------------------------------------------------------------- the cards
-def spread(sizes, columns):
-    """Which cards go in which column, so the columns end up about as long as each other. Biggest first, then back into
-    your own order: [[0, 1], [2, 4], [3]]"""
-    cols = [[0, []] for _ in range(max(1, min(columns, len(sizes))))]
-    for i in sorted(range(len(sizes)), key=lambda i: -sizes[i]):
-        c = min(cols, key=lambda c: c[0])
-        c[0] += sizes[i] + 1.5  # the card's own title and edges
-        c[1].append(i)
-    return sorted(sorted(c[1]) for c in cols if c[1])
+# ---------------------------------------------------------------- the doors
+def door(group, pages, titles):
+    """(icon, what's behind it) for a category. pages: the ones you haven't hidden. titles: {page: its name}.
+    One you made or rearranged yourself is described by what's in it now."""
+    usual = next((set(g["pages"]) for g in layout.DEFAULT if g["id"] == group["id"]), None)
+    icon, line = DOORS.get(group["id"], (ICONS.get(pages[0], ANY_ICON) if pages else ANY_ICON, ""))
+    if usual is not None and set(pages) <= usual and usual - set(pages) <= ADDONS:
+        return icon, line
+    names = [titles.get(p, p) for p in pages]
+    return icon, ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")

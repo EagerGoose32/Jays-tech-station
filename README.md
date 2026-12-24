@@ -14,7 +14,9 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 The pages are grouped the way they are on **Home**, the first thing you see. (You can drag them into your own order, rename the categories, pin what you use most, or hide what you don't.)
 
-![Home: every page on one screen](docs/screenshots/home.png)
+![Home: what's connected, your pins, and a door to each category](docs/screenshots/home.png)
+
+Click a category and its pages open below it. Above that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
 The top of Home also has a kind word for the day and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
@@ -269,5 +271,6 @@ MIT, see [LICENSE](LICENSE). The DS4 Hub (`addons/ds4-hub/`) and Scan Lab (`addo
 
 * UtechSmart Venus protocol: based on [Es00bac's MIT-licensed Venus Pro utility](https://github.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility).
 * Scan Lab's detection rules and police aircraft list: [RF Sentinel](https://github.com/CIS-C0/RFSentinel) (GPL-3.0). Plane positions: [adsb.fi](https://adsb.fi/) and [adsb.lol](https://adsb.lol/).
+* Home's icons: [Lucide](https://lucide.dev) (ISC, parts MIT; see [app/icons/LICENSE](app/icons/LICENSE)).
 * Map tiles © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Wi-Fi positions: [beaconDB](https://beacondb.net) and [WiGLE](https://wigle.net).
 * [Ventoy](https://www.ventoy.net), [scrcpy](https://github.com/Genymobile/scrcpy), [GNU ddrescue](https://www.gnu.org/software/ddrescue/), [f3](https://github.com/AltraMayor/f3) and the many Linux tools this app puts a friendly face on.
