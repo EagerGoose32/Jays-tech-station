@@ -4,6 +4,8 @@ Same black/red palette as DS4 Hub so the merged pages look like one app.
 """
 from gi.repository import Gdk, GLib, Gtk, Pango
 
+import sysutil as su
+
 CSS = b"""
 window, .page, stack { background-color: #0c0b0d; color: #eeeaec; }
 headerbar { background: #141316; border-bottom: 1px solid #2a272c; box-shadow: none; min-height: 46px; }
@@ -290,6 +292,34 @@ def scrolled(child):
     sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
     sc.add(child)
     return sc
+
+
+def repaint_when_still(win, after=150, at_most=1000):
+    """Draw the whole window once more when it stops changing. NVIDIA's Linux driver (580.119.02 and up, fixed in 595.45.04)
+    can skip part of a GTK 3 window that changes quickly, which leaves half of the last page showing until the next repaint:
+    https://forums.developer.nvidia.com/t/355216"""
+    if not su.exists("/proc/driver/nvidia/version"):
+        return
+    st = {"src": 0, "since": 0, "ours": False}
+
+    def again():
+        st["src"], st["ours"] = 0, True
+        win.queue_draw()
+        return False
+
+    def painted(_clock):
+        if st["ours"]:  # that was the extra one. Counting it would go on forever
+            st["ours"] = False
+            return
+        now = GLib.get_monotonic_time() // 1000
+        if st["src"]:
+            if now - st["since"] > at_most:  # something on the page never stops moving
+                return
+            GLib.source_remove(st["src"])
+        else:
+            st["since"] = now
+        st["src"] = GLib.timeout_add(after, again)
+    win.connect("realize", lambda w: w.get_window().get_frame_clock().connect("after-paint", painted))
 
 
 def page_box():

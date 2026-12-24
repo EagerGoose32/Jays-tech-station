@@ -38,7 +38,7 @@ import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.28.1"
+VERSION = "3.28.2"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -51,6 +51,7 @@ class Window(Gtk.ApplicationWindow):
         self.app = app
         self.set_default_size(1180, 820)
         self.set_icon_name("applications-system")
+        ui.repaint_when_still(self)
         import platform
         bar = Gtk.HeaderBar(show_close_button=True, title="Jay's Tech Station", subtitle=platform.node())
         # Cinnamon's own minimize/maximize/close layout, whatever it's set to
