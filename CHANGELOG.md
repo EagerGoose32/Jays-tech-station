@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.30.0
+- **Now playing, at the top of Home.** The album cover, the song, who it's by, the album, who the album is by (when that's someone else) and the year, with how far in you are and buttons for back, pause and next. Click the cover to open the player
+- Works with anything that shows up in your desktop's own sound menu: Spotify, Strawberry, Rhythmbox, VLC, music and videos in your browser. Several open? You see the one you started last. Nothing open? Nothing there
+- Covers normally come from a file on your PC. Spotify and other streamers only give a web address, so that picture is fetched from them, while Home is open. The new switch on the **Privacy** page stops that, and "Only while my VPN is on" and "Never" count for it too. Nothing about what you play is saved
+- Don't want it? Settings → **Now playing**
+
 ## 3.29.2
 - Fixed: **quitting or updating while a USB stick was being written left it half-written.** The part that writes now finishes by itself if Tech Station closes, updates or crashes. The same goes for Ventoy, formatting, wiping, the quick fake test, system snapshots and installing tools. If you open Tech Station again meanwhile, it won't start a second job on the same stick
 - **Quit asks first when something is running**: USB jobs, backups, recordings, instant replay, wardriving, moving someone's files and saving network traffic. It says what happens to each. So do closing the window with the tray icon off, updating, running the installer, and loading or resetting your settings. "Restart into…" mentions them too

@@ -14,9 +14,9 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 The pages are grouped the way they are on **Home**, the first thing you see. (You can drag them into your own order, rename the categories, pin what you use most, or hide what you don't.)
 
-![Home: what's connected, your pins, and a door to each category](docs/screenshots/home.png)
+![Home: what's playing, what's connected, your pins, and a door to each category](docs/screenshots/home.png)
 
-Click a category and its pages open below it. Above that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
+Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Below that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
 The top of Home also has a kind word for the day and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
@@ -225,7 +225,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Security tools** can only install the handful of tools listed on it (the root helper has a fixed allowlist); it will never install anything else, and it uses your normal package manager with a password prompt.
 - **Scan Lab names things, not people.** It reads what a gadget broadcasts to tell what it is and who made it. Phones and trackers change their address so they can't be followed, and Tech Station doesn't try to link one address to the next.
 - **One door to the internet.** Everything Tech Station requests itself goes through `app/privacy.py` (or asks it first, for name lookups and port scans), and a test fails if any other file opens its own connection. A VPN that leaks name lookups or IPv6 doesn't count as on. The **Privacy** page shows each thing that may go out, what went out since you opened the app, and lets you allow it always, only while your VPN is on, or never. It isn't a firewall: links open in your browser, updates and add-on installs run in a terminal, and other programs make their own connections.
-- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, ISO updates you ask for, and the update check below.
+- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, album covers for players that stream (from wherever the player says, like Spotify), ISO updates you ask for, and the update check below.
 - **The update check is off until you switch it on.** It reads one public file from GitHub once a day (GitHub sees your IP address, like any website you open) and never installs anything by itself.
 
 ---

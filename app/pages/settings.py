@@ -137,6 +137,9 @@ class SettingsPage(ui.Page):
                                     "with the app, so nothing goes online."), False, False, 0)
         x.pack_start(ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "At the top of "
                                     "Home. Off until you turn it on, because it has to go online."), False, False, 0)
+        self.sw_music = ui.switch(su.conf_get("home_music", True), lambda v: su.conf_set("home_music", v))
+        x.pack_start(ui.setting_row("Now playing", self.sw_music, "The song, its cover and pause / next at the top of Home, from "
+                                    "Spotify, your browser or any other player."), False, False, 0)
         self.sw_near = ui.switch(su.conf_get("home_devices", True), lambda v: self._home("home_devices", v))
         x.pack_start(ui.setting_row("Connected devices", self.sw_near, "Your Bluetooth things at the top of Home, with noise control "
                                     "for headphones that have a driver."), False, False, 0)

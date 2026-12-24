@@ -23,6 +23,9 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
                "scanlab_planes", False),
     "maps": ("Map pictures", "OpenStreetMap", "Which parts of the map you look at, and how closely. Each picture is kept, so "
              "it's only asked for once.", "net_maps", True),
+    "covers": ("Album covers on Home", "Wherever your music player says the cover is, like Spotify",
+               "Which cover, while Home is open and a player that streams is playing. Most players keep the cover on this PC, "
+               "and then nothing goes out. Covers aren't saved.", "net_covers", True),
     "weather": ("Weather on Home", "MET Norway", "Where you are to within about 5 miles, about twice an hour while Home is open.",
                 "home_weather", False),
     "updates": ("Look for updates every day", "GitHub", "Nothing about you or this PC.", "update_check", False),
@@ -71,8 +74,8 @@ def why_not(service=None):
     m = mode()
     if m == "off":
         return "Tech Station is set to never go online (Privacy page)"
-    if service == "maps" and not switched_on("maps"):
-        return "Map pictures are off (Privacy page)"
+    if service in ("maps", "covers") and not switched_on(service):
+        return f"{SERVICES[service][0]}: switched off (Privacy page)"
     if m == "vpn" and not vpn_on():
         return "Waiting for your VPN (Privacy page)"
     return ""
