@@ -1,5 +1,6 @@
 """'Am I safe on this network?' Each check returns a dict:
   {id, level: ok|info|warn|bad, title, detail, fix: (label, action-id) or None}
+Only the VPN check offers to open the VPN app: it's always on the same page as the others.
 Nothing here sends your data anywhere: the only lookups are a made-up DNS name and
 NetworkManager's own connectivity check."""
 import ipaddress
@@ -205,7 +206,7 @@ def check_dns():
     if r.get("a"):
         return {"id": "dns", "level": "bad", "title": "The network is tampering with DNS",
                 "detail": f"A made-up name ({fake}) got an answer ({', '.join(r['a'][:2])}). Something is rewriting "
-                          "lookups (ad injection, a portal, or worse)." + who, "fix": ("Open your VPN app", "vpn")}
+                          "lookups (ad injection, a portal, or worse)." + who, "fix": None}
     if "e" in r and isinstance(r["e"], socket.gaierror) and r["e"].errno in (socket.EAI_NONAME, -2, -5):
         return {"id": "dns", "level": "ok", "title": "DNS answers honestly",
                 "detail": "A made-up name correctly came back as 'doesn't exist'." + who, "fix": None}
@@ -258,8 +259,8 @@ def check_gateway(wifi):
     if twins:
         return {"id": "gw", "level": "bad", "title": "Something is pretending to be the router",
                 "detail": f"{', '.join(twins)} uses the router's hardware address ({mac}). That's how someone on the "
-                          "same Wi-Fi reroutes your traffic through their laptop (ARP spoofing).",
-                "fix": ("Open your VPN app", "vpn")}
+                          "same Wi-Fi reroutes your traffic through their laptop (ARP spoofing). With the VPN on, all they "
+                          "get is scrambled traffic.", "fix": None}
     if before and before != mac:
         return {"id": "gw", "level": "warn", "title": "The router's hardware address changed",
                 "detail": f"Last time on '{key}' the router was {before}, now it's {mac}. Could be a new router, or "
@@ -299,8 +300,7 @@ def check_open(wifi, vpn_ok):
             return {"id": "open", "level": "info", "title": "Open Wi-Fi (no password)",
                     "detail": "Anyone nearby could read unencrypted traffic; your VPN covers that.", "fix": None}
         return {"id": "open", "level": "warn", "title": "Open Wi-Fi and no VPN",
-                "detail": "Anyone nearby can see which sites you visit. Turn the VPN on.",
-                "fix": ("Open your VPN app", "vpn")}
+                "detail": "Anyone nearby can see which sites you visit. Turn the VPN on.", "fix": None}
     return {"id": "open", "level": "ok", "title": f"Wi-Fi is encrypted ({sec})",
             "detail": "Though everyone with the Wi-Fi password shares that key, so the VPN still matters.", "fix": None}
 
