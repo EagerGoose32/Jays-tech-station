@@ -1,5 +1,6 @@
 """Headphone settings for Home: reads them, changes one at a time, and lets go of the headphones when you're done.
-(Most headphones let one app at a time into their settings, so holding on would lock out the one on your phone.)
+(Most headphones let one app at a time into their settings, so holding on would lock out the one on your phone. And it
+shares the radio with your music, so it asks for as little as it can.)
 No windows in here. Everything except the drivers' own work runs on the GTK thread."""
 from gi.repository import GLib
 
@@ -7,7 +8,7 @@ import sysutil as su
 from headphones.base import Trouble
 from headphones.link import Line
 
-LET_GO = 120  # seconds after the last thing you did
+LET_GO = 20  # seconds after the last thing you did
 
 
 class Quick:
@@ -47,7 +48,7 @@ class Quick:
                 drv.changed = lambda s: GLib.idle_add(self._news, me, s)
                 link.on_close = lambda: GLib.idle_add(self._lost, me)
                 link.start()
-                return link, drv, drv.read()
+                return link, drv, drv.glance()
             except Exception:
                 link.close()
                 raise

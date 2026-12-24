@@ -57,6 +57,11 @@ class HeadphoneDriver:
         worn (True/False), codec, model, firmware (text). An eq is {"gains": […], "min": -6, "max": 6}, in dB."""
         return {}
 
+    def glance(self):
+        """Just what Home shows: the noise mode and what goes with it, battery, worn. Optional, but asking for less keeps
+        the radio free for the music. Returns a state like read() does."""
+        return self.read()
+
     def set(self, key, value):
         """Change one thing, check that it took, and return the new state. Raise Trouble("why") if it didn't."""
         raise NotImplementedError

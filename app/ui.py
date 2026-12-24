@@ -89,12 +89,13 @@ infobar { background: transparent; }
 button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
 button.tile:hover { background: #221f25; }
 button.pin { padding: 7px 14px; }
+button.small-pin { padding: 3px 11px; }
 button.quiet { background: transparent; border: none; padding: 2px 8px; color: #a79fab; }
 button.quiet:hover { background: #221f25; color: #eeeaec; }
 button.door { background: #17151a; border: 1px solid #29262d; border-radius: 12px; padding: 16px 12px; }
 button.door:hover { background: #221f25; border-color: #35313a; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #eeeaec; }
-button.pin, button.tile, button.door, button.quiet { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 8px; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 8px; }
 .icon { color: #ff9a9d; }
 .look-bad { border-color: #ff7b7f; }
 .look-warn { border-color: #6b5a34; }
@@ -334,28 +335,33 @@ class Tiles(Gtk.Grid):
 
     def __init__(self, gap=10, row_gap=8):
         super().__init__(column_homogeneous=True, column_spacing=gap, row_spacing=row_gap)
-        self.tiles, self.columns = [], 1
+        self.tiles, self.columns, self.first = [], 1, 1
         self._end = Gtk.Box()  # empty, behind the last tile of the first row: keeps every column there when that row isn't full
         self.attach(self._end, 0, 0, 1, 1)
 
     def put(self, w):
         w.set_hexpand(True)
         self.tiles.append(w)
-        self.attach(w, *self._spot(len(self.tiles) - 1), 1, 1)
+        self.attach(w, 0, 0, 1, 1)
+        self.set_columns(self.columns, self.first)
 
-    def _spot(self, i):
-        return i % self.columns, i // self.columns
-
-    def set_columns(self, n):
-        n = max(1, n)
-        if n == self.columns:
-            return
-        self.columns = n
-        self.child_set_property(self._end, "left-attach", n - 1)
-        for i, w in enumerate(self.tiles):
-            x, y = self._spot(i)
-            self.child_set_property(w, "left-attach", x)
-            self.child_set_property(w, "top-attach", y)
+    def set_columns(self, n, first=1):
+        """n side by side. The first tile takes `first` of those places."""
+        self.columns = n = max(1, n)
+        self.first = first = max(1, min(first, n))
+        x = y = 0
+        for i, w in enumerate([self._end] + self.tiles):
+            wide = first if i == 1 else 1
+            if i == 0:
+                spot = (n - 1, 0, 1)
+            else:
+                if x + wide > n:
+                    x, y = 0, y + 1
+                spot = (x, y, wide)
+                x += wide
+            for prop, v in zip(("left-attach", "top-attach", "width"), spot):
+                if self.child_get_property(w, prop) != v:
+                    self.child_set_property(w, prop, v)
 
     def clear(self):
         for w in self.tiles:

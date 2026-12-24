@@ -4,14 +4,17 @@ Tech Station's update check reads this file, so the newest version goes on top a
 
 ## 3.29.0
 - **A new Home.** The big list of every page is gone. In its place are five doors (System, Wireless, Security, Devices, Repair kit): click one and its pages open right below, with an icon and a plain line about each. It remembers which one you left open. Your own categories, order, names, pins and hidden pages all carry over
-- **What's connected, at the top of Home.** Your Bluetooth devices with their battery, a Disconnect button, one-click Connect for the ones you've paired before, and "+ Add a device", which goes straight to searching
-- **Noise control on Home**, for headphones that have a driver (Sennheiser ACCENTUM and relatives so far): Noise cancelling, Adaptive, Transparency or Off, plus the strength slider that goes with it. "More settings" has the equalizer and the rest. Home lets go of the headphones two minutes after you last touched something, or when you leave the page, so the app on your phone can get in
+- **What's connected, at the top of Home.** Your Bluetooth devices with their battery, Disconnect under ⋮, one-click Connect for the ones you've paired before, and "+ Add a device", which goes straight to searching
+- **Noise control on Home**, for headphones that have a driver (Sennheiser ACCENTUM and relatives so far): Noise cancelling, Adaptive, Transparency or Off, plus the strength slider that goes with it. The ⋮ button has the equalizer and the rest. Home asks the headphones for as little as it can and lets go after 20 seconds, so your music keeps the radio and the app on your phone can get in
+- **Home says so if something is searching for Bluetooth devices while your headphones play**, since that can make the sound stutter. Scan Lab and Wardriving keep searching until you press Stop
+- On a big screen, Home stays together in the middle instead of stretching from edge to edge
 - "What do you need?" stays when you pin something. Before, your first pin made it vanish. Don't want it? Press Hide
 - "I fix PCs for people" is now "Pin these to the top", behind the Repair kit door
 - Home tells you if you've **never** made a backup. "Don't remind me" makes it stop for good
 - Keyboard and screen readers: you can see where you are now (a ring in your accent color), the Menu key or Shift+F10 pins a page, pinning something no longer loses your place, and screen readers read out what each page is for
 - Settings has switches for the connected devices and for "What do you need?"
 - Fixed: going quickly from one place that uses the headphones' settings to another could cut off the second one
+
 ## 3.28.2
 - Fixed: **half of the last page stayed on screen** after switching pages or scrolling, on PCs with an NVIDIA card. It's a bug in some NVIDIA drivers (580.119.02 and up, fixed in 595.45.04). Tech Station now draws the window once more when it stops moving, which clears it
 - Fixed: **"Open your VPN app" could do nothing.** It only knew a few apps by name, and said it worked even when it didn't. Now it opens whichever VPN app is in your menu, however you installed it, and tells you if it won't start. No VPN app? It opens Linux's network settings

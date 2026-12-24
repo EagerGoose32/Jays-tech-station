@@ -108,6 +108,17 @@ class QuickSettings(Settings):
         self.assertTrue(until(lambda: q.state["noise"] == "off"))
         self.assertEqual(len(PretendLine.fakes), 2)
 
+    def test_asks_for_little(self):
+        """The headphones share the radio with the music."""
+        q = self.use()
+        q.open()
+        self.assertTrue(until(lambda: q.state.get("noise") == "anc"))
+        self.assertEqual({k for k in q.state if k in ("battery", "worn", "anc_strength", "through_level")},
+                         {"battery", "worn", "anc_strength", "through_level"})
+        glance = len(PretendLine.fakes[0].told)
+        q.drv.read()
+        self.assertLess(glance * 2, len(PretendLine.fakes[0].told) - glance)
+
     def test_says_why_and_can_try_again(self):
         PretendLine.fail = "Something else is using them."
         q = self.use()
@@ -246,6 +257,49 @@ class Home(Settings):
         self.assertTrue(until(lambda: CANS not in d.cards))
         self.assertIsNone(d.quick.drv)
         self.assertIsNot(card, None)
+
+    def test_an_old_complaint_goes_away_when_it_works_after_all(self):
+        def no(_p):
+            raise GLib.Error("GDBus.Error:org.bluez.Error.Failed: br-connection-page-timeout")
+        d, bt.connect = self.home.devices, no
+        d.connect(OLD)
+        self.assertTrue(until(lambda: d.note.get_visible() and "No answer" in d.note.get_text()))
+        d.refresh()
+        until(lambda: False, 0.2)
+        self.assertTrue(d.note.get_visible())
+        self.objs[OLD][bt.DEV]["Connected"] = True  # it called us instead
+        d.refresh()
+        self.assertTrue(until(lambda: OLD in d.cards and not d.note.get_visible()))
+
+    def test_says_when_a_search_is_in_the_way_of_the_music(self):
+        d = self.home.devices
+        self.assertFalse(d.note.get_visible())
+        self.objs[BT][bt.ADAPTER]["Discovering"] = True
+        d.refresh()
+        self.assertTrue(until(lambda: d.note.get_visible() and "stutter" in d.note.get_text()))
+        self.objs[BT][bt.ADAPTER]["Discovering"] = False
+        d.refresh()
+        self.assertTrue(until(lambda: not d.note.get_visible()))
+
+    def test_everything_on_one_row_when_it_fits(self):
+        d = self.home.devices
+        place = lambda p: tuple(d.tiles.child_get_property(d.cards[p], k) for k in ("left-attach", "top-attach", "width"))  # noqa: E731
+        for room in (500, 900, 1120, 1400):
+            d.arrange(room)
+            (x, y, w), pad = place(CANS), place(PAD)
+            self.assertEqual((x, y), (0, 0))
+            self.assertTrue(pad[1] == 1 or pad[0] >= w, (room, pad))
+            self.assertLessEqual(pad[0] + pad[2], d.tiles.columns)
+        self.assertEqual(place(PAD)[1], 0)
+
+    def test_coming_back_soon_does_not_ask_again(self):
+        self.home.hidden()
+        lines = len(PretendLine.fakes)
+        self.home.shown()
+        until(lambda: False, 0.4)
+        self.assertEqual(len(PretendLine.fakes), lines)
+        self.home.devices.rows["noise"].btns["off"].clicked()
+        self.assertTrue(until(lambda: self.home.devices.quick.state["noise"] == "off"))
 
     def test_leaving_home_lets_go_of_the_headphones(self):
         self.home.hidden()

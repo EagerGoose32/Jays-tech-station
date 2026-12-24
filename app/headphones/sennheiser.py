@@ -177,6 +177,16 @@ class Sennheiser(HeadphoneDriver):
         self._read_devices()
         return self.state()
 
+    def glance(self):
+        for about in (2, 3, 12, 13):  # wearing, battery, transparency, ANC
+            try:
+                self._order(SUBSCRIBE, about)
+            except Refused:
+                pass
+        for q in (0x1206, 0x0603, 0x0602, 0x0402, *NOISE):  # (the model decides how the modes work)
+            self._ask(q, wait=1.5)
+        return self.state()
+
     def _read_eq(self):
         n = self.raw.get("eq_n")
         if not n:

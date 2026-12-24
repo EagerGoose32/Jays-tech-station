@@ -18,7 +18,8 @@ from pages.healthtabs import MARKS
 from pages.weatherbox import WeatherBox
 
 # How wide things want to be, in letters, so bigger text means fewer side by side
-DOOR, PAGE, PIN, DEVICE, HEADPHONES = 19, 36, 24, 32, 125
+DOOR, PAGE, PIN = 19, 36, 20
+WIDEST = 1400       # on a big screen everything stays together in the middle
 LOOK_EVERY = 1800   # seconds between looks at the log from here (Health has its own, more often)
 
 
@@ -118,7 +119,12 @@ class HomePage(ui.Page):
 
     def _arrange(self):
         """Move the tiles to fit the window. Nothing is made again, so it's quick and your place is kept."""
-        room = max(1, self._width - 60)
+        room = max(1, min(self._width - 60, WIDEST))
+        edge = max(0, (self._width - 60 - WIDEST) // 2)
+        for ch in self.body.get_children():
+            if ch.get_margin_start() != edge:
+                ch.set_margin_start(edge)
+                ch.set_margin_end(edge)
 
         def fit(letters, extra):
             return max(1, int(room // (ui.chars_wide(self.widget, letters) + extra)))
@@ -128,8 +134,9 @@ class HomePage(ui.Page):
         for _card, tiles in self.room.values():
             tiles.set_columns(self.columns)
         if self.pins is not None:
-            self.pins.set_columns(fit(PIN, 20))
-        self.devices.set_columns(fit(DEVICE, 40), one_line=room >= ui.chars_wide(self.widget, HEADPHONES))
+            n = len(self.pins.tiles)
+            self.pins.set_columns(max(min(4, fit(PIN, 40)), ui.even_columns(n, fit(PIN, 40))))
+        self.devices.arrange(room)
 
     # ------------------------------------------------------------ pins, problems and doors
     def fill(self):
