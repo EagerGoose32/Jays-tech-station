@@ -4,6 +4,7 @@ from gi.repository import GLib, Gtk
 import netcheck as nc
 import sysutil as su
 import ui
+import vpnapp
 
 ICON = {"ok": ("✔", "ok"), "info": ("ℹ", "dim"), "warn": ("⚠", "warnc"), "bad": ("✖", "bad")}
 
@@ -86,13 +87,16 @@ class SafetyPage(ui.Page):
         self.status(f"Network safety: {text.lower()}.")
 
     # ------------------------------------------------------------ fixes
+    def _vpn_opened(self, res):
+        ok, text = res if isinstance(res, tuple) else (False, str(res))
+        self.status(text)
+        if not ok:
+            self.sub.set_text(text)  # up top too: the line at the bottom is easy to miss
+
     def fix(self, action):
         if action == "vpn":
-            for cmd in (["protonvpn-app"], ["proton-vpn-gtk-app"], ["mullvad-vpn"], ["nordvpn-gui"],
-                        ["flatpak", "run", "com.protonvpn.www"], ["flatpak", "run", "net.mullvad.MullvadVPN"]):
-                if su.have(cmd[0]) and su.run(["sh", "-c", " ".join(cmd) + " >/dev/null 2>&1 &"], timeout=3)[0] == 0:
-                    return self.status("Opening your VPN app. Hit Check again once it's connected.")
-            return self.status("Couldn't find a VPN app (Proton, Mullvad…); open yours from the app menu.")
+            self.status("Opening your VPN app…")
+            return su.background(vpnapp.open_it, self._vpn_opened)
         if action == "portal":
             su.run(["xdg-open", "http://neverssl.com"], timeout=3)
             return self.status("Opened a plain page so the network's login page can appear.")

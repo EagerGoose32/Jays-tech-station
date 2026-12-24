@@ -51,6 +51,7 @@ class Window(Gtk.ApplicationWindow):
         self.app = app
         self.set_default_size(1180, 820)
         self.set_icon_name("applications-system")
+        ui.repaint_when_still(self)
         import platform
         bar = Gtk.HeaderBar(show_close_button=True, title="Jay's Tech Station", subtitle=platform.node())
         # Cinnamon's own minimize/maximize/close layout, whatever it's set to

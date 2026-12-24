@@ -12,6 +12,10 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - Keyboard and screen readers: you can see where you are now (a ring in your accent color), the Menu key or Shift+F10 pins a page, pinning something no longer loses your place, and screen readers read out what each page is for
 - Settings has switches for the connected devices and for "What do you need?"
 - Fixed: going quickly from one place that uses the headphones' settings to another could cut off the second one
+## 3.28.2
+- Fixed: **half of the last page stayed on screen** after switching pages or scrolling, on PCs with an NVIDIA card. It's a bug in some NVIDIA drivers (580.119.02 and up, fixed in 595.45.04). Tech Station now draws the window once more when it stops moving, which clears it
+- Fixed: **"Open your VPN app" could do nothing.** It only knew a few apps by name, and said it worked even when it didn't. Now it opens whichever VPN app is in your menu, however you installed it, and tells you if it won't start. No VPN app? It opens Linux's network settings
+- Network safety: one "Open your VPN app" button instead of up to four
 
 ## 3.28.1
 - Fixed: **Network safety could say "Something is pretending to be the router" when nothing was**, for example with a VPN on. It took any address that shares the router's hardware address as an attack. Now it first checks that the address belongs to this Wi-Fi, and whether the router is still the one it remembers
