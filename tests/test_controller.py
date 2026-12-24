@@ -110,7 +110,8 @@ class Moving(unittest.TestCase):
         self.slider = ui.slider(5, 0, 10, 1, lambda v: self.did.append(v), on_release=True)
         self.combo = ui.combo([("x", "Ex"), ("y", "Why")], "x", lambda v: self.did.append(v))
         self.sw = ui.switch(False)
-        for x in (row, self.slider, self.combo, self.sw):
+        self.entry = Gtk.Entry(text="abc")
+        for x in (row, self.slider, self.combo, self.sw, self.entry):
             x.set_halign(Gtk.Align.START)
             page.add(x)
         self.far = ui.button("far", lambda: None)
@@ -166,10 +167,10 @@ class Moving(unittest.TestCase):
         self.assertEqual((self.slider.get_value(), self.did), (6, [6]))  # told once, when you let go
         self.push("down", "down", "✕")
         self.assertTrue(self.sw.get_active())
-        self.push("down")
+        self.push("down", "down")
         self.assertIs(self.nav.ringed, self.far)
         self.assertGreater(self.nav.ringed.get_ancestor(Gtk.ScrolledWindow).get_vadjustment().get_value(), 300)
-        self.push("up", "up", "up", "up")
+        self.push("up", "up", "up", "up", "up")
         self.assertIn(self.nav.ringed, (self.a, self.b))
 
     def test_list(self):
@@ -180,6 +181,60 @@ class Moving(unittest.TestCase):
         self.assertIs(self.nav.ringed, self.combo)
         self.push("✕", "up", "○")
         self.assertEqual((self.combo.get_active_id(), self.nav.picker), ("y", None))
+
+    def key(self):
+        ev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+        ev.window = self.win.get_window()
+        ev.set_device(self.win.get_display().get_default_seat().get_keyboard())
+        self.win.emit("key-press-event", ev)
+
+    def test_text_box_points_you_to_your_phone(self):
+        nav, e = self.nav, self.entry
+        self.push("down", "down", "down", "down", "down")
+        self.assertIs(nav.ringed, e)
+        self.assertIn("✕ Type", self.win.pad_hint.get_text())
+        self.assertEqual((nav.tip, e.get_selection_bounds()), (None, ()))  # nothing selected, so nothing gets typed over
+        e.set_position(0)
+        self.push("✕")
+        self.assertTrue(nav.tip.get_mapped())
+        self.assertEqual((e.get_position(), self.win.pad_hint.get_text().strip()), (3, "✕ Done"))
+        self.key()  # your phone types: that's not you going back to the keyboard
+        self.assertTrue(nav.on and nav.held is e)
+        self.push("left", "down")
+        self.assertEqual((e.get_position(), nav.ringed), (2, e))
+        self.push("✕")
+        self.assertEqual((nav.tip, nav.held, nav.ringed), (None, None, e))
+        self.push("✕")
+        self.far.grab_focus()  # Tab, on your phone
+        self.assertTrue(until(lambda: nav.tip is None and nav.ringed is self.far))
+        self.key()
+        self.assertFalse(nav.on)
+
+    def test_a_question_with_a_text_box_starts_there(self):
+        d = Gtk.Dialog(title="Rename", transient_for=self.win)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        e = Gtk.Entry()
+        d.get_content_area().add(e)
+        d.show_all()
+        self.addCleanup(d.destroy)
+        self.push("✕")
+        self.top = d
+        self.assertTrue(until(lambda: self.nav.tip and self.nav.held is e))
+        d.hide()
+        self.top = self.win
+        self.assertTrue(until(lambda: self.nav.tip is None))
+
+    def test_what_the_note_says(self):
+        from pages import keys
+        said = {}
+        for name, st in (("off", None), ("alone", {"clients": {}}), ("on", {"clients": {"usb:1": "Pixel 8", "bt:2": "Pixel 8"}})):
+            with mock.patch.object(keys, "receiver", lambda st=st: st), mock.patch.object(keys, "installed", lambda: True):
+                said[name] = " ".join(keys.where_to_type())
+        self.assertIn("isn't running", said["off"])
+        self.assertIn("tap Connect", said["alone"])
+        self.assertIn("phone Pixel 8 is connected", said["on"])
+        with mock.patch.object(keys, "installed", lambda: False):
+            self.assertIn("Add-ons", keys.where_to_type()[1])
 
     def test_back_goes_home(self):
         self.push("✕", "○")
@@ -213,6 +268,9 @@ class Moving(unittest.TestCase):
         self.nav._look()
         self.assertEqual(list(self.nav.pads), ["js0"])
         self.top = None  # another program is in front
+        self.assertTrue(self.nav._look() and self.nav.pads)  # or it's the moment between two of our windows
+        self.nav.press("open", True, self.nav.pads["js0"])
+        self.assertFalse(self.nav.on)  # either way, nothing happens
         self.assertFalse(self.nav._look())
         self.assertEqual((self.nav.pads, self.nav._check), ({}, 0))
         self.top, self.store["pad_nav"] = self.win, False

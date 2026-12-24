@@ -8,12 +8,14 @@ import gamepad as gp
 import homeinfo as hi
 import sysutil as su
 import ui
+from pages import keys
 
 AGAIN, FASTER = 380, 110  # ms: holding a direction repeats, first after a moment
 CHECK = 1000              # ms: pads that come and go, and whether we're still in front
 TICK, SPEED = 16, 22      # ms and pixels per tick for the right stick
 MOVES = ("up", "down", "left", "right")
-CLICKS = (Gtk.Button, Gtk.Switch, Gtk.ComboBox, Gtk.Scale, Gtk.SpinButton, Gtk.TreeView, Gtk.ListBoxRow, Gtk.Expander)
+TEXT = (Gtk.Entry, Gtk.TextView)
+CLICKS = (Gtk.Button, Gtk.Switch, Gtk.ComboBox, Gtk.Scale, Gtk.SpinButton, Gtk.TreeView, Gtk.ListBoxRow, Gtk.Expander, *TEXT)
 WHOLE = (Gtk.ComboBox, Gtk.SpinButton, Gtk.TreeView, Gtk.Button, Gtk.Entry, Gtk.TextView)  # what's inside isn't its own stop
 
 
@@ -32,10 +34,16 @@ def nearest(here, spots, way):
         if ahead <= 0 or gap < -min(h, rh) / 2:
             continue
         off = max(0, rx - (x + w), x - (rx + rw))
-        score = (side and off > 0, max(0, gap) + 3 * off + 0.2 * abs(rx + rw / 2 - (x + w / 2)))
+        level = min(x + w, rx + rw) - max(x, rx) > 0.3 * min(w, rw)
+        score = (side and not level, max(0, gap) + 3 * off + 0.2 * abs(rx + rw / 2 - (x + w / 2)))
         if best is None or score < best[0]:
             best = score, key
     return best and best[1]
+
+
+def is_text(w):
+    """A box you type in. (A number box is one too, to GTK, but those have their own way.)"""
+    return isinstance(w, TEXT) and not isinstance(w, Gtk.SpinButton)
 
 
 def inside(w):
@@ -43,7 +51,8 @@ def inside(w):
     if not w.get_mapped() or not w.is_sensitive():
         return
     # (a dropdown hands the focus to the button inside it)
-    if isinstance(w, CLICKS) and (w.get_can_focus() or isinstance(w, Gtk.ComboBox)) and w.get_allocated_width() > 1:
+    if isinstance(w, CLICKS) and (w.get_can_focus() or isinstance(w, Gtk.ComboBox)) and w.get_allocated_width() > 1 and \
+            not (is_text(w) and not w.get_editable()):
         yield w
     if isinstance(w, Gtk.Container) and not isinstance(w, WHOLE):
         kids = []
@@ -56,23 +65,77 @@ def scroller(w):
     return w.get_ancestor(Gtk.ScrolledWindow)
 
 
+class PhoneTip(Gtk.Window):
+    """The little note under a text box: type on your phone. Its own window, so it also fits when the question is small. It
+    never takes the focus, or your typing would end up here."""
+
+    def __init__(self, box):
+        super().__init__(type=Gtk.WindowType.POPUP, type_hint=Gdk.WindowTypeHint.TOOLTIP, accept_focus=False,
+                         transient_for=box.get_toplevel())
+        self.box = box
+        look = self.get_screen().get_rgba_visual()
+        if look and self.get_screen().is_composited():
+            self.set_visual(look)
+        self.title, self.text = ui.label("", "b"), ui.label("", "dim", "small", wrap=True)
+        self.text.set_width_chars(46)  # fixed, so it knows how tall it gets
+        self.text.set_max_width_chars(46)
+        self.add(ui.cls(ui.hbox(ui.Icon("smartphone", 26), ui.vbox(self.title, self.text, gap=2), gap=12), "phone-tip"))
+        ui.cls(self, "phone-tip-window")
+        self.update()
+        self.get_child().show_all()
+        self.connect("size-allocate", lambda _w, a: GLib.idle_add(self.place, a.width, a.height))
+        self.show()
+        self.src = GLib.timeout_add(1000, self.update)  # it notices when your phone connects
+
+    def update(self):
+        for label, words in zip((self.title, self.text), keys.where_to_type()):
+            if label.get_text() != words:
+                label.set_text(words)
+        return True
+
+    def place(self, wide, high):
+        """Under the box, or above it when there's no room. With a question: under the whole question, so it hides no buttons."""
+        top = self.box.get_toplevel()
+        win, small = top.get_window(), isinstance(top, Gtk.Dialog)
+        if win is None or not self.box.get_mapped():
+            return False
+        x0, y0 = win.get_origin()[1:]
+        x, y = (0, 0) if small else self.box.translate_coordinates(top, 0, 0)
+        tall = top.get_allocated_height() if small else min(self.box.get_allocated_height(), 160)
+        area = self.get_display().get_monitor_at_window(win).get_workarea()
+        x, y, end = x0 + x, y0 + y, area.y + area.height
+        under, over = y + tall + 8, y - high - (40 if small else 8)  # (40: the question's title bar)
+        self.move(max(area.x, min(x, area.x + area.width - wide)), under if under + high <= end else max(area.y, over))
+        return False
+
+    def close(self):
+        GLib.source_remove(self.src)
+        self.destroy()
+
+
 class Nav:
     def __init__(self, app):
         self.app, self.win = app, None
         self.pads, self.watches = {}, {}
         self.on = False           # are you using the pad right now? (the ring and the hints show)
         self.aside = ""           # why we leave the pad alone, if we do
-        self.ringed = self.held = self.picker = None
+        self.ringed = self.held = self.picker = self.tip = None
         self.last = None          # (window, spot, page) of the ring, in case that button is gone
         self.way, self._again, self._tick, self._check = None, 0, 0, 0
         self.seen = None          # the last dialog we put the ring in
+        self.away = 0             # how many checks in a row nothing of ours was in front
 
     def attach(self, win):
         self.win = win
         win.connect("notify::is-active", lambda *_: GLib.timeout_add(150, self._front_changed))
         for sig in ("button-press-event", "key-press-event"):
-            win.connect(sig, lambda *_: (self.on and self.sleep(), False)[1])
+            win.connect(sig, lambda _w, ev: (self._by_hand(ev), False)[1])
         self._front_changed()
+
+    def _by_hand(self, ev):
+        """The mouse or the keyboard. But what you type into a text box may well come from your phone."""
+        if self.on and not (is_text(self.held) and ev.type == Gdk.EventType.KEY_PRESS):
+            self.sleep()
 
     # ------------------------------------------------------------ listening
     def front(self):
@@ -80,13 +143,12 @@ class Nav:
         return next((w for w in Gtk.Window.list_toplevels() if w.is_active() and w.get_mapped()), None)
 
     def _front_changed(self):
-        want = su.conf_get("pad_nav", True) and self.front() is not None
-        if want and not self._check:
+        if not su.conf_get("pad_nav", True):
+            self.stop()
+        elif self.front() is not None and not self._check:
             self._look()
             self._check = GLib.timeout_add(CHECK, self._look)
-        elif not want:
-            self.stop()
-        return False
+        return False  # (went to another program? _look() notices)
 
     def changed(self):
         """The switch in Settings."""
@@ -94,7 +156,9 @@ class Nav:
 
     def _look(self):
         """Who's there? Also stops listening once you go to another program."""
-        if self.front() is None or not su.conf_get("pad_nav", True):
+        self.away = self.away + 1 if self.front() is None else 0
+        # between a question and the window behind it, nothing is in front for a moment. That isn't leaving
+        if self.away > 1 or not su.conf_get("pad_nav", True):
             self._check = 0
             self.stop()
             return False
@@ -116,6 +180,9 @@ class Nav:
                 self.lose(node)
         if self.on and self.last and self.last[0] is not self.front():
             self._show()  # a question popped up, or went away
+        if is_text(self.held) and not (self.held.get_mapped() and self.held.is_focus()):  # you typed Tab, or Enter closed it
+            self._let_go()
+            self._show()
         return True
 
     def add(self, pad):
@@ -183,6 +250,8 @@ class Nav:
             if key == self.way:
                 self._stop_moving()
             return
+        if self.front() is None:  # another program's turn
+            return
         if not self.on:  # the first press only shows you where you are
             self.on, self.pad = True, pad
             return self._later(self._show)
@@ -246,8 +315,11 @@ class Nav:
             sc = scroller(w)
             if sc is not None and sc is not mine:
                 at = sc.translate_coordinates(top, 0, 0)
-                if at and (r[1] + r[3] <= at[1] or r[1] >= at[1] + sc.get_allocated_height()):
-                    continue
+                if at:  # only the part you can see counts
+                    y, end = max(r[1], at[1]), min(r[1] + r[3], at[1] + sc.get_allocated_height())
+                    if end <= y:
+                        continue
+                    r = (r[0], y, r[2], end - y)
             out[w] = r
         return out
 
@@ -261,6 +333,10 @@ class Nav:
         """Where the ring goes when it isn't anywhere yet."""
         if isinstance(top, Gtk.Dialog) and top is not self.seen:
             self.seen = top
+            box = next((w for w in spots if is_text(w)), None)
+            if box is not None:  # it wants you to type something
+                self._later(lambda: top.get_mapped() and self.here(top, (box,)) and self._type(box))
+                return box
             no = top.get_widget_for_response(Gtk.ResponseType.CANCEL)
             if no in spots:  # a stray ✕ must never erase anything
                 return no
@@ -290,7 +366,7 @@ class Nav:
         self.ringed = w
         if w is not None:
             if self.here(top, (w,)) is None:
-                w.grab_focus()
+                w.grab_focus_without_selecting() if isinstance(w, Gtk.Entry) else w.grab_focus()
             w.get_style_context().add_class("pad-here")
             at = w.translate_coordinates(top, 0, 0)
             self.last = (top, at, self._page()) if at else self.last
@@ -327,8 +403,9 @@ class Nav:
         if self.on and self.pads:
             yes, no, west, north = self.pad.labels()
             w, home = self.ringed, self._page() == "home"
-            bits = [f"{yes} " + ("Done" if self.held else "Adjust" if isinstance(w, (Gtk.Scale, Gtk.SpinButton)) else "Open")]
-            bits.append(f"{no} " + ("Let go" if self.held else "Close" if self.picker or (home and self._open_door()) else
+            bits = [f"{yes} " + ("Done" if self.held else "Type" if is_text(w) else
+                                "Adjust" if isinstance(w, (Gtk.Scale, Gtk.SpinButton)) else "Open")]
+            bits.append(f"{no} " + ("" if is_text(self.held) else "Let go" if self.held else "Close" if self.picker or (home and self._open_door()) else
                                     "" if home else "Home"))
             if home:
                 bits += [f"{west} Pin"] * bool(self._page_here()) + [f"{north} Play / pause"] * bool(self._song())
@@ -384,7 +461,9 @@ class Nav:
             return self._show()
         if self.held:
             return self._let_go(done=True)
-        if isinstance(w, (Gtk.Scale, Gtk.SpinButton, Gtk.TreeView)):
+        if is_text(w):
+            self._type(w)
+        elif isinstance(w, (Gtk.Scale, Gtk.SpinButton, Gtk.TreeView)):
             self.held = w
             w.get_style_context().add_class("pad-held")
             if isinstance(w, Gtk.TreeView) and not w.get_cursor()[0] and w.get_model() and len(w.get_model()):
@@ -402,13 +481,28 @@ class Nav:
         else:
             w.clicked()
 
+    def _type(self, w):
+        """The cursor goes in, and a note says to type on your phone."""
+        if self.held is w:
+            return
+        self.held = w
+        w.get_style_context().add_class("pad-held")
+        if isinstance(w, Gtk.Entry):
+            w.set_position(-1)
+        self.tip = PhoneTip(w)
+        self.hint()
+
     def _turn(self, way):
         """A direction, while you hold on to a slider, a number or a list."""
         w, more = self.held, way in ("right", "up")
         if not w.get_mapped():
             self._let_go()
             return False
-        if isinstance(w, Gtk.TreeView):
+        if is_text(w):
+            step = Gtk.MovementStep.VISUAL_POSITIONS if way in ("left", "right") else Gtk.MovementStep.DISPLAY_LINES
+            if step == Gtk.MovementStep.VISUAL_POSITIONS or isinstance(w, Gtk.TextView):
+                w.emit("move-cursor", step, 1 if way in ("right", "down") else -1, False)
+        elif isinstance(w, Gtk.TreeView):
             path, model = w.get_cursor()[0], w.get_model()
             if path is not None and way in ("up", "down"):
                 n = path.get_indices()[0] + (1 if way == "down" else -1)
@@ -427,6 +521,9 @@ class Nav:
         if w is None:
             return
         w.get_style_context().remove_class("pad-held")
+        if self.tip:
+            self.tip.close()
+            self.tip = None
         if isinstance(w, Gtk.Scale):  # some only do their thing once you let go of the key or the mouse
             ev = Gdk.Event.new(Gdk.EventType.KEY_RELEASE)
             ev.window = w.get_window()
