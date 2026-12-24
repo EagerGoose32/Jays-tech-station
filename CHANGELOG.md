@@ -2,7 +2,7 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.29.1
+## 3.29.2
 - Fixed: **quitting or updating while a USB stick was being written left it half-written.** The part that writes now finishes by itself if Tech Station closes, updates or crashes. The same goes for Ventoy, formatting, wiping, the quick fake test, system snapshots and installing tools. If you open Tech Station again meanwhile, it won't start a second job on the same stick
 - **Quit asks first when something is running**: USB jobs, backups, recordings, instant replay, wardriving, moving someone's files and saving network traffic. It says what happens to each. So do closing the window with the tray icon off, updating, running the installer, and loading or resetting your settings. "Restart into…" mentions them too
 - Fixed: **a display preset picked from the tray could leave you with a black screen.** Now you get the same 15 seconds to keep it as on the Display page, and it's only remembered if you do. No question if your screens don't change
@@ -10,6 +10,10 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - Fixed: **turning instant replay off left the last clips on your drive** until the next time you used it. They're deleted right away now, and any old ones when Tech Station starts. Replays you saved stay
 - "Restart into… BIOS" no longer offers "restart later", which never worked
 - A stopped backup no longer says it will carry on where it left off when it can't
+
+## 3.29.1
+- Fixed: the "how full is it" bars on Drives swelled into big red blocks on rows with buttons. They're thin everywhere now
+- Fixed: the volume sliders on Audio had square knobs. They're round, like the other sliders
 
 ## 3.29.0
 - **A new Home.** The big list of every page is gone. In its place are five doors (System, Wireless, Security, Devices, Repair kit): click one and its pages open right below, with an icon and a plain line about each. It remembers which one you left open. Your own categories, order, names, pins and hidden pages all carry over
