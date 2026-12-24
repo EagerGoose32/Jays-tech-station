@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.30.0
+- **Now playing, at the top of Home.** The album cover, the song, who it's by, the album, who the album is by (when that's someone else) and the year, with how far in you are and buttons for back, pause and next. Click the cover to open the player
+- Works with anything that shows up in your desktop's own sound menu: Spotify, Strawberry, Rhythmbox, VLC, music and videos in your browser. Several open? You see the one you started last. Nothing open? Nothing there
+- Covers normally come from a file on your PC. Spotify and other streamers only give a web address, so that picture is fetched from them, while Home is open. The new switch on the **Privacy** page stops that, and "Only while my VPN is on" and "Never" count for it too. Nothing about what you play is saved
+- Don't want it? Settings → **Now playing**
+
 ## 3.29.1
 - Fixed: the "how full is it" bars on Drives swelled into big red blocks on rows with buttons. They're thin everywhere now
 - Fixed: the volume sliders on Audio had square knobs. They're round, like the other sliders

@@ -22,6 +22,7 @@ except (ValueError, ImportError):
 import btdev as bt  # noqa: E402
 import homeinfo as hi  # noqa: E402
 import layout  # noqa: E402
+import players  # noqa: E402
 import sysutil as su  # noqa: E402
 from fake_accentum import Accentum  # noqa: E402
 from headphones import link as hl  # noqa: E402
@@ -82,7 +83,8 @@ class Settings(unittest.TestCase):
         for mod, name, new in ((su, "conf_get", lambda k, d=None: self.store.get(k, d)), (su, "conf_set", self.store.__setitem__),
                                (bt, "objects", lambda: self.objs), (bt, "connect", lambda p: self.did.append(("on", p))),
                                (bt, "disconnect", lambda p: self.did.append(("off", p))),
-                               (bt.Watcher, "start", lambda _s: None), (quick, "Line", PretendLine)):
+                               (bt.Watcher, "start", lambda _s: None), (quick, "Line", PretendLine),
+                               (players, "everyone", list), (players.Watcher, "start", lambda _s: None)):
             self.addCleanup(setattr, mod, name, getattr(mod, name))
             setattr(mod, name, new)
         self.addCleanup(lambda: [f.end.close() for f in PretendLine.fakes])

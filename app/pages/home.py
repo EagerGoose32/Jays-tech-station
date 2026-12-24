@@ -1,4 +1,4 @@
-"""Home: what's connected, the pages you pinned, common problems, and a door to every category. A line at the top when
+"""Home: what's playing, what's connected, the pages you pinned, common problems, and a door to every category. A line at the top when
 something needs a look."""
 import platform
 import time
@@ -15,6 +15,7 @@ import trouble
 import ui
 from pages.devicebox import DeviceBox, put
 from pages.healthtabs import MARKS
+from pages.playerbox import PlayerBox
 from pages.weatherbox import WeatherBox
 
 # How wide things want to be, in letters, so bigger text means fewer side by side
@@ -40,6 +41,8 @@ class HomePage(ui.Page):
         self.body.pack_start(ui.hbox(head, self.weather.widget, edit, gap=14, expand_first=True), False, False, 0)
         self.notes = ui.vbox(gap=8)
         self.body.pack_start(self.notes, False, False, 0)
+        self.music = PlayerBox(app)
+        self.body.pack_start(self.music.widget, False, False, 0)
         self.devices = DeviceBox(app)
         self.body.pack_start(self.devices.widget, False, False, 0)
         self.quick = ui.vbox(gap=8)
@@ -56,6 +59,7 @@ class HomePage(ui.Page):
     # ------------------------------------------------------------ when it shows
     def shown(self):
         super().shown()
+        self.music.shown()
         self.devices.shown()
         h = self._health()
         if h is not None and not h.looking and time.time() - h.looked > LOOK_EVERY:
@@ -63,6 +67,7 @@ class HomePage(ui.Page):
 
     def hidden(self):
         super().hidden()
+        self.music.hidden()
         self.devices.hidden()
 
     shutdown = hidden

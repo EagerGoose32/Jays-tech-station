@@ -67,6 +67,8 @@ scale value { color: #a79fab; }
 levelbar trough { background: #2a272e; border: none; border-radius: 4px; min-height: 8px; }
 levelbar block.filled { background: #e5484d; border-radius: 4px; }
 levelbar block.empty { background: transparent; }
+levelbar.thin trough { min-height: 4px; padding: 0; }
+levelbar.thin block { min-height: 4px; border: none; }
 levelbar.cool block.filled { background: #4fb6c9; }
 levelbar.bat block.filled { background: #5fd38d; }
 levelbar.bat.lowbat block.filled { background: #ff5a5f; }
@@ -92,10 +94,15 @@ button.pin { padding: 7px 14px; }
 button.small-pin { padding: 3px 11px; }
 button.quiet { background: transparent; border: none; padding: 2px 8px; color: #a79fab; }
 button.quiet:hover { background: #221f25; color: #eeeaec; }
+button.round { padding: 9px; border-radius: 50%; }
+button.cover { padding: 0; background: transparent; border: none; color: #ff9a9d; }
+button.cover:hover { opacity: 0.85; }
+button.cover:disabled { background: transparent; color: #ff9a9d; }
+button.quiet:disabled .icon { color: #4d4852; }
 button.door { background: #17151a; border: 1px solid #29262d; border-radius: 12px; padding: 16px 12px; }
 button.door:hover { background: #221f25; border-color: #35313a; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #eeeaec; }
-button.pin, button.small-pin, button.tile, button.door, button.quiet { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 8px; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 8px; }
 .icon { color: #ff9a9d; }
 .look-bad { border-color: #ff7b7f; }
 .look-warn { border-color: #6b5a34; }
@@ -306,8 +313,12 @@ class Icon(Gtk.DrawingArea):
         cls(self, "icon")
         self.connect("draw", self._draw)
 
-    def _shape(self):
-        k = self.get_scale_factor()
+    def change(self, name):
+        self.name = name
+        self.queue_draw()
+
+    def shape(self, k):
+        """The drawing itself, for a screen where everything is k times as big."""
         key = (self.name, self.size, k)
         if key not in _shapes:
             try:
@@ -323,7 +334,7 @@ class Icon(Gtk.DrawingArea):
         return _shapes[key]
 
     def _draw(self, _w, cr):
-        shape = self._shape()
+        shape = self.shape(self.get_scale_factor())
         if shape is None:
             return
         ctx, a = self.get_style_context(), self.get_allocation()
