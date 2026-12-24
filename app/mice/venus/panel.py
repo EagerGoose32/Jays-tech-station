@@ -345,7 +345,7 @@ class Panel:
         b.set_tooltip_text(name)
         b.set_size_request(34, 30)
         prov = Gtk.CssProvider()
-        prov.load_from_data(f"button {{ background: {hexc}; border: 2px solid #35313a; border-radius: 8px; "
+        prov.load_from_data(f"button {{ background: {hexc}; border: 2px solid #3f3238; border-radius: 8px; "
                             f"min-width: 26px; min-height: 22px; padding: 0; }} "
                             f"button:hover {{ border-color: #ffffff; }}".encode())
         b.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)

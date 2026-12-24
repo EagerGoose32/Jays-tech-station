@@ -1,6 +1,6 @@
 """Tech Station: look and feel + tiny widget helpers.
 
-Same black/red palette as DS4 Hub so the merged pages look like one app.
+A warm near-black, like a room with one lamp on. DS4 Hub uses the same colors so the merged pages look like one app.
 """
 import math
 import os
@@ -10,61 +10,74 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 import sysutil as su
 
 CSS = b"""
-window, .page, stack { background-color: #0c0b0d; color: #eeeaec; }
-headerbar { background: #141316; border-bottom: 1px solid #2a272c; box-shadow: none; min-height: 46px; }
-headerbar .title { color: #eeeaec; font-weight: bold; }
-headerbar .subtitle { color: #a79fab; }
-button { background: #221f25; background-image: none; color: #eeeaec; border: 1px solid #35313a;
-  border-radius: 7px; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 5px 12px; }
-button:hover { background: #2d2931; }
+window, .page, stack { background-color: #151012; color: #f4ebe6; }
+headerbar { background: #1a1316; border-bottom: 1px solid #2a2024; box-shadow: none; min-height: 46px; }
+headerbar .title { color: #f4ebe6; font-weight: bold; }
+headerbar .subtitle { color: #b8a7a5; }
+button { background: #2b2226; background-image: none; color: #f4ebe6; border: 1px solid #3f3238;
+  border-radius: 12px; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 5px 12px; }
+.linked > button, stackswitcher button { border-radius: 0; }
+.linked > button:first-child, stackswitcher button:first-child { border-radius: 12px 0 0 12px; }
+.linked > button:last-child, stackswitcher button:last-child { border-radius: 0 12px 12px 0; }
+.linked > button:only-child { border-radius: 12px; }
+button:hover { background: #382b30; }
 button:checked { background: #c9252d; border-color: #e5484d; color: #ffffff; }
-button:disabled { color: #77717b; background: #18161a; }
+button:disabled { color: #857674; background: #1d1619; }
 button.go { background: #c9252d; border-color: #e5484d; color: #ffffff; font-weight: bold; }
 button.go:hover { background: #dd333b; }
 button.go:disabled { background: #3a1d20; border-color: #4a2529; color: #a58a8c; }
 button.group-head { background: transparent; border: none; padding: 2px 6px 2px 0; }
-button.group-head:hover { background: #1e1b22; }
+button.group-head:hover { background: #271e21; }
 button.danger { border-color: #e5484d; color: #ff9a9d; }
 .page { padding: 18px 22px 22px 22px; }
-.th-side { background: #100f12; border-right: 1px solid #2a272c; }
-.th-side row { padding: 9px 14px; color: #c9c2cc; border-left: 3px solid transparent; }
-.th-side row:selected { background: #1d1a20; color: #ffffff; border-left-color: #e5484d; }
-.th-side row:hover { background: #18161b; }
+.th-side { background: #181114; border-right: 1px solid #2a2024; }
+.th-side row { padding: 9px 14px; color: #d6c7c4; border-left: 3px solid transparent; }
+.th-side row:selected { background: #2a2024; color: #ffffff; border-left-color: #e5484d; }
+.th-side row:hover { background: #21191c; }
 .th-side row.head, .th-side row.head:hover, .th-side row.head:selected { background: transparent; border-left-color: transparent;
   padding: 14px 14px 4px 14px; }
 .search-hit { background-color: rgba(229, 72, 77, 0.30); border-radius: 8px; }
-.th-edit entry { background: #19171c; border: 1px solid #2f2b33; border-radius: 8px; color: #e9e4ea; }
-.side-head { font-size: 78%; font-weight: bold; color: #8a828e; letter-spacing: 1px; }
+.th-edit entry { background: #21191c; border: 1px solid #382b30; border-radius: 8px; color: #f4ebe6; }
+.side-head { font-size: 78%; font-weight: bold; color: #9d8c8b; letter-spacing: 1px; }
 .th-side row.head:hover .side-head { color: #e5484d; }
-.card { background: #17151a; border: 1px solid #29262d; border-radius: 10px; padding: 12px 14px; }
+.card { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 14px 16px; }
 .h1 { font-weight: bold; font-size: 150%; }
+.hello { font-weight: bold; font-size: 190%; }
+.song { font-weight: bold; font-size: 150%; }
+.lamp { padding: 26px 30px 30px 30px;
+  background-image: radial-gradient(1100px 460px at 22% 0px, rgba(255, 150, 90, 0.13), rgba(255, 120, 90, 0.05) 50%, rgba(255, 110, 90, 0)); }
+.card .card { background: #291f23; border-radius: 14px; }
+.card.song-card { background: transparent; }
+.song-card levelbar trough { background: rgba(0, 0, 0, 0.35); }
+.song-card .side-head { color: #b8a7a5; }
+.song-card .keys { margin-left: -11px; }  /* so the first drawing lines up with the text */
 .h { font-weight: bold; font-size: 115%; }
 .b { font-weight: bold; }
-.dim { color: #a79fab; }
+.dim { color: #b8a7a5; }
 .small { font-size: 88%; }
 .big { font-size: 190%; font-weight: bold; }
 .ok { color: #7ee0a1; }
 .bad { color: #ff7b7f; }
 .warnc { color: #ffcf6e; }
 .mono { font-family: monospace; }
-.foot { background: #141316; border-top: 1px solid #2a272c; padding: 6px 14px; color: #a79fab; font-size: 92%; }
-.warn { background: #3a1d20; color: #ffd9da; padding: 8px 14px; border-radius: 8px; }
-.note { background: #1b1920; color: #cfc8d2; padding: 8px 12px; border-radius: 8px; border-left: 3px solid #e5484d; }
-entry, spinbutton, textview text, textview { background: #100f12; color: #eeeaec; border-color: #35313a;
+.foot { background: #1a1316; border-top: 1px solid #2a2024; padding: 6px 14px; color: #b8a7a5; font-size: 92%; }
+.warn { background: #3a1d20; color: #ffd9da; padding: 8px 14px; border-radius: 12px; }
+.note { background: #251b1e; color: #ddcfcb; padding: 8px 12px; border-radius: 12px; border-left: 3px solid #e5484d; }
+entry, spinbutton, textview text, textview { background: #181114; color: #f4ebe6; border-color: #3f3238;
   caret-color: #ff5a5f; box-shadow: none; }
-entry { border: 1px solid #35313a; border-radius: 7px; min-height: 30px; padding: 0 9px; }
-spinbutton { border: 1px solid #35313a; border-radius: 7px; }
+entry { border: 1px solid #3f3238; border-radius: 11px; min-height: 30px; padding: 0 9px; }
+spinbutton { border: 1px solid #3f3238; border-radius: 11px; }
 spinbutton entry { border: none; }
 spinbutton button { border: none; border-radius: 0; background: transparent; padding: 2px 6px; }
 selection, entry selection { background: #c9252d; color: #ffffff; }
-switch { background: #2a272e; border: 1px solid #3d3843; border-radius: 14px; }
+switch { background: #33282c; border: 1px solid #493a40; border-radius: 14px; }
 switch:checked { background: #c9252d; border-color: #e5484d; }
-switch slider { background: #eeeaec; border: none; border-radius: 12px; min-width: 20px; min-height: 20px; }
-scale trough { background: #2a272e; border: none; border-radius: 4px; min-height: 6px; }
+switch slider { background: #f4ebe6; border: none; border-radius: 12px; min-width: 20px; min-height: 20px; }
+scale trough { background: #33282c; border: none; border-radius: 4px; min-height: 6px; }
 scale highlight { background: #e5484d; border: none; border-radius: 4px; }
-scale slider { background: #eeeaec; border: none; box-shadow: none; border-radius: 50%; min-width: 18px; min-height: 18px; margin: -9px; }
-scale value { color: #a79fab; }
-levelbar trough { background: #2a272e; border: none; border-radius: 4px; min-height: 8px; }
+scale slider { background: #f4ebe6; border: none; box-shadow: none; border-radius: 50%; min-width: 18px; min-height: 18px; margin: -9px; }
+scale value { color: #b8a7a5; }
+levelbar trough { background: #33282c; border: none; border-radius: 4px; min-height: 8px; }
 levelbar block.filled { background: #e5484d; border-radius: 4px; }
 levelbar block.empty { background: transparent; }
 levelbar.thin trough { min-height: 4px; padding: 0; }
@@ -72,45 +85,46 @@ levelbar.thin block { min-height: 4px; border: none; }
 levelbar.cool block.filled { background: #4fb6c9; }
 levelbar.bat block.filled { background: #5fd38d; }
 levelbar.bat.lowbat block.filled { background: #ff5a5f; }
-menu, popover, .background.csd menu { background: #1c1a1f; color: #eeeaec; }
+menu, popover, .background.csd menu { background: #241b1f; color: #f4ebe6; }
 menuitem:hover { background: #c9252d; color: #ffffff; }
 combobox button { padding: 4px 10px; }
 expander combobox arrow { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }
-dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #0c0b0d; color: #eeeaec; }
-checkbutton check, radiobutton radio { background: #100f12; border: 1px solid #5a5460; color: #ffffff; }
+dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #151012; color: #f4ebe6; }
+checkbutton check, radiobutton radio { background: #181114; border: 1px solid #675860; color: #ffffff; }
 checkbutton check:checked, radiobutton radio:checked { background: #c9252d; border-color: #e5484d; }
 scrollbar, scrollbar trough { background: transparent; border: none; }
-scrollbar slider { background: #4a454f; }
-tooltip, tooltip.background { background: #1c1a1f; color: #eeeaec; }
-list, list row { background: transparent; color: #eeeaec; }
-list row label, checkbutton label, radiobutton label { color: #eeeaec; }
-treeview.view { background: #100f12; color: #eeeaec; }
+scrollbar slider { background: #574850; }
+tooltip, tooltip.background { background: #241b1f; color: #f4ebe6; }
+list, list row { background: transparent; color: #f4ebe6; }
+list row label, checkbutton label, radiobutton label { color: #f4ebe6; }
+treeview.view { background: #181114; color: #f4ebe6; }
+treeview.view header button { border-radius: 0; }
 treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
 .say { font-size: 112%; color: #ff9a9d; }
 button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
-button.tile:hover { background: #221f25; }
-button.pin { padding: 7px 14px; }
+button.tile:hover { background: #2b2226; }
+button.pin { padding: 8px 16px; border-color: transparent; border-radius: 14px; }
 button.small-pin { padding: 3px 11px; }
-button.quiet { background: transparent; border: none; padding: 2px 8px; color: #a79fab; }
-button.quiet:hover { background: #221f25; color: #eeeaec; }
+button.quiet { background: transparent; border: none; padding: 2px 8px; color: #b8a7a5; }
+button.quiet:hover { background: #2b2226; color: #f4ebe6; }
 button.round { padding: 9px; border-radius: 50%; }
 button.cover { padding: 0; background: transparent; border: none; color: #ff9a9d; }
 button.cover:hover { opacity: 0.85; }
 button.cover:disabled { background: transparent; color: #ff9a9d; }
-button.quiet:disabled .icon { color: #4d4852; }
-button.door { background: #17151a; border: 1px solid #29262d; border-radius: 12px; padding: 16px 12px; }
-button.door:hover { background: #221f25; border-color: #35313a; }
-button.door:checked { background: #3a1d20; border-color: #e5484d; color: #eeeaec; }
-button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 8px; }
+button.quiet:disabled .icon { color: #57494d; }
+button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
+button.door:hover { background: #2b2226; border-color: #3f3238; }
+button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .icon { color: #ff9a9d; }
 .look-bad { border-color: #ff7b7f; }
 .look-warn { border-color: #6b5a34; }
 flowbox, flowboxchild { background: transparent; padding: 0; }
-.found { background: #0c0b0d; }
-.found row { padding: 10px 22px; border-bottom: 1px solid #1d1a20; }
-.found row:selected, .found row:hover { background: #1d1a20; }
-headerbar entry { background: #0f0e11; border: 1px solid #35313a; border-radius: 8px; }
+.found { background: #151012; }
+.found row { padding: 10px 22px; border-bottom: 1px solid #2a2024; }
+.found row:selected, .found row:hover { background: #2a2024; }
+headerbar entry { background: #130e10; border: 1px solid #3f3238; border-radius: 12px; }
 .th-edit row { padding: 3px 6px 3px 10px; }
 .th-edit row.edit-head { padding-top: 12px; }
 .th-edit row.edit-head entry { font-weight: bold; min-height: 26px; }

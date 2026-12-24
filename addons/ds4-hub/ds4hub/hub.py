@@ -16,54 +16,54 @@ import amx
 import hubcore as core
 
 CSS = b"""
-window, .page { background-color: #0c0b0d; color: #eeeaec; }
-headerbar { background: #141316; border-bottom: 1px solid #2a272c; box-shadow: none; min-height: 46px; }
-headerbar .title { color: #eeeaec; }
-headerbar button, button { background: #221f25; background-image: none; color: #eeeaec; border: 1px solid #35313a;
+window, .page { background-color: #151012; color: #f4ebe6; }
+headerbar { background: #1a1316; border-bottom: 1px solid #2a2024; box-shadow: none; min-height: 46px; }
+headerbar .title { color: #f4ebe6; }
+headerbar button, button { background: #2b2226; background-image: none; color: #f4ebe6; border: 1px solid #3f3238;
   border-radius: 7px; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 5px 12px; }
-button:hover { background: #2d2931; }
+button:hover { background: #382b30; }
 button:focus, entry:focus, switch:focus { outline: 2px solid #ff5a5f; outline-offset: 1px; }
 button:checked { background: #c9252d; border-color: #e5484d; color: #ffffff; }
-button:disabled { color: #77717b; background: #18161a; }
+button:disabled { color: #857674; background: #1d1619; }
 button.go { background: #c9252d; border-color: #e5484d; color: #ffffff; font-weight: bold; }
 button.go:hover { background: #dd333b; }
 button.go:disabled { background: #3a1d20; border-color: #4a2529; color: #a58a8c; }
 button.flat { background: transparent; border-color: transparent; padding: 5px 8px; }
-button.flat:hover { background: #2d2931; }
+button.flat:hover { background: #382b30; }
 stackswitcher button { border-radius: 0; padding: 5px 16px; }
 stackswitcher button:first-child { border-radius: 7px 0 0 7px; }
 stackswitcher button:last-child { border-radius: 0 7px 7px 0; }
-.card { background: #17151a; border: 1px solid #29262d; border-radius: 10px; padding: 10px 12px; }
+.card { background: #1f181b; border: 1px solid #2b2226; border-radius: 10px; padding: 10px 12px; }
 .card.off label { color: #8b848f; }
 .h { font-weight: bold; font-size: 115%; }
 .b { font-weight: bold; }
-.dim { color: #a79fab; }
-.foot { background: #141316; border-top: 1px solid #2a272c; padding: 6px 14px; color: #a79fab; font-size: 92%; }
+.dim { color: #b8a7a5; }
+.foot { background: #1a1316; border-top: 1px solid #2a2024; padding: 6px 14px; color: #b8a7a5; font-size: 92%; }
 .chip { font-weight: bold; padding: 0 6px; }
 .warn { background: #3a1d20; color: #ffd9da; padding: 8px 14px; }
-entry, spinbutton, textview text, textview { background: #100f12; color: #eeeaec; border-color: #35313a;
+entry, spinbutton, textview text, textview { background: #181114; color: #f4ebe6; border-color: #3f3238;
   caret-color: #ff5a5f; box-shadow: none; }
-entry { border: 1px solid #35313a; border-radius: 7px; min-height: 30px; padding: 0 9px; }
-spinbutton { border: 1px solid #35313a; border-radius: 7px; }
+entry { border: 1px solid #3f3238; border-radius: 7px; min-height: 30px; padding: 0 9px; }
+spinbutton { border: 1px solid #3f3238; border-radius: 7px; }
 spinbutton entry { border: none; }
 spinbutton button { border: none; border-radius: 0; background: transparent; padding: 2px 6px; }
 selection, entry selection, textview text selection { background: #c9252d; color: #ffffff; }
-switch { background: #2a272e; border: 1px solid #3d3843; border-radius: 14px; }
+switch { background: #33282c; border: 1px solid #493a40; border-radius: 14px; }
 switch:checked { background: #c9252d; border-color: #e5484d; }
-switch slider { background: #eeeaec; border: none; border-radius: 12px; min-width: 20px; min-height: 20px; }
-scale trough { background: #2a272e; border: none; border-radius: 4px; min-height: 6px; }
+switch slider { background: #f4ebe6; border: none; border-radius: 12px; min-width: 20px; min-height: 20px; }
+scale trough { background: #33282c; border: none; border-radius: 4px; min-height: 6px; }
 scale highlight { background: #e5484d; border: none; border-radius: 4px; }
-scale slider { background: #eeeaec; border: none; box-shadow: none; }
-scale value { color: #a79fab; }
-menu, popover, .background.csd menu { background: #1c1a1f; color: #eeeaec; }
-menu separator { background: #3d3843; min-height: 1px; margin: 4px 0; }
+scale slider { background: #f4ebe6; border: none; box-shadow: none; }
+scale value { color: #b8a7a5; }
+menu, popover, .background.csd menu { background: #241b1f; color: #f4ebe6; }
+menu separator { background: #493a40; min-height: 1px; margin: 4px 0; }
 menuitem:hover { background: #c9252d; color: #ffffff; }
-dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #0c0b0d; color: #eeeaec; }
-checkbutton check { background: #100f12; border: 1px solid #5a5460; color: #ffffff; }
+dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #151012; color: #f4ebe6; }
+checkbutton check { background: #181114; border: 1px solid #675860; color: #ffffff; }
 checkbutton check:checked { background: #c9252d; border-color: #e5484d; }
 scrollbar, scrollbar trough { background: transparent; border: none; }
-scrollbar slider { background: #4a454f; }
-tooltip, tooltip.background { background: #1c1a1f; color: #eeeaec; }
+scrollbar slider { background: #574850; }
+tooltip, tooltip.background { background: #241b1f; color: #f4ebe6; }
 .drop { border: 2px dashed #ff5a5f; border-radius: 10px; }
 """
 

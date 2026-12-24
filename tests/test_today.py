@@ -42,6 +42,18 @@ class Daily(unittest.TestCase):
         self.assertEqual([x for x in daily.LINES if not 10 < len(x) < 75], [])
 
 
+class Hello(unittest.TestCase):
+    def test_time_of_day(self):
+        said = [daily.hello("Sam", dt.datetime(2026, 12, 24, h)) for h in (4, 5, 12, 18, 23)]
+        self.assertEqual(said, [f"Good {w}, Sam" for w in ("evening", "morning", "afternoon", "evening", "evening")])
+        self.assertEqual(daily.hello("", dt.datetime(2026, 12, 24, 9)), "Good morning")
+
+    def test_a_login_is_not_a_name(self):
+        for full, want in (("sam chen,,,", "Sam"), ("Élodie", "Élodie"), ("jay4257", ""), ("", ""), ("root", "")):
+            with mock.patch.object(daily.pwd, "getpwnam", lambda _n, full=full: mock.Mock(pw_gecos=full)):
+                self.assertEqual(daily.account_name(), want)
+
+
 class Reading(unittest.TestCase):
     def test_now_and_the_next_day(self):
         w = weather.read(forecast((9, "fog", 0), (1.8, "cloudy", 0), (4, "cloudy", 0), (-2, "lightsnow", 0.4), (-3, "snow", 1)), NOW)

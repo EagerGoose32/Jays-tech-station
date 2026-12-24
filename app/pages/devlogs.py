@@ -66,7 +66,7 @@ class DevLogsPage(ui.Page):
         self.view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR)
         self.view.set_left_margin(8)
         buf = self.view.get_buffer()
-        for tag, fg, extra in (("E", "#ff7b7f", {}), ("W", "#ffcf6e", {}), ("I", "#e9e4ea", {}), ("D", "#a79fab", {}),
+        for tag, fg, extra in (("E", "#ff7b7f", {}), ("W", "#ffcf6e", {}), ("I", "#f4ebe6", {}), ("D", "#b8a7a5", {}),
                                ("V", "#7d7580", {}), ("fatal", "#ffffff", {"background": "#7a1f24",
                                                                          "weight": Pango.Weight.BOLD})):
             buf.create_tag(tag, foreground=fg, **extra)

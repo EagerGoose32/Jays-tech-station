@@ -10,6 +10,7 @@ import sys
 
 from gi.repository import Gtk
 
+import daily
 import layout
 import longterm
 import places
@@ -132,6 +133,12 @@ class SettingsPage(ui.Page):
                              ui.button("Reset to original", self.reset_side)), False, False, 0)
         self.side_info = ui.label("", "dim", "small", wrap=True)
         x.pack_start(self.side_info, False, False, 0)
+        self.name = Gtk.Entry(width_chars=16, max_length=30)
+        name = su.conf_get("home_name")
+        self.name.set_text(daily.account_name() if name is None else name)
+        self.name.connect("changed", lambda e: su.conf_set("home_name", " ".join(e.get_text().split())))
+        x.pack_start(ui.setting_row("Your name", self.name, "For the hello at the top of Home. Empty is fine too. It stays on this "
+                                    "PC."), False, False, 0)
         self.sw_say = ui.switch(su.conf_get("home_say", True), lambda v: su.conf_set("home_say", v))
         x.pack_start(ui.setting_row("A kind word a day", self.sw_say, "One line at the top of Home, a new one each day. They come "
                                     "with the app, so nothing goes online."), False, False, 0)

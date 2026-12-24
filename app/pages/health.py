@@ -247,7 +247,7 @@ class HealthPage(ui.Page):
         new = self.found if self.cleared else trouble.fresh(self.found)
         level, text = trouble.verdict(new, self.readable, bool(self.found))
         mark, _style = MARKS[level]
-        colour = {"ok": "#7ee0a1", "info": "#a79fab", "warn": "#ffcf6e", "bad": "#ff7b7f"}[level]
+        colour = {"ok": "#7ee0a1", "info": "#b8a7a5", "warn": "#ffcf6e", "bad": "#ff7b7f"}[level]
         self.verdict.set_markup(f"<span foreground='{colour}'>{mark}</span>  {GLib.markup_escape_text(text)}")
         for f in new if self.every else new[:SHOW]:
             self.items.pack_start(self._finding(f), False, False, 0)

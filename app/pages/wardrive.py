@@ -20,7 +20,7 @@ LID_KEYS = ("lid-close-ac-action", "lid-close-battery-action")
 
 
 def rgb(sec):
-    return mapview.hex_rgb(wd.SEC_COLORS.get(sec, "#a79fab"))
+    return mapview.hex_rgb(wd.SEC_COLORS.get(sec, "#b8a7a5"))
 
 
 def ago(t):

@@ -1,5 +1,7 @@
 """What's playing, at the top of Home: the cover, the song, who it's by and the album, with back, pause and next. Only there
 while a player is open."""
+import math
+
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 import players as pl
@@ -7,8 +9,12 @@ import sysutil as su
 import ui
 from pages.devicebox import put
 
-COVER = 92         # pixels
+COVER = 176        # pixels
+NOTE = 56          # and the drawing when there is none
 SETTLE = 200       # ms: a new song comes as several changes in a row
+GLOW = 0.42        # how strongly the cover shines through the card, at most
+BASE = (31, 24, 27)  # the card without it, the same as .card
+BRIGHTEST = 52     # of 255: any lighter and the small text gets hard to read
 MOST = 50e6        # pixels in a cover before we refuse to open it
 
 
@@ -40,6 +46,24 @@ def picture(data, size):
     return pix.new_subpixbuf((pix.get_width() - side) // 2, (pix.get_height() - side) // 2, side, side)
 
 
+def glow(pix):
+    """(a blurry little copy of the cover, how strongly to paint it). A white cover is held back so the text stays readable."""
+    for n in (24, 5, 9, 18, 48):
+        pix = pix.scale_simple(n, n, GdkPixbuf.InterpType.BILINEAR)
+    px, row, n = pix.get_pixels(), pix.get_rowstride(), pix.get_n_channels()
+    light = max(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]
+                for y in range(48) for i in range(y * row, y * row + 48 * n, n))
+    dark = 0.2126 * BASE[0] + 0.7152 * BASE[1] + 0.0722 * BASE[2]
+    return pix, min(GLOW, (BRIGHTEST - dark) / max(1, light - dark)) if light > dark else GLOW
+
+
+def rounded(cr, w, h, r):
+    turn = math.pi / 2
+    for i, (x, y) in enumerate(((w - r, r), (w - r, h - r), (r, h - r), (r, r))):
+        cr.arc(x, y, r, (i - 1) * turn, i * turn)
+    cr.close_path()
+
+
 class Cover(Gtk.DrawingArea):
     """The album cover with round corners, or a note when there isn't one."""
 
@@ -47,7 +71,7 @@ class Cover(Gtk.DrawingArea):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
         self.set_size_request(COVER, COVER)
         self.pix = None
-        self.note = ui.Icon("music", 36)
+        self.note = ui.Icon("music", NOTE)
         self.connect("draw", self._draw)
 
     def set(self, pix):
@@ -55,19 +79,17 @@ class Cover(Gtk.DrawingArea):
         self.queue_draw()
 
     def _draw(self, w, cr):
-        a, r, turn = w.get_allocation(), 8, 3.14159 / 2
-        for i, (x, y) in enumerate(((a.width - r, r), (a.width - r, a.height - r), (r, a.height - r), (r, r))):
-            cr.arc(x, y, r, (i - 1) * turn, i * turn)
-        cr.close_path()
+        a = w.get_allocation()
+        rounded(cr, a.width, a.height, 14)
         cr.clip()
         if self.pix is None:
-            Gdk.cairo_set_source_rgba(cr, Gdk.RGBA(0.16, 0.15, 0.18, 1))
+            Gdk.cairo_set_source_rgba(cr, Gdk.RGBA(0.2, 0.155, 0.17, 1))
             cr.paint()
             shape = self.note.shape(w.get_scale_factor())
             if shape is not None:
                 ctx = w.get_style_context()
                 Gdk.cairo_set_source_rgba(cr, ctx.get_color(ctx.get_state()))
-                cr.mask_surface(shape, (a.width - 36) / 2, (a.height - 36) / 2)
+                cr.mask_surface(shape, (a.width - NOTE) / 2, (a.height - NOTE) / 2)
             return
         k = a.width / self.pix.get_width()
         cr.scale(k, k)
@@ -76,8 +98,9 @@ class Cover(Gtk.DrawingArea):
 
 
 class PlayerBox:
-    def __init__(self, app):
-        self.app, self.on, self.now = app, False, None
+    def __init__(self, app, moved=lambda: None):
+        """moved() is called when the card comes or goes, so Home can share out the space again."""
+        self.app, self.on, self.now, self.moved = app, False, None, moved
         self.chooser, self.watch = pl.Chooser(), pl.Watcher(self._changed)
         self._due = self._tick = 0
         self._loading = self._again = False
@@ -88,10 +111,12 @@ class PlayerBox:
         self.open.set_valign(Gtk.Align.CENTER)
         self.open.connect("clicked", lambda *_: self._ask(pl.show))
         ui.cls(self.open, "cover")
-        self.where, self.title = ui.label("", "side-head"), ui.label("", "h")
+        self.where, self.title = ui.label("", "side-head"), ui.label("", "song")
         self.artist, self.album = ui.label(""), ui.label("", "dim", "small")
         for w in (self.where, self.title, self.artist, self.album):
             w.set_ellipsize(Pango.EllipsizeMode.END)
+        self.album.set_line_wrap(True)
+        self.album.set_lines(2)
         self.at, self.length = ui.label("", "dim", "small"), ui.label("", "dim", "small")
         self.bar = ui.cls(ui.level(0), "thin")
         self.time = ui.hideable(ui.hbox(self.at, self.bar, self.length, gap=10))
@@ -99,18 +124,44 @@ class PlayerBox:
         self.time.set_margin_top(4)
         for w in (self.artist, self.album):
             ui.hideable(w)
-        text = ui.vbox(self.where, self.title, self.artist, self.album, self.time, gap=2)
-        text.set_valign(Gtk.Align.CENTER)
         self.back = self._button("skip-back", "Previous", lambda: self._ask(lambda n: pl.skip(n, False)))
         self.play = self._button("pause", "Pause", lambda: self._ask(pl.toggle), 24)
         self.next = self._button("skip-forward", "Next", lambda: self._ask(pl.skip))
         keys = ui.hbox(self.back, self.play, self.next, gap=4)
-        keys.set_valign(Gtk.Align.CENTER)
-        row = Gtk.Box(spacing=16)
+        keys.set_margin_top(4)
+        ui.cls(keys, "keys")
+        text = ui.vbox(self.where, self.title, self.artist, self.album, self.time, keys, gap=2)
+        text.set_valign(Gtk.Align.CENTER)
+        row = Gtk.Box(spacing=18)
         row.pack_start(self.open, False, False, 0)
         row.pack_start(text, True, True, 0)
-        row.pack_end(keys, False, False, 0)
-        self.widget = ui.hideable(ui.cls(row, "card"))
+        self.shine = None  # (the blurry cover, how strongly)
+        row.connect("draw", self._paint)
+        self.widget = ui.hideable(ui.cls(row, "card", "song-card"))
+
+    def _paint(self, w, cr):
+        """The card itself, with the cover's colors shining through. The rest is drawn on top."""
+        a = w.get_allocation()
+        cr.save()
+        rounded(cr, a.width, a.height, 18)
+        cr.clip()
+        cr.set_source_rgb(*(c / 255 for c in BASE))
+        cr.paint()
+        if self.shine:
+            pix, much = self.shine
+            k = a.width / (pix.get_width() - 4)  # the outermost pixels fade out, so they stay outside
+            cr.translate(-2 * k, (a.height - pix.get_height() * k) / 2)
+            cr.scale(k, k)
+            Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
+            cr.paint_with_alpha(much)
+        cr.restore()
+        return False
+
+    def _wear(self, pix):
+        """Put this cover on, or None for the note."""
+        self.shine = glow(pix) if pix is not None else None
+        self.cover.set(pix)
+        self.widget.queue_draw()
 
     @staticmethod
     def _button(icon, name, fn, size=20):
@@ -170,7 +221,9 @@ class PlayerBox:
     # ------------------------------------------------------------ drawing
     def _show(self, p):
         self.now = p
-        self.widget.set_visible(p is not None)
+        if self.widget.get_visible() != (p is not None):
+            self.widget.set_visible(p is not None)
+            self.moved()
         if p is not None:
             t, playing = p["track"], p["playing"]
             put(self.where, ("NOW PLAYING" if playing else "PAUSED") + " · " + p["app"].upper())
@@ -214,7 +267,7 @@ class PlayerBox:
             return
         self._art = url
         if not url:
-            return self.cover.set(None)
+            return self._wear(None)
         size = COVER * max(1, self.cover.get_scale_factor())
 
         def work():
@@ -223,7 +276,7 @@ class PlayerBox:
 
         def done(pix):
             if url == self._art:  # not if the song changed meanwhile
-                self.cover.set(None if isinstance(pix, Exception) else pix)
+                self._wear(None if isinstance(pix, Exception) else pix)
         su.background(work, done)
 
     # ------------------------------------------------------------ the buttons

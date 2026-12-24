@@ -224,7 +224,32 @@ class Home(Settings):
         h.fill()
         self.assertIs(self.win.get_focus(), h.keyed["page:drives"])
         self.assertIn("pin:drives", h.keyed)
-        self.assertEqual(len(h.quick.get_children()), 4)  # two headings, two rows
+        self.assertEqual(len(h.quick.get_children()), 3)  # the pins, a heading, the questions
+
+    def test_music_beside_the_devices_when_it_fits(self):
+        import ui
+        h = self.home
+        across = lambda: h.pair.get_orientation() == Gtk.Orientation.HORIZONTAL  # noqa: E731
+        h._arrange_pair(1300)
+        self.assertFalse(across())  # no music, so your devices get the whole row
+        song = players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {})
+        h.music._show(song)
+        for room, want in ((1400, True), (1120, True), (800, False)):  # (1120: the size the window starts at)
+            h._arrange_pair(room)
+            self.assertEqual(across(), want, (room, h.devices.least(), ui.chars_wide(h.widget, 1)))
+            until(lambda: False, 0.05)
+            self.assertLessEqual(h.pair.get_preferred_width()[0], room)
+        h.music._show(None)
+        self.assertTrue(until(lambda: not across()))  # by itself
+
+    def test_hello(self):
+        self.assertTrue(self.home.hello.get_text().startswith("Good "))
+        self.store["home_name"] = "Sam"
+        self.home.refresh()
+        self.assertTrue(self.home.hello.get_text().endswith(", Sam"))
+        self.store["home_name"] = ""
+        self.home.refresh()
+        self.assertNotIn(",", self.home.hello.get_text())
 
     def test_resizing_moves_tiles_without_making_new_ones(self):
         h = self.home
