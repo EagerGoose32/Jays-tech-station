@@ -11,7 +11,7 @@ import sysutil as su
 from headphones.base import HeadphoneDriver
 
 USER_DIR = os.path.join(su.CONF_DIR, "headphones")
-NOT_DRIVERS = ("base", "link", "gaia", "finder")
+NOT_DRIVERS = ("base", "link", "gaia", "finder", "quick")
 _cache = None
 
 

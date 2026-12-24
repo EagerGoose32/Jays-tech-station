@@ -35,6 +35,15 @@ class Devices(unittest.TestCase):
         self.assertEqual(bt.name_of({"Name": "Wireless Controller"}), "DualShock 4")
         self.assertEqual(bt.name_of({"Name": "Wireless Controller", "Alias": "Red pad"}), "Red pad")
 
+    def test_drawings_and_battery_words(self):
+        self.assertEqual(bt.drawing_of({"Icon": "audio-headset"}), "headphones")
+        self.assertEqual(bt.drawing_of({"Name": "Wireless Controller"}), "gamepad-2")
+        self.assertEqual(bt.drawing_of({"Name": "Thing"}), "bluetooth")
+        for n in [*bt.DRAWN.values(), "bluetooth"]:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "app", "icons", n + ".svg")), n)
+        self.assertEqual(bt.battery_text([("Battery", 80, True)]), "80% ⚡")
+        self.assertEqual(bt.battery_text([("Left", 80, False), ("Right", 75, False)]), "Left 80% · Right 75%")
+
     def test_adapter_of(self):
         self.assertEqual(bt.adapter_of(f"{A}/dev_1"), A)
 

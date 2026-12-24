@@ -136,6 +136,11 @@ class SettingsPage(ui.Page):
                                     "with the app, so nothing goes online."), False, False, 0)
         x.pack_start(ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "At the top of "
                                     "Home. Off until you turn it on, because it has to go online."), False, False, 0)
+        self.sw_near = ui.switch(su.conf_get("home_devices", True), lambda v: self._home("home_devices", v))
+        x.pack_start(ui.setting_row("Connected devices", self.sw_near, "Your Bluetooth things at the top of Home, with noise control "
+                                    "for headphones that have a driver."), False, False, 0)
+        self.sw_ask = ui.switch(su.conf_get("home_ask", True), lambda v: self._home("home_ask", v))
+        x.pack_start(ui.setting_row("“What do you need?”", self.sw_ask, "The row of common problems on Home."), False, False, 0)
         self.sw_list = ui.switch(su.conf_get("side_shown", True), lambda v: self._loading or self.app.win.show_list(v))
         x.pack_start(ui.setting_row("Page list beside pages", self.sw_list, "The rest of the category you're in, one click away. "
                                     "The list button in the title bar does the same."), False, False, 0)
@@ -236,6 +241,11 @@ class SettingsPage(ui.Page):
                      False, False, 0)
         b.pack_start(c, False, False, 0)
 
+    def _home(self, key, on):
+        if not self._loading:
+            su.conf_set(key, on)
+            self.app.win.pages["home"].fill()
+
     # ------------------------------------------------------------ refresh
     def refresh(self):
         win = self.app.win
@@ -243,6 +253,7 @@ class SettingsPage(ui.Page):
             cur = su.conf_get("start_page", "home")
             self._loading = True
             self.sw_list.set_active(su.conf_get("side_shown", True))
+            self.sw_ask.set_active(su.conf_get("home_ask", True))  # Home has its own button for this one
             self.start_page.remove_all()
             self.start_page.append("home", "Home")
             self.start_page.append("last", "The page you were on last")

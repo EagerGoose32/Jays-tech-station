@@ -22,7 +22,9 @@ python3 app/techstation.py
 |---|---|
 | `app/techstation.py` | The window, page list, search bar, tray icon and startup |
 | `app/pages/` | One file per page. Each is a `ui.Page` with `refresh()` (and optionally `poll_ms`) |
-| `app/pages/home.py`, `app/homeinfo.py` | Home. A new page needs a line in `homeinfo.ABOUT` (a test checks) and, ideally, how people would ask for it in `plainwords.ASKS` |
+| `app/pages/home.py`, `app/homeinfo.py` | Home. A new page needs a line in `homeinfo.ABOUT` and a drawing in `homeinfo.ICONS` (tests check both) and, ideally, how people would ask for it in `plainwords.ASKS` |
+| `app/pages/devicebox.py`, `app/headphones/quick.py` | What's connected, at the top of Home, and the headphones' noise control there |
+| `app/icons/` | Home's drawings, from [Lucide](https://lucide.dev). To add one, copy its SVG in as it is; `ui.Icon` colors it |
 | `app/layout.py` | What Home and the page list show: categories, page order, and which pages share a spot as tabs (`TABS`) |
 | `app/*.py` | Logic that pages share (drives, Wi-Fi, hotspot, wardriving, adb…) |
 | `app/ui.py` | Colors (CSS) and little widget helpers (`ui.card`, `ui.button`, `ui.switch`…) |

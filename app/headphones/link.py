@@ -3,6 +3,7 @@ we say which service we want, it finds the channel and hands us a file descripto
 import os
 import select
 import threading
+import time
 
 from gi.repository import Gio, GLib
 
@@ -16,6 +17,11 @@ XML = """<node><interface name='org.bluez.Profile1'>
 <method name='NewConnection'><arg type='o' direction='in'/><arg type='h' direction='in'/><arg type='a{sv}' direction='in'/></method>
 <method name='RequestDisconnection'><arg type='o' direction='in'/></method>
 </interface></node>"""
+
+
+_order = threading.Lock()  # one of us at a time talks to BlueZ about the service
+_leaving = 0               # lines still letting go of it
+_count = threading.Lock()
 
 
 class Link:
@@ -100,12 +106,20 @@ class Line:
         self._got.clear()
         opts = {"Name": GLib.Variant("s", "Tech Station headphones"), "Role": GLib.Variant("s", "client"),
                 "AutoConnect": GLib.Variant("b", False)}
-        try:
-            bt.call("/org/bluez", "org.bluez.ProfileManager1", "RegisterProfile",
-                    GLib.Variant("(osa{sv})", (PATH, self.uuid, opts)), 6)
-        except GLib.Error as e:
-            if "AlreadyExists" not in str(e):
-                raise Trouble(why(e)) from None
+        # Home and the Headphones page both use this. Going from one to the other, the first has to be out before the
+        # second gets in, or its goodbye would throw the second one out too
+        until = time.monotonic() + 8
+        while _leaving and time.monotonic() < until:
+            time.sleep(0.03)
+        with _order:
+            if not self.reg:
+                raise Trouble("Closed again before it opened.")
+            try:
+                bt.call("/org/bluez", "org.bluez.ProfileManager1", "RegisterProfile",
+                        GLib.Variant("(osa{sv})", (PATH, self.uuid, opts)), 6)
+            except GLib.Error as e:
+                if "AlreadyExists" not in str(e):
+                    raise Trouble(why(e)) from None
         try:
             bt.call(path, bt.DEV, "ConnectProfile", GLib.Variant("(s)", (self.uuid,)), timeout)
         except GLib.Error as e:
@@ -116,20 +130,28 @@ class Line:
         return Link(fd)
 
     def close(self):
-        """Lets go of the service, so the phone app (or another program) can have it."""
+        """Lets go of the service, so the phone app (or another program) can have it. Call it on the GTK thread."""
+        global _leaving
         if not self.reg:
             return
         bt.bus().unregister_object(self.reg)
         self.reg = None
         self._drop()
+        with _count:
+            _leaving += 1
         su.background(self._forget)
 
     @staticmethod
     def _forget():
+        global _leaving
         try:
-            bt.call("/org/bluez", "org.bluez.ProfileManager1", "UnregisterProfile", GLib.Variant("(o)", (PATH,)), 5)
+            with _order:
+                bt.call("/org/bluez", "org.bluez.ProfileManager1", "UnregisterProfile", GLib.Variant("(o)", (PATH,)), 5)
         except GLib.Error:
             pass  # it was never registered
+        finally:
+            with _count:
+                _leaving -= 1
 
 
 def why(e):
