@@ -580,6 +580,8 @@ class Window(Gtk.ApplicationWindow):
             self.set_focus(None)  # or GTK puts the cursor in the search box, which hides its hint
 
     def _close(self, *_):
+        if not self.app.tray and not self.app.may_stop():  # without the tray, closing is quitting
+            return True
         for p in self.pages.values():
             p.hidden()
         if self.app.tray:
@@ -792,15 +794,15 @@ class Tray:
         from pages.power import PROFILES, ppd_get
         cur = ppd_get()
         for pid, name, _d in PROFILES:
-            item(("● " if pid == cur else "    ") + name, lambda pid=pid: su.run(["powerprofilesctl", "set", pid]))
+            item(("● " if pid == cur else "    ") + name, lambda pid=pid, name=name: self._power(pid, name))
         m.append(Gtk.SeparatorMenuItem())
-        from pages.display import DisplayPage, apply_preset_data
+        from pages.display import DisplayPage
         presets = dict(DisplayPage.BUILTIN)
         presets.update(su.conf_get("display_presets", {}) or {})
         sub = Gtk.Menu()
-        for name, data in presets.items():
+        for name in presets:
             it = Gtk.MenuItem(label=name)
-            it.connect("activate", lambda *_a, d=data: apply_preset_data(d))
+            it.connect("activate", lambda *_a, name=name: self._preset(name))
             sub.append(it)
         pm = Gtk.MenuItem(label="Display preset")
         pm.set_submenu(sub)
@@ -809,7 +811,8 @@ class Tray:
         if core and hasattr(core, "swap_to"):
             for role, name in (("usb", "Wi-Fi: use the USB adapter"), ("onboard", "Wi-Fi: use built-in")):
                 item(name, lambda role=role: su.background(lambda: core.swap_to(role),
-                                                            lambda r: self.app.say(r[1] if isinstance(r, tuple) else str(r))))
+                                                            lambda r: self.app.tell("Wi-Fi", r[1] if isinstance(r, tuple)
+                                                                                    else str(r))))
         m.append(self._hotspot_menu())
         from pages.graphics import prime_mode
         item(f"GPU mode: {prime_mode() or '?'}", lambda: self.app.open_page("graphics"))
@@ -817,7 +820,8 @@ class Tray:
         sub = Gtk.Menu()
         for mode, _e, name, _d, _s in CHOICES:
             it = Gtk.MenuItem(label=name)
-            it.connect("activate", lambda *_a, m=mode: restart_into(self.app.win, m, self.app.say))
+            it.connect("activate", lambda *_a, m=mode, n=name: restart_into(
+                self.app.win, m, lambda text, n=n: self.app.tell(f"Restart into {n}", text)))
             sub.append(it)
         rm = Gtk.MenuItem(label="Restart into…")
         rm.set_submenu(sub)
@@ -825,11 +829,30 @@ class Tray:
         wp = next((p for p in self.app.pages if getattr(p, "id", "") == "wardrive"), None)
         if wp is not None and hasattr(wp, "running"):
             m.append(Gtk.SeparatorMenuItem())
-            item("Wardriving: stop and save" if wp.running() else "Wardriving: start a drive", wp.toggle)
+            item("Wardriving: stop and save" if wp.running() else "Wardriving: start a drive",
+                 lambda: self._drive(wp))
         m.append(Gtk.SeparatorMenuItem())
         item("Settings…", lambda: self.app.open_page("settings"))
-        item("Quit Tech Station", self.app.leave)
+        item("Quit Tech Station", lambda: self.app.may_stop() and self.app.leave())
         m.show_all()
+
+    # What you click here is answered with a notification: the window, and the line at the bottom of it, may be closed.
+    def _power(self, pid, name):
+        def done(r):
+            rc, out, err = r if isinstance(r, tuple) else (1, "", str(r))
+            if rc != 0:
+                self.app.tell("Power", f"Couldn't switch to {name}: " + (err or out).strip()[:150])
+        su.background(lambda: su.run(["powerprofilesctl", "set", pid]), done)
+
+    def _preset(self, name):
+        page = self.app.page("display")
+        if not hasattr(page, "apply_preset"):  # it crashed while loading. Without it there's no "keep this?"
+            return self.app.tell("Display preset", "The Display page didn't load, so presets don't work right now.")
+        self.app.tell("Display preset", page.apply_preset(name))
+
+    def _drive(self, wp):
+        wp.toggle()
+        self.app.tell("Wardriving", " ".join(x for x in (self.app.said, wp.running() and wp.bt_err) if x))
 
 
 class App(Gtk.Application):
@@ -843,6 +866,7 @@ class App(Gtk.Application):
         self.space = space.Watch()  # how full the drives Linux lives on are
         self._saved = self._warned = 0
         self._opened = False  # has the window been up since this start?
+        self.said, self._asking = "", False
         show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
         show.connect("activate", lambda _a, v: self.win and self.open_page(v.get_string()))
         self.add_action(show)
@@ -1160,8 +1184,45 @@ class App(Gtk.Application):
             self.open_page()
 
     def say(self, text):
+        self.said = text
         if self.win:
             self.win.foot.set_text(text)
+
+    def tell(self, title, text, kind="tray"):
+        """say(), and a notification if you can't be looking at the window."""
+        if not text:
+            return
+        self.say(text)
+        if not (self.win and self.win.get_visible() and self.win.is_active()):
+            self.notify("jays-tech-station-" + kind, title, text)
+
+    def doing(self):
+        """What quitting would cut short: [(what, what happens to it)]"""
+        out = []
+        for p in self.pages:
+            for part in (getattr(p, "parts", None) or {"": p}).values():
+                try:
+                    got = part.doing() if hasattr(part, "doing") else None
+                except Exception as e:  # noqa: BLE001  (never let a broken page keep you from quitting)
+                    print("doing", getattr(part, "id", "?"), e)
+                    got = None
+                if got and got not in out:
+                    out.append(got)
+        return out
+
+    def may_stop(self, title="Quit Tech Station?", ok="Quit anyway"):
+        """Is it fine to stop now? Only asks if something is running."""
+        now = self.doing()
+        if not now:
+            return True
+        if self._asking:
+            return False
+        self._asking = True
+        try:
+            return ui.confirm(self.win, title, "Still running:\n\n" + "\n\n".join(f"• {what}\n{then}" for what, then in now),
+                              ok=ok, danger=True, cancel="Keep running")
+        finally:
+            self._asking = False
 
     def notify(self, nid, title, body, page=None):
         """A desktop notification (shows even when the window is hidden in the tray)."""

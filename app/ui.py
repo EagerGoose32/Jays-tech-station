@@ -450,11 +450,22 @@ def page_box():
     return body
 
 
-def confirm(parent, title, text, ok="Do it", danger=False):
-    d = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
+def question(parent, title):
+    """A question to add buttons to. From the tray there may be no window to sit on: then it goes in the middle, on top."""
+    seen = parent if parent is not None and parent.get_visible() else None
+    d = Gtk.MessageDialog(transient_for=seen, modal=True, message_type=Gtk.MessageType.QUESTION,
                           buttons=Gtk.ButtonsType.NONE, text=title)
+    if seen is None:
+        d.set_title("Tech Station")
+        d.set_position(Gtk.WindowPosition.CENTER)
+        d.set_keep_above(True)
+    return d
+
+
+def confirm(parent, title, text, ok="Do it", danger=False, cancel="Cancel"):
+    d = question(parent, title)
     d.format_secondary_text(text)
-    d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    d.add_button(cancel, Gtk.ResponseType.CANCEL)
     b = d.add_button(ok, Gtk.ResponseType.OK)
     cls(b, "danger" if danger else "go")
     r = d.run()
@@ -464,8 +475,7 @@ def confirm(parent, title, text, ok="Do it", danger=False):
 
 def keep_changes(parent, seconds=15):
     """'Keep this display setup?' with a countdown. Returns True to keep."""
-    d = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
-                          buttons=Gtk.ButtonsType.NONE, text="Keep these display settings?")
+    d = question(parent, "Keep these display settings?")
     d.add_button("Revert", Gtk.ResponseType.CANCEL)
     cls(d.add_button("Keep", Gtk.ResponseType.OK), "go")
     left = [seconds]
@@ -510,6 +520,10 @@ class Page:
 
     def status(self, text):
         self.app.say(text)
+
+    def doing(self):
+        """Something quitting would cut short? (what it is, what happens to it if you quit). None: nothing."""
+        return None
 
     def shown(self):
         self.refresh()

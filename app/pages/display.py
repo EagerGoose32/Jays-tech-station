@@ -428,7 +428,7 @@ class DisplayPage(ui.Page):
         if rc != 0:
             self.status(f"xrandr refused: {err.strip() or rc}")
             return False
-        if ask and not ui.keep_changes(self.app.win):
+        if ask and args != before and not ui.keep_changes(self.app.win):
             su.run(before)
             self.status("Went back to the previous setup.")
             self.reload()
@@ -570,9 +570,10 @@ class DisplayPage(ui.Page):
         p = self._presets().get(name)
         if not p:
             return
-        msg = apply_preset_data(p, self, ask)
-        self.status(f"{name}: {msg}")
+        msg = f"{name}: {apply_preset_data(p, self, ask)}"
+        self.status(msg)
         self.reload()
+        return msg
 
 
 def apply_preset_data(p, page=None, ask=False, keep=True):
@@ -605,10 +606,10 @@ def apply_preset_data(p, page=None, ask=False, keep=True):
         screens = {n: c for n, c in screens.items() if n in live}
         if screens:
             if page:
-                page.apply_screens(screens, ask=ask)
+                ok = page.apply_screens(screens, ask=ask)
             else:
-                rc, _o, _e = su.run(build_args(screens))
-                if rc == 0 and keep:
+                ok = su.run(build_args(screens))[0] == 0
+                if ok and keep:
                     remember_layout(screens, now)
-            done.append("screens")
+            done.append("screens" if ok else "screens stay as they were")
     return ", ".join(done) or "nothing to change"

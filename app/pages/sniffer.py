@@ -499,6 +499,9 @@ class SnifferPage(ui.Page):
         d.destroy()
         return int(v) if ok else None
 
+    def doing(self):
+        return ("Saving network traffic to a file", "This stops early.") if self.cap else None
+
     def shutdown(self):
         for p in (self.proc, self.cap):
             su.stop(p)

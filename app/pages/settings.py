@@ -29,7 +29,8 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
                 ("scanlab", "Scan Lab: something spotted nearby"), ("memory", "Memory is almost full"),
                 ("space", "Drive is getting full, and what's filling it"),
-                ("update", "New version of Tech Station")]
+                ("update", "New version of Tech Station"),
+                ("tray", "What came of something you clicked in the tray menu")]
 
 
 def data_places():
@@ -418,7 +419,7 @@ class SettingsPage(ui.Page):
             self.check_now()
 
     def update_now(self):
-        if ui.confirm(self.app.win, "Update Tech Station?", "A terminal opens, downloads the new version from GitHub and runs "
+        if self.app.may_stop("Update now?", "Update anyway") and ui.confirm(self.app.win, "Update Tech Station?", "A terminal opens, downloads the new version from GitHub and runs "
                                                             "its installer, which asks for your password. Tech Station closes "
                                                             "and comes back by itself, so finish anything it's in the middle "
                                                             "of first. Your settings are kept.", ok="Update"):
@@ -516,6 +517,8 @@ class SettingsPage(ui.Page):
                                                                   "are kept if the file has none). Tech Station "
                                                                   "restarts.", "Load and restart"):
             return
+        if not self.app.may_stop("Restart Tech Station?", "Restart anyway"):
+            return
         cur = su.load_conf()
         cfg.pop("_tech_hub_settings", None)
         for k in SECRETS:
@@ -532,7 +535,8 @@ class SettingsPage(ui.Page):
                                                                          "saved tokens… all back to how they were "
                                                                          "after install. A copy of the old settings "
                                                                          "is kept next to them. Tech Station restarts.",
-                          "Reset and restart", danger=True):
+                          "Reset and restart", danger=True) \
+                or not self.app.may_stop("Restart Tech Station?", "Restart anyway"):
             return
         try:
             if os.path.exists(su.CONF_PATH):
@@ -547,6 +551,8 @@ class SettingsPage(ui.Page):
         if not src:
             return self.status("Couldn't find the Tech Station folder (where install.sh is). Download it again "
                                "from GitHub, or run install.sh from wherever you put it.")
+        if not self.app.may_stop("Run the installer now?", "Run it anyway"):  # it restarts Tech Station
+            return
         self._terminal(f"cd {shlex.quote(src)} && bash install.sh {extra}", "The installer is running in a terminal.")
 
     def _terminal(self, cmd, said):
