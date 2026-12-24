@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.29.1
+- Fixed: the "how full is it" bars on Drives swelled into big red blocks on rows with buttons. They're thin everywhere now
+- Fixed: the volume sliders on Audio had square knobs. They're round, like the other sliders
+
 ## 3.29.0
 - **A new Home.** The big list of every page is gone. In its place are five doors (System, Wireless, Security, Devices, Repair kit): click one and its pages open right below, with an icon and a plain line about each. It remembers which one you left open. Your own categories, order, names, pins and hidden pages all carry over
 - **What's connected, at the top of Home.** Your Bluetooth devices with their battery, Disconnect under ⋮, one-click Connect for the ones you've paired before, and "+ Add a device", which goes straight to searching

@@ -62,7 +62,7 @@ switch:checked { background: #c9252d; border-color: #e5484d; }
 switch slider { background: #eeeaec; border: none; border-radius: 12px; min-width: 20px; min-height: 20px; }
 scale trough { background: #2a272e; border: none; border-radius: 4px; min-height: 6px; }
 scale highlight { background: #e5484d; border: none; border-radius: 4px; }
-scale slider { background: #eeeaec; border: none; box-shadow: none; }
+scale slider { background: #eeeaec; border: none; box-shadow: none; border-radius: 50%; min-width: 18px; min-height: 18px; margin: -9px; }
 scale value { color: #a79fab; }
 levelbar trough { background: #2a272e; border: none; border-radius: 4px; min-height: 8px; }
 levelbar block.filled { background: #e5484d; border-radius: 4px; }
@@ -283,6 +283,7 @@ def level(fraction, cool=False):
     lb = Gtk.LevelBar(min_value=0, max_value=1)
     lb.set_value(max(0.0, min(1.0, fraction)))
     lb.set_size_request(160, -1)
+    lb.set_valign(Gtk.Align.CENTER)  # next to a button it would grow as tall as the button
     for name in ("low", "high", "full"):
         lb.remove_offset_value(name)
     if cool:
