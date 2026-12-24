@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.28.1
+- Fixed: **Network safety could say "Something is pretending to be the router" when nothing was**, for example with a VPN on. It took any address that shares the router's hardware address as an attack. Now it first checks that the address belongs to this Wi-Fi, and whether the router is still the one it remembers
+- Real spoofing still gets the red warning: something on this Wi-Fi shares the router's address, and that address changed or Tech Station hasn't seen this network before
+
 ## 3.28.0
 - Fixed: **display settings didn't survive a logout or restart.** Resolution, refresh rate, rotation, layout, software dimming and color tuning are now saved the moment you set them, and come back when Tech Station starts at login
 - It remembers one layout per set of plugged-in screens, so a "TV only" setup doesn't come back when the TV isn't there. If you change your screens in Cinnamon's own Display settings later, that wins
