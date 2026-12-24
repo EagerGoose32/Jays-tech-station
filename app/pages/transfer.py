@@ -413,5 +413,8 @@ class TransferPage(ui.Page):
         self.status("Transfer finished.")
         return False
 
+    def doing(self):
+        return ("Moving someone's files", "This stops. Start the same copy again to carry on.") if self.running else None
+
     def shutdown(self):
         self.stop()

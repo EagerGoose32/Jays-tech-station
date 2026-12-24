@@ -205,10 +205,18 @@ def record_output(path, sound, q):
     return o + ["-f", "matroska", path]
 
 
+def clear_replay():
+    """Throw the replay buffer away. The replays you saved are somewhere else (VIDEOS) and stay."""
+    for f in glob.glob(os.path.join(REPLAY_DIR, "seg*.ts")) + [os.path.join(REPLAY_DIR, "list.txt")]:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
 def replay_output(sound, q, seconds):
     os.makedirs(REPLAY_DIR, exist_ok=True)
-    for f in glob.glob(os.path.join(REPLAY_DIR, "seg*.ts")):
-        os.remove(f)
+    clear_replay()
     wrap = seconds // 2 + 3
     o = ["-map", "0:v"] + (["-map", "1:a", "-c:a", "aac", "-b:a", "160k"] if sound else []) + \
         venc_args(encoder()[0], q) + ["-g", "60"]

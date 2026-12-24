@@ -740,6 +740,9 @@ class WardrivePage(ui.Page):
         else:
             self.start()
 
+    def doing(self):
+        return ("Wardriving", "The drive ends here. What it found is saved.") if self.running() and self.drive else None
+
     def shutdown(self):
         if self.running():
             self.stop()

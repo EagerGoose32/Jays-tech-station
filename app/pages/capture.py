@@ -24,10 +24,12 @@ class CapturePage(ui.Page):
         self.ff = self.mpv = None
         self.mode = None           # None | watch | record | replay
         self.rec_path = None
+        self.saving = 0            # replays being put together from the buffer right now
         self.started = 0
         self.tick_src = None
         self.devs = []
         cap.loopback_off()          # leftover from a crash
+        cap.clear_replay()          # that too
         self.header("Capture card", "Play the Xbox (or anything with HDMI) on this screen through the capture card, "
                                "record it, or save the last minute after something good happens.")
         self.note = ui.label("", "note", wrap=True)
@@ -286,6 +288,10 @@ class CapturePage(ui.Page):
                 self.ff.wait(timeout=8)
             except (OSError, subprocess.TimeoutExpired, ValueError):
                 self.ff.terminate()
+                try:
+                    self.ff.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self.ff.kill()
         if self.mpv and self.mpv.poll() is None:
             self.mpv.terminate()
             try:
@@ -294,6 +300,8 @@ class CapturePage(ui.Page):
                 self.mpv.kill()
         self.ff = self.mpv = None
         self.mode = None
+        if was == "replay" and not self.saving:
+            cap.clear_replay()
         cap.loopback_off()
         if self.replay_sw.get_active():
             self.replay_sw.set_active(False)  # its handler sees mode=None and does nothing
@@ -301,6 +309,10 @@ class CapturePage(ui.Page):
         if was == "record" and self.rec_path and os.path.exists(self.rec_path):
             self.status(f"Saved {os.path.basename(self.rec_path)} ({su.human(os.path.getsize(self.rec_path))}).")
         self._fill_recent()
+
+    def doing(self):
+        return {"record": ("Recording", "The recording ends here. It's saved."),
+                "replay": ("Instant replay", "The last moments are thrown away, unless you pressed Save replay.")}.get(self.mode)
 
     def shutdown(self):
         if self.mode:
@@ -365,8 +377,12 @@ class CapturePage(ui.Page):
     def save_replay(self):
         secs = int(self.replay_len.get_active_id() or 60)
         self.status("Saving the replay…")
+        self.saving += 1
 
         def done(r):
+            self.saving -= 1
+            if self.mode != "replay" and not self.saving:  # switched off meanwhile
+                cap.clear_replay()
             ok, msg = r if isinstance(r, tuple) else (False, str(r))
             self.status(f"Replay saved: {os.path.basename(msg)}" if ok else f"Couldn't save the replay: {msg}")
             self._fill_recent()

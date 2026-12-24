@@ -47,15 +47,21 @@ def pending_safe():
 def restart_into(parent, mode, say):
     """Shared by the page and the tray. Returns nothing; reports through say()."""
     name = next(c[2] for c in CHOICES if c[0] == mode)
-    d = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
-                          buttons=Gtk.ButtonsType.NONE, text=f"Restart into {name}?")
+    d = ui.question(parent, f"Restart into {name}?")
     extra = ""
     if mode.startswith("safe"):
         extra = ("\n\nTo leave Safe Mode, just restart: you'll come back to Linux, and Tech Station switches Windows "
                  "back to normal on its own.")
+    app = getattr(parent, "app", None)
+    busy = app.doing() if app else []
+    if busy:
+        stick = any("stick" in then for _what, then in busy)  # (quitting doesn't stop those, restarting does)
+        extra += "\n\n⚠ Still running: " + ", ".join(what for what, _then in busy) + ". Restarting now cuts that off" + (
+            " and leaves the stick half-written." if stick else ".")
     d.format_secondary_text("Only for the next start; the one after that is Linux again. Save your work first." + extra)
     d.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    d.add_button("Set it, restart later", 1)
+    if mode != "firmware":  # that one can't be saved for later
+        d.add_button("Set it, restart later", 1)
     ui.cls(d.add_button("Restart now", Gtk.ResponseType.OK), "go")
     r = d.run()
     d.destroy()
@@ -63,12 +69,9 @@ def restart_into(parent, mode, say):
         return
     now = r == Gtk.ResponseType.OK
     if mode == "firmware":
-        if now:
-            rc, out, err = su.run(["systemctl", "reboot", "--firmware-setup"], timeout=10)
-            if rc != 0:
-                say("Couldn't restart into the BIOS: " + (err or out).strip()[:150])
-        else:
-            say("Restarting into the BIOS needs 'Restart now' (it can't be saved for later).")
+        rc, out, err = su.run(["systemctl", "reboot", "--firmware-setup"], timeout=10)
+        if rc != 0:
+            say("Couldn't restart into the BIOS: " + (err or out).strip()[:150])
         return
     ok, msg = su.helper("boot-windows", mode)
     say(msg)
