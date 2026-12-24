@@ -30,6 +30,7 @@ class DrivesPage(ui.Page):
         self.header("Drives", "Everything plugged in, how fast and healthy it is, and tools for your USB sticks.")
         self.unlock_big = False
         self.job = None
+        self.job_name, self.job_alone = "", False  # what it's called, and whether it finishes without us
         self._sig = None
         self.space = SpaceBox(app)
         self.body.pack_start(self.space.widget, False, False, 0)
@@ -524,6 +525,7 @@ class DrivesPage(ui.Page):
     # ------------------------------------------------------------ job plumbing
     def _job_start(self, title, cancellable=True):
         self.job = True
+        self.job_name, self.job_alone = title.rstrip("…"), False
         self.job_title.set_text(title)
         self.job_bar.set_fraction(0)
         self.job_bar.set_text("")
@@ -577,6 +579,7 @@ class DrivesPage(ui.Page):
         if self.job:
             return self.status("Another job is running.")
         self._job_start(title + "…", cancellable=False)
+        self.job_alone = not self.rescuing  # (the helper's FINISH list)
 
         def line(l):
             if collect is not None:
@@ -592,6 +595,18 @@ class DrivesPage(ui.Page):
         p = su.helper_stream(args, line, done)
         if p is not None and self.job:  # still running (a failed start ends the job right away)
             self.job = p
+
+    def doing(self):
+        if not self.job:
+            return None
+        if self.job_alone:
+            return self.job_name, ("This carries on by itself, but you won't see when it's done. Leave the stick plugged in." +
+                                   (" You won't get its certificate." if self.job_name.startswith("Wiping") else ""))
+        return self.job_name, ("This stops. Pick the same image file later to carry on." if self.rescuing else "This stops.")
+
+    def shutdown(self):
+        if self.job and not self.job_alone:
+            self.cancel()
 
     def cancel(self):
         if self.rescuing:

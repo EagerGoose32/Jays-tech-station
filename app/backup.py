@@ -239,7 +239,8 @@ class Job:
 
         def done(rc):
             if self.stopped:
-                return self.on_done(False, "Stopped. Nothing was lost; the next run picks up where this left off.")
+                return self.on_done(False, "Stopped. Your earlier backups are still there. The next run " + (
+                    "starts over." if self.dest["fstype"] in LINKS_OK else "picks up where this left off."))
             if rc in (0, 23, 24):
                 try:
                     removed = finish(self.dest, self.stamp, self.keep)

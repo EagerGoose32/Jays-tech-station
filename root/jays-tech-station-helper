@@ -63,6 +63,7 @@ Drive actions only ever touch a USB disk whose path, serial and exact size all
 match what the app showed you, that holds no system mount, and (unless 'big' is
 given) is no larger than 512 GB.
 """
+import fcntl
 import glob
 import json
 import os
@@ -105,6 +106,32 @@ def valid_ip(s):
 def die(msg, code=1):
     print(msg)
     sys.exit(code)
+
+
+class Alone:
+    """Takes stdout's place during jobs that must not stop halfway. If Tech Station goes away (you quit, it updated or it
+    crashed), printing the progress would normally end the job, and leave a half-written stick. This carries on quietly."""
+
+    def __init__(self, out):
+        self.out = out
+
+    def _try(self, fn, *a):
+        try:
+            return fn(*a)
+        except BrokenPipeError:
+            nowhere = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nowhere, self.out.fileno())  # whatever is still waiting to be printed goes there too
+            os.close(nowhere)
+
+    def write(self, text):
+        self._try(self.out.write, text)
+        return len(text)
+
+    def flush(self):
+        self._try(self.out.flush)
+
+
+FINISH = ("write-iso", "ventoy", "format", "wipe", "f3probe", "timeshift-create", "tool-install")
 
 
 def run(*cmd, check=True):
@@ -163,6 +190,18 @@ def apt_install(*pkgs):
 BIG = 512 * 10**9
 SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/home", "/usr", "/var", "[SWAP]"}
 VENTOY = "/opt/ventoy/Ventoy2Disk.sh"
+LOCKS = []
+
+
+def only_one(path):
+    """One job per stick, also when Tech Station was closed and opened again while the first one carries on. (Not a lock on the
+    disk itself: udev waits for those, and then new partitions wouldn't show up.)"""
+    f = open(f"/run/jays-tech-station-{os.path.basename(path)}.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        die("Tech Station is still busy with that stick, from before you closed it. Wait for that to finish and try again.")
+    return f
 
 
 def lsblk(path):
@@ -174,6 +213,7 @@ def target(path, serial, size, big):
     """Re-check the disk is exactly the USB stick the user picked, then unmount it."""
     if not re.fullmatch(r"/dev/sd[a-z]{1,2}", path) or not size.isdigit():
         die("That isn't a USB disk path.")
+    LOCKS.append(only_one(path))  # let go when this process ends
     d = lsblk(path)
     if d.get("type") != "disk" or (d.get("tran") or "").lower() != "usb":
         die("Refused: not a USB disk.")
@@ -694,6 +734,8 @@ def main(argv):
     if not argv:
         die(__doc__)
     verb, args = argv[0], argv[1:]
+    if verb in FINISH:
+        sys.stdout = Alone(sys.stdout)
 
     if verb == "prime" and len(args) == 1 and args[0] in ("nvidia", "on-demand", "intel"):
         run("prime-select", args[0])

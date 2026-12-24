@@ -283,6 +283,12 @@ class BackupsPage(ui.Page):
         if self.job:
             self.job.stop()
 
+    def doing(self):
+        if not self.job:
+            return None
+        return (f"Backup, {self.bar.get_fraction() * 100:.0f}% done",
+                "This stops before it's finished. Your earlier backups are still there.")
+
     def shutdown(self):
         self.stop()
 
