@@ -610,6 +610,38 @@ class Home(Settings):
         h.shown()
         self.assertNotEqual(h._greeting[0], first[0])
 
+    def test_the_controllers_ring_shows_on_everything(self):
+        """It was there on the category tiles and on USB drives, but their own look was painted over it, so it seemed stuck."""
+        import padnav
+        self.usb.append({"dev": "/dev/sdb1", "name": "Stick", "path": "/media/me/Stick"})
+        look_of = Gtk.Settings.get_default()
+        self.addCleanup(look_of.set_property, "gtk-enable-animations", look_of.get_property("gtk-enable-animations"))
+        look_of.set_property("gtk-enable-animations", False)  # or the theme fades the ring in, and we look too early
+        h = self.home
+        h.shelf.look()
+        h._open("devices")
+        until(lambda: False, 0.3)
+        whole = self.win.get_window()
+
+        def look():
+            until(lambda: False, 0.03)
+            return Gdk.pixbuf_get_from_window(whole, 0, 0, whole.get_width(), whole.get_height())
+        unseen, n = [], 0
+        for w in list(padnav.inside(h.widget)):
+            padnav.Nav._into_view(w)
+            plain = look()
+            w.get_style_context().add_class("pad-here")
+            ring = look()
+            w.get_style_context().remove_class("pad-here")
+            x, y = w.translate_coordinates(self.win, w.get_allocated_width() // 2, 0)
+            spot = [y * ring.get_rowstride() + d * ring.get_rowstride() + x * ring.get_n_channels() for d in range(-3, 4)]
+            a, b = plain.get_pixels(), ring.get_pixels()
+            n += 1
+            if not any(abs(a[i] - b[i]) > 60 for i in spot if 0 <= i < len(a)):
+                unseen.append(w.get_accessible().get_name() or type(w).__name__)
+        self.assertGreater(n, 20)
+        self.assertEqual(unseen, [])
+
     def test_resizing_moves_tiles_without_making_new_ones(self):
         h = self.home
         before = dict(h.keyed)
