@@ -589,13 +589,26 @@ class Home(Settings):
         self.assertFalse(h.say.get_text().startswith("“"))
 
     def test_hello(self):
-        self.assertTrue(self.home.hello.get_text().startswith("Good "))
-        self.store["home_name"] = "Sam"
+        self.store.update(home_hellos=False, home_name="Sam")
         self.home.refresh()
         self.assertTrue(self.home.hello.get_text().endswith(", Sam"))
         self.store["home_name"] = ""
         self.home.refresh()
         self.assertNotIn(",", self.home.hello.get_text())
+
+    def test_another_hello_only_when_you_come_back(self):
+        h = self.home
+        h.refresh()
+        first = h._greeting
+        h.refresh()
+        self.assertEqual(h._greeting, first)  # not while you're looking at it
+        h.hidden()
+        h.shown()
+        self.assertEqual(h._greeting, first)  # nor after a quick look at another page
+        h.hidden()
+        h._left -= 3600
+        h.shown()
+        self.assertNotEqual(h._greeting[0], first[0])
 
     def test_resizing_moves_tiles_without_making_new_ones(self):
         h = self.home

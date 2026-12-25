@@ -139,6 +139,9 @@ class SettingsPage(ui.Page):
         self.name.connect("changed", lambda e: su.conf_set("home_name", " ".join(e.get_text().split())))
         x.pack_start(ui.setting_row("Your name", self.name, "For the hello at the top of Home. Empty is fine too. It stays on this "
                                     "PC."), False, False, 0)
+        self.sw_hellos = ui.switch(su.conf_get("home_hellos", True), lambda v: su.conf_set("home_hellos", v))
+        x.pack_start(ui.setting_row("Different hellos", self.sw_hellos, "A new one when you open Tech Station or come back to Home after a "
+                                    "while. Off: just the time of day."), False, False, 0)
         self.sw_say = ui.switch(su.conf_get("home_say", True), lambda v: su.conf_set("home_say", v))
         x.pack_start(ui.setting_row("A line a day", self.sw_say, "One at the top of Home, a new one each day. They come "
                                     "with the app, so nothing goes online."), False, False, 0)

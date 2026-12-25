@@ -130,14 +130,79 @@ def account_name():
     return first[:1].upper() + first[1:] if first.isalpha() and first.lower() != "root" else ""
 
 
-PARTS = ("morning", "afternoon", "evening")
+PARTS = ("morning", "afternoon", "evening", "late")  # each is also a lamp in ui.py ("night" was taken: it's the black of Dim the lights)
 
 
 def part(now=None):
     h = (now or dt.datetime.now()).hour
-    return "morning" if 5 <= h < 12 else "afternoon" if 12 <= h < 18 else "evening"
+    return "late" if h < 5 else "morning" if h < 12 else "afternoon" if h < 18 else "evening"
 
 
-def hello(name, now=None):
+# The hello at the top of Home. The first of each is the plain one. ", {}" is your name, and goes away if there is none, so every line
+# has to work without it. Adding one? Short, true for anybody, and never a nudge to go to bed or get to work.
+HELLO = {
+    "morning": """Good morning, {}
+Morning, {}
+Rise and tinker, {}
+Coffee first, {}?
+Fresh start, {}
+Up and running, {}
+What's on the bench today, {}?
+Look who's up, {}""",
+    "afternoon": """Good afternoon, {}
+Afternoon, {}
+Back at it, {}
+What are we fixing, {}?
+How's it going, {}?
+There you are, {}
+What's the project, {}?
+Good to see you, {}""",
+    "evening": """Good evening, {}
+Evening, {}
+Welcome back, {}
+What's the plan tonight, {}?
+Kick back, {}
+Your station's ready, {}
+Lights are on, {}
+What are we listening to, {}?""",
+    "late": """Still up, {}
+Night shift, {}?
+Hello, night owl
+The quiet hours, {}
+Midnight oil, {}?
+Just us and the fans, {}
+One more thing, {}?
+The house is quiet, {}""",
+}
+HELLO = {when: lines.splitlines() for when, lines in HELLO.items()}
+# Only on that day, next to the usual ones. By weekday (Monday is 0): not in the small hours, when it still feels like the day before
+WEEKDAY = {0: ["New week, {}", "Hello, Monday"], 4: ["Happy Friday, {}", "Made it to Friday, {}"], 5: ["Happy Saturday, {}", "Weekend project, {}?"],
+           6: ["Easy Sunday, {}", "Slow Sunday, {}?"]}
+# By month and day
+DATE = {(1, 1): "Happy New Year, {}", (3, 14): "Happy Pi Day, {}", (5, 4): "May the 4th be with you, {}", (10, 31): "Happy Halloween, {}",
+        (12, 24): "Merry Christmas Eve, {}", (12, 25): "Merry Christmas, {}", (12, 31): "Last one of the year, {}"}
+
+
+def hellos(now=None):
+    """[(a hello, how likely)] for this moment."""
+    now = now or dt.datetime.now()
     when = part(now)
-    return f"Good {when}, {name}" if name else f"Good {when}"
+    usual = HELLO[when]
+    out = [(x, 1) for x in usual[1:]] + [(usual[0], 4 if when == "late" else 2)]  # "Still up" is the favorite of the night
+    if when != "late":
+        out += [(x, 2) for x in WEEKDAY.get(now.weekday(), ())]
+    if (now.month, now.day) in DATE:
+        out.append((DATE[now.month, now.day], len(out)))  # about half the time
+    return out
+
+
+def pick_hello(last=None, now=None, rnd=random):
+    """One of them by chance, never the one you just had."""
+    some = [(x, n) for x, n in hellos(now) if x != last]
+    return rnd.choices([x for x, _n in some], [n for _x, n in some])[0]
+
+
+def hello(name, now=None, line=None):
+    """What it says, with your name in it. No line: the plain one for the time of day."""
+    line = line or HELLO[part(now)][0]
+    return line.replace("{}", name) if name else line.replace(", {}", "")

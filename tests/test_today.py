@@ -3,6 +3,7 @@ import datetime as dt
 import io
 import json
 import os
+import random
 import sys
 import unittest
 import urllib.error
@@ -53,8 +54,40 @@ class Daily(unittest.TestCase):
 class Hello(unittest.TestCase):
     def test_time_of_day(self):
         said = [daily.hello("Sam", dt.datetime(2026, 12, 24, h)) for h in (4, 5, 12, 18, 23)]
-        self.assertEqual(said, [f"Good {w}, Sam" for w in ("evening", "morning", "afternoon", "evening", "evening")])
+        self.assertEqual(said, ["Still up, Sam"] + [f"Good {w}, Sam" for w in ("morning", "afternoon", "evening", "evening")])
         self.assertEqual(daily.hello("", dt.datetime(2026, 12, 24, 9)), "Good morning")
+
+    def test_every_hello_works_with_and_without_a_name(self):
+        every = sum(daily.HELLO.values(), []) + sum(daily.WEEKDAY.values(), []) + list(daily.DATE.values())
+        self.assertEqual(len(every), len(set(every)))
+        for x in every:
+            with_, without = daily.hello("Sam", line=x), daily.hello("", line=x)
+            self.assertFalse("{" in with_ + without or "Sam" in without, x)
+            self.assertTrue(without[0].isupper() and without[-1] not in ", " and len(without) < 32, x)
+
+    def test_special_days(self):
+        can = lambda *when: {x for x, _n in daily.hellos(dt.datetime(*when))}  # noqa: E731
+        self.assertIn("Happy Friday, {}", can(2026, 12, 18, 9))
+        self.assertNotIn("Happy Friday, {}", can(2026, 12, 18, 2))  # still Thursday night, really
+        self.assertNotIn("Happy Friday, {}", can(2026, 12, 17, 9))
+        for hour in (2, 9, 20):
+            self.assertIn("Merry Christmas, {}", can(2026, 12, 25, hour))
+        self.assertNotIn("Merry Christmas, {}", can(2026, 12, 26, 9))
+
+    def test_never_the_same_twice_in_a_row(self):
+        now, last, seen, rnd = dt.datetime(2026, 12, 16, 2), None, [], random.Random(1)
+        for _ in range(800):
+            line = daily.pick_hello(last, now, rnd)
+            self.assertNotEqual(line, last)
+            seen.append(line)
+            last = line
+        self.assertEqual(set(seen), set(daily.HELLO["late"]))  # they all get a turn
+        self.assertEqual(max(set(seen), key=seen.count), "Still up, {}")
+
+    def test_every_time_of_day_has_a_lamp(self):
+        with open(os.path.join(os.path.dirname(daily.__file__), "ui.py")) as f:
+            css = f.read()
+        self.assertEqual([p for p in daily.PARTS if f".lamp.{p} {{" not in css or f"\n.{p} {{" in css], [])
 
     def test_a_login_is_not_a_name(self):
         for full, want in (("sam chen,,,", "Sam"), ("Élodie", "Élodie"), ("jay4257", ""), ("", ""), ("root", "")):
