@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.45.1
+- Fixed: **with two Bluetooth adapters, your DualShock 4 could be listed twice, and one of the two Connect buttons broke it.** A half paired leftover on one adapter looked like a normal device if the controller was paired properly on the other. Connecting it called the controller with the wrong adapter, which then turned its buttons away. The Bluetooth page says it's a leftover now, with **Forget** instead of Connect, and Home doesn't offer it any more. Your good pairing stays as it is
+
 ## 3.45.0
 - **It feels like a console now.** With a controller, the ring **glides** from button to button instead of jumping, and the page scrolls along with it. It gives a little when you press, and bounces when there's nothing that way
 - **The mouse pointer gets out of the way** while you use the controller, and nothing lights up under it any more. Nudge the mouse and it's back

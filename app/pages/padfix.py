@@ -6,6 +6,8 @@ import sysutil as su
 import ui
 
 WHAT = "Your DualShock 4 is only half paired, so this PC ignores its buttons."
+LEFTOVER = ("This is a leftover: the same controller is paired properly with your other Bluetooth radio. Connecting this one can't work, "
+            "and gets in the way of the one that does. Forgetting it doesn't touch the good pairing.")
 WHY = ("That can happen when you plug a controller into the PC: the cable starts the pairing, but doesn't finish it. "
        "This makes the PC forget the controller and pairs it from the beginning. Your other devices stay as they are.")
 STEPS = ("1.  Hold PS for 10 seconds, until its light goes out.\n"

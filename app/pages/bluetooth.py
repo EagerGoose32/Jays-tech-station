@@ -8,7 +8,7 @@ import btdev as bt
 import gadgets
 import sysutil as su
 import ui
-from pages.padfix import WHAT, PadFix
+from pages.padfix import LEFTOVER, WHAT, PadFix
 
 SEARCH_FOR = 60   # seconds
 SETTLE = 0.4      # changes come in bursts: wait this long, then redraw once
@@ -51,15 +51,17 @@ class DeviceRow(Gtk.Box):
         more.set_popup(menu)
         self.pack_start(more, False, False, 0)
         self._bat_key = None
-        self.half = False
+        self.half = self.extra = False
         self.said = 0
 
-    def update(self, d, parts, radio, busy, old, half=False):
-        """old: (battery parts, when) from the last time it was connected. half: a controller that has to be paired again."""
+    def update(self, d, parts, radio, busy, old, half=False, extra=False):
+        """old: (battery parts, when) from the last time it was connected. half: a controller that has to be paired again.
+        extra: a leftover of a controller that's paired properly on another radio."""
         self.d, on = d, bool(d.get("Connected"))
         self.icon.set_text(bt.icon_of(d))
         self.name.set_text(bt.name_of(d))
-        word, style = (busy + "…", "warnc") if busy else ("Only half paired", "warnc") if half else (("● Connected", "ok") if on else ("○ Not connected", "dim"))
+        word, style = (busy + "…", "warnc") if busy else ("Only half paired", "warnc") if half else ("Leftover, safe to forget", "warnc") if extra else (
+            ("● Connected", "ok") if on else ("○ Not connected", "dim"))
         ctx = self.state.get_style_context()
         for c in ("ok", "dim", "warnc"):
             (ctx.add_class if c == style else ctx.remove_class)(c)
@@ -72,9 +74,9 @@ class DeviceRow(Gtk.Box):
         if bt.icon_of(d) == "⌚":
             bits.append("files & settings: Watch page")
         self.sub.set_text(" · ".join(b for b in bits if b))
-        self.half = half
-        self.btn.set_label("Fix it" if half else "Disconnect" if on else "Connect")
-        self.btn.set_tooltip_text(WHAT if half else None)
+        self.half, self.extra = half, extra
+        self.btn.set_label("Fix it" if half else "Forget" if extra else "Disconnect" if on else "Connect")
+        self.btn.set_tooltip_text(WHAT if half else LEFTOVER if extra else None)
         self.btn.set_sensitive(not busy)
         ctx = self.btn.get_style_context()
         (ctx.remove_class if on and not half else ctx.add_class)("go")
@@ -240,7 +242,7 @@ class BluetoothPage(ui.Page):
         paths = [p for p, _d, _b in mine]
         for p in [p for p in self.rows if p not in paths]:
             self.mine.remove(self.rows.pop(p))
-        quiet, half = False, bt.half_paired(self.objs)
+        quiet, half, extra = False, bt.half_paired(self.objs), bt.leftovers(self.objs)
         for i, (path, d, parts) in enumerate(mine):
             row = self.rows.get(path)
             if row is None:
@@ -256,7 +258,8 @@ class BluetoothPage(ui.Page):
                 if path not in self.busy and time.time() - row.said > 8:  # a failed try can look connected for a moment
                     row.say("")
             old = self.last_bat.get(path) if not on else None
-            row.update(d, parts, self.radios.get(bt.adapter_of(path), {}).get("name", "?"), self.busy.get(path), old, path == half)
+            row.update(d, parts, self.radios.get(bt.adapter_of(path), {}).get("name", "?"), self.busy.get(path), old,
+                       path == half, path in extra)
             self.mine.reorder_child(row, i)
         self.none.set_text("Nothing paired yet. Add something below." if self.radios else "No Bluetooth radio found in this PC.")
         self.none.set_visible(not mine)
@@ -347,6 +350,8 @@ class BluetoothPage(ui.Page):
         name = bt.name_of(row.d)
         if row.half:
             return PadFix.ask(self.app, row.d.get("Address"), self.refresh)
+        if row.extra:
+            return self.forget(path)
         if row.d.get("Connected"):
             self.act(path, lambda: bt.disconnect(path), "Disconnecting", f"{name} disconnected.")
         else:
@@ -354,6 +359,8 @@ class BluetoothPage(ui.Page):
 
     def forget(self, path):
         name = bt.name_of(self.rows[path].d)
+        if self.rows[path].extra:  # nothing to lose, so no question
+            return self.act(path, lambda: bt.forget_leftover(path), "Forgetting", f"Leftover removed. {name} is still paired properly.")
         if ui.confirm(self.app.win, f"Forget {name}?", "This PC won't connect to it any more. To use it again, put it in pairing "
                                                        "mode and add it like new.", ok="Forget", danger=True):
             self.act(path, lambda: bt.forget(path), "Forgetting", f"{name} forgotten.")

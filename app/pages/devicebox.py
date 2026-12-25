@@ -279,7 +279,8 @@ class DeviceBox:
                 self.cards[path].sync(self)
         self._power = self._powers()
         self._half_paired()
-        away = [r for r in mine if not r[1].get("Connected") and r[1].get("Address") != self.half]  # (connecting that one can't work)
+        extra = bt.leftovers(self.objs)  # (connecting those, or the half paired one, can't work)
+        away = [r for r in mine if not r[1].get("Connected") and r[1].get("Address") != self.half and r[0] not in extra]
         # headphones that are already here on their cable don't need a big "Connect" button. It's in their ⋮ menu
         twins = {key: p for key, w in self.wired.items() if w["sink"] for p, d, _b in away if ua.same(w, d)}
         for key, d in self.wired.items():

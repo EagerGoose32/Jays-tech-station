@@ -280,19 +280,42 @@ def pair(path):
 
 
 # ------------------------------------------------------------------ a controller that's only half paired
+def _half_allowed():
+    """Some people let half paired controllers in."""
+    return bool(re.search(r"^\s*ClassicBondedOnly\s*=\s*false", su.read("/etc/bluetooth/input.conf"), re.M | re.I))
+
+
+def _ds4s(objs):
+    """([(path, properties)] of every DualShock 4 on every radio, the addresses of those paired for real somewhere)"""
+    pads = [(p, i[DEV]) for p, i in sorted(objs.items()) if DEV in i and is_ds4(i[DEV])]
+    return pads, {d.get("Address") for _p, d in pads if d.get("Bonded")}
+
+
 def half_paired(objs):
     """The path of a DualShock 4 that this PC trusts but never really paired with, or None. BlueZ makes those itself when you plug
     one in with USB (its "sixaxis" plugin). Without the cable it then turns away the connection that carries the buttons: "Rejected
     connection from !bonded device". The controller seems to connect, does nothing, and drops out."""
-    pads = [(p, i[DEV]) for p, i in sorted(objs.items()) if DEV in i and is_ds4(i[DEV])]
-    whole = {d.get("Address") for _p, d in pads if d.get("Bonded")}
+    pads, whole = _ds4s(objs)
     for path, d in pads:
         # (paired for real on another radio? Then this one is a leftover, unless it's the one the controller calls)
         if d.get("Trusted") and d.get("Bonded") is False and (d.get("Connected") or d.get("Address") not in whole):
             # on its cable it works, and some people allow half pairings
-            allowed = re.search(r"^\s*ClassicBondedOnly\s*=\s*false", su.read("/etc/bluetooth/input.conf"), re.M | re.I)
-            return None if allowed or ds4_on_usb() else path
+            return None if _half_allowed() or ds4_on_usb() else path
     return None
+
+
+def leftovers(objs):
+    """The paths of DualShock 4s that are half paired on one radio and properly paired on another. The half one only gets in the
+    way: connecting it calls the controller with the wrong radio, which then turns its buttons away."""
+    pads, whole = _ds4s(objs)
+    found = {p for p, d in pads if d.get("Trusted") and d.get("Bonded") is False and not d.get("Connected") and d.get("Address") in whole}
+    return found if found and not _half_allowed() else set()
+
+
+def forget_leftover(path):
+    """Looks again first, so this can never forget the pairing that works."""
+    if path in leftovers(objects()):
+        forget(path)
 
 
 def radios_for_pad(objs):
