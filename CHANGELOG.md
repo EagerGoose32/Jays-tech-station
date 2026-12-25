@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.1
+- Fixed: **the shortcut that turns your DualShock 4 off could take 10 seconds or more.** It waited for any sound to finish first, and a stuck one never does. Now it cuts the sound off and turns off right away. If the shortcut itself plays a goodbye sound, that still gets to finish. If the controller stays on anyway, it tries once more
+- Fixed: a sound that gets stuck in DS4 Hub, for example because the headphones went away, no longer blocks the ones after it
+
 ## 3.42.0
 - **Home says when your DualShock 4 is charging, and from what:** a USB charger or power bank, or this PC. It shows up within seconds now, and it says so when it's full. Other controllers, keyboards and mice say it too if Linux knows. (The controller has to be on: one that's off doesn't tell anyone)
 - **Things to do while it charges:** press ⋮ on its card for **Say it out loud**, **Breathe green**, **Tell me when it's full** and **Buzz when it's full**. The same switches are on the Controller page, under Events
