@@ -9,7 +9,7 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - **Screen moods:** Movie, Night, Gaming and Quiet, plus your own presets from the Display page. Press one again and everything goes back to how it was. Movie also keeps the screen awake
 - **Still running:** a backup, a recording or a drive job gets a quiet line on Home while it runs
 - **Phone Keys** has a spot on Home that says if your phone is connected
-- **The line of the day can be sharp instead of kind:** Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing your ground and seeing through people. Click the line to swap, or use the switch in Settings
+- **The line of the day can be sharp instead of kind:** Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing your ground and seeing through people. The small button next to the line swaps them, and so does the switch in Settings
 - When memory runs out, Home says **which app has the most of it**
 - **Warmer:** a second glow low on the page, and the light follows the time of day. On a big window the album cover and the categories grow
 - **The search box finds your apps too**, and Enter opens them

@@ -130,6 +130,8 @@ treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
 .say { font-size: 112%; color: #ff9a9d; }
 button.sayer { background: transparent; border: none; padding: 0; min-height: 0; }
+.swap { background: rgba(0, 0, 0, 0.25); border-radius: 10px; padding: 2px 9px; color: #b8a7a5; }
+button.sayer:hover .swap { background: rgba(0, 0, 0, 0.5); }
 button.sayer:hover label { color: #f4ebe6; }
 button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
 button.tile:hover { background: #2b2226; }

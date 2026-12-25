@@ -44,7 +44,10 @@ class HomePage(ui.Page):
         self.widget = ui.Shrinks(self.body, LEAST)
         self.say = ui.label("", "say", wrap=True)
         self.say_btn = Gtk.Button(halign=Gtk.Align.START)  # click it to swap between the two kinds
-        self.say_btn.add(self.say)
+        self.say_mark, self.say_other = ui.Icon("swords", 14), ui.label("", "small")  # what you get if you click
+        other = ui.cls(ui.hbox(self.say_mark, self.say_other, gap=5), "swap")
+        other.set_valign(Gtk.Align.CENTER)
+        self.say_btn.add(ui.hbox(self.say, other, gap=12))
         self.say_btn.connect("clicked", lambda *_: self._swap_say())
         ui.hideable(ui.cls(self.say_btn, "sayer"))
         self.live = ui.label(platform.node(), "dim", "small")
@@ -148,6 +151,8 @@ class HomePage(ui.Page):
     def _show_say(self):
         sharp = bool(su.conf_get("home_sharp", False))
         put(self.say, daily.line(sharp=sharp))
+        self.say_mark.change("heart" if sharp else "swords")
+        put(self.say_other, "Kind" if sharp else "Sharp")
         tip = "Click for a kind word instead" if sharp else "Click for old wisdom on standing your ground and seeing through people"
         if self.say_btn.get_tooltip_text() != tip:
             self.say_btn.set_tooltip_text(tip)

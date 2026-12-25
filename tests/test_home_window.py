@@ -500,6 +500,7 @@ class Home(Settings):
         h.say_btn.clicked()
         self.assertTrue(h.say.get_text().startswith("“"))
         self.assertTrue(self.store["home_sharp"])
+        self.assertEqual(h.say_other.get_text(), "Kind")  # the button says what you'd get
         h.say_btn.clicked()
         self.assertFalse(h.say.get_text().startswith("“"))
 

@@ -144,7 +144,7 @@ class SettingsPage(ui.Page):
                                     "with the app, so nothing goes online."), False, False, 0)
         self.sw_sharp = ui.switch(su.conf_get("home_sharp", False), lambda v: self._loading or su.conf_set("home_sharp", v))
         x.pack_start(ui.setting_row("Sharp instead of kind", self.sw_sharp, "Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing "
-                                    "your ground and seeing through people. Clicking the line on Home swaps them too."), False, False, 0)
+                                    "your ground and seeing through people. The small button next to the line on Home swaps them too."), False, False, 0)
         x.pack_start(ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "At the top of "
                                     "Home. Off until you turn it on, because it has to go online."), False, False, 0)
         self.sw_music = ui.switch(su.conf_get("home_music", True), lambda v: su.conf_set("home_music", v))
