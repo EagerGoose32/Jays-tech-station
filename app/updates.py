@@ -106,14 +106,20 @@ def fresh_folder():
 
 
 def command():
-    """The bash line that updates. Pulls if the folder came from `git clone`; a folder from a zip can't pull, so that
-    gets a fresh clone next to it."""
+    """The bash line that updates. A folder from `git clone` goes to the newest main, also when it's on another branch: a branch you
+    once tried never gets anything new, so pulling that one would install the same version over and over. Changes of your own are
+    never thrown away: git stops, and so do we. A folder from a zip can't pull, so that gets a fresh clone next to it."""
     src = source()
     git = "{ command -v git >/dev/null || sudo apt-get install -y git; }"
     if src and os.path.exists(os.path.join(src, ".git")):
         d = shlex.quote(src)
-        get = (f"{{ git -C {d} pull --ff-only || {{ echo; echo 'Not updated: git could not bring this folder up to date (see "
-               f"above).'; echo 'If you changed files in it, that is usually why.'; false; }}; }}")
+        main = "refs/remotes/origin/main"
+        get = (f"{{ {{ git -C {d} fetch origin +main:{main} && "
+               f"{{ git -C {d} show-ref -q --verify refs/heads/main || {{ git -C {d} branch --no-track main {main} && "
+               f"git -C {d} config branch.main.remote origin && git -C {d} config branch.main.merge refs/heads/main; }}; }} && "
+               f"git -C {d} checkout -q main && git -C {d} merge --ff-only {main}; }} || "
+               "{ echo; echo 'Not updated: git could not bring this folder up to date (see above).'; "
+               "echo 'If you changed files in it, that is usually why.'; false; }; }")
     else:
         d = shlex.quote(fresh_folder())
         get = f"git clone {REPO}.git {d}"
