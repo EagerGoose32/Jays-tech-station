@@ -643,6 +643,37 @@ class Home(Settings):
         self.assertGreater(n, 20)
         self.assertEqual(unseen, [])
 
+    def test_a_controller_on_a_charger(self):
+        """It says so within seconds, and what it does then is in its menu."""
+        power, core = [(45, "Discharging")], types.SimpleNamespace(READY={"ready-buzz": ("Buzz when it's full", "", {}, {})},
+                                                                   is_ready=lambda cfg, rid: rid in cfg)
+        hub = types.SimpleNamespace(cfg=set(), new_charge_event=lambda: self.went.append("new event"))
+        hub.set_ready = lambda rid, on: (hub.cfg.add if on else hub.cfg.discard)(rid)
+        self.app.embeds, self.app.open_page = {"ds4_win": hub, "ds4_core": core}, self.went.append
+        self.objs[PAD][bt.DEV]["Name"] = "Wireless Controller"
+        for name, fake in (("pad_power", lambda m: power[0] if m.endswith("02") else None), ("ds4_on_usb", lambda: False)):
+            self.addCleanup(setattr, bt, name, getattr(bt, name))
+            setattr(bt, name, fake)
+        d = self.home.devices
+        d.refresh()
+        self.assertTrue(until(lambda: d.cards[PAD].sub.get_text() == "Battery 45%"))
+        power[0] = (45, "Charging")
+        d._look_at_cables()
+        self.assertTrue(until(lambda: d.cards[PAD].sub.get_text() == "Charging from a USB charger · 45%"))
+        self.assertTrue(d.cards[PAD].sub.get_style_context().has_class("ok"))
+        buzz = d.cards[PAD].ready["ready-buzz"]
+        buzz.activate()
+        self.assertEqual(hub.cfg, {"ready-buzz"})
+        hub.cfg.clear()  # switched off on the Controller page
+        d._draw()
+        self.assertFalse(buzz.get_active() or hub.cfg)
+        next(i for i in d.cards[PAD].menu.get_children() if i.get_label() == "Something else…").activate()
+        self.assertEqual(self.went[-2:], ["controller", "new event"])
+        self.assertFalse(d.cards[CANS].ready)  # headphones don't have this
+        power[0] = (100, "Full")
+        d._look_at_cables()
+        self.assertTrue(until(lambda: d.cards[PAD].sub.get_text() == "Full, still on a USB charger"))
+
     def test_only_moods_go_under_your_devices(self):
         h = self.home
         h.strip.mood_box.set_visible(True)

@@ -562,11 +562,13 @@ class Nav:
     def _pick_menu(self, button, menu):
         def rows(m):
             for it in m.get_children():
-                if it.get_visible() and it.is_sensitive() and it.get_label():
+                if it.get_visible() and it.get_label() and getattr(it, "heading", False):
+                    yield it.get_label(), None, False
+                elif it.get_visible() and it.is_sensitive() and it.get_label():
                     if it.get_submenu():
                         yield from rows(it.get_submenu())
                     else:
-                        yield it.get_label(), it.activate, False
+                        yield it.get_label(), it.activate, isinstance(it, Gtk.CheckMenuItem) and it.get_active()
         self._pick(button, list(rows(menu)))
 
     def _pick(self, w, choices):
@@ -576,6 +578,9 @@ class Nav:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin=8)
         now = None
         for text, fn, current in choices:
+            if fn is None:  # what the next ones are about
+                box.pack_start(ui.label(text, "dim", "small"), False, False, 2)
+                continue
             b = ui.button(("● " if current else "") + str(text), lambda fn=fn: (self._close_picker(), fn()), "quiet")
             b.get_child().set_xalign(0)
             box.pack_start(b, False, False, 0)

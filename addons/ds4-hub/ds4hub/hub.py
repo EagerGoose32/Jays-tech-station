@@ -510,6 +510,9 @@ class RuleDialog(Gtk.Dialog):
                         label("minutes while the pad is on")))
             elif k == "idle":
                 put(row(label("For"), spin(t["minutes"], 1, 240, 1, lambda v: t.update(minutes=v)), label("minutes")))
+            elif k in ("wall", "wall_off"):
+                put(label("A phone charger, a power bank: anything that isn't this PC. The controller has to be on and connected, or it "
+                          "can't tell. “Cable plugged in” and “Cable unplugged” go off too.", "dim", wrap=True))
             elif k == "disconnect":
                 put(label("The pad is already gone by then, so sounds play on the PC.", "dim", wrap=True))
         self.when.show_all()
@@ -755,7 +758,8 @@ class Hub(Gtk.ApplicationWindow):
         if not st.get("connected"):
             return "Controller off"
         b = st.get("battery")
-        return ("Bluetooth" if st["bt"] else "USB") + ("" if b is None else f"  {b}%") + (" ⚡" if st["charging"] else "")
+        power = "" if not st["charging"] else "  ⚡ full" if st.get("full") else "  ⚡ on a USB charger" if st.get("wall") else "  ⚡ charging"
+        return ("Bluetooth" if st["bt"] else "USB") + ("" if b is None else f"  {b}%") + power
 
     def poll(self):
         seen = self.get_visible()
@@ -924,11 +928,43 @@ class Hub(Gtk.ApplicationWindow):
         col.pack_start(self.head("Events", "Things the pad does by itself when something happens.",
                                  button("Add event", lambda: self.new_rule({"type": "plugged"}), go=True)), False, False, 0)
         self.evt_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        col.pack_start(self.ready_card(), False, False, 0)
         col.pack_start(self.evt_list, False, False, 0)
         src = Gio.SettingsSchemaSource.get_default()
         if src and src.lookup("org.cinnamon.sounds", True):
             col.pack_start(self.mint_card(), False, False, 0)
         return self.scroller(col)
+
+    def ready_card(self):
+        """The usual wishes for while it charges, one switch each."""
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.get_style_context().add_class("card")
+        card.pack_start(label("While it charges", "b"), False, False, 0)
+        self.ready = {}
+        for rid, (name, about, _when, _what) in core.READY.items():
+            line = Gtk.Box(spacing=8)
+            t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, valign=Gtk.Align.CENTER)
+            t.pack_start(label(name), False, False, 0)
+            t.pack_start(label(about, "dim"), False, False, 0)
+            line.pack_start(t, True, True, 0)
+            sw = self.ready[rid] = Gtk.Switch(valign=Gtk.Align.CENTER, active=core.is_ready(self.cfg, rid))
+            sw.get_accessible().set_name(name)
+            sw.connect("notify::active", lambda w, _p, rid=rid: self.set_ready(rid, w.get_active()))
+            line.pack_start(sw, False, False, 4)
+            card.pack_start(line, False, False, 0)
+        return card
+
+    def set_ready(self, rid, on):
+        """(Tech Station's Home calls this too.)"""
+        if core.is_ready(self.cfg, rid) != on:
+            core.set_ready(self.cfg, rid, on)
+            self.save()
+            GLib.idle_add(self.refresh)
+
+    def new_charge_event(self):
+        """Tech Station's Home: "Something else…" """
+        self.stack.set_visible_child_name("events")
+        self.new_rule({"type": "wall"})
 
     def mint_card(self):
         """Mint's own "Inserting a device" sound. This flips the real Mint setting, so both stay in sync."""
@@ -981,6 +1017,8 @@ class Hub(Gtk.ApplicationWindow):
             if r["trigger"]["type"] == "button" and r.get("enabled", True):
                 for b in r["trigger"]["buttons"]:
                     bound.setdefault(b, []).append(core.trigger_text(r["trigger"]) + " → " + core.rule_text(r, self.cfg))
+        for rid, sw in self.ready.items():
+            sw.set_active(core.is_ready(self.cfg, rid))
         self.pad.bound = bound
         self.pad.queue_draw()
         self.fill_lights()
