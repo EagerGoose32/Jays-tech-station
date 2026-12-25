@@ -138,6 +138,8 @@ class Cover(Gtk.DrawingArea):
 
 
 class PlayerBox:
+    decode, always = BIG, False  # how big a cover we need, and whether the switch for Home counts here
+
     def __init__(self, app, moved=lambda: None, sound=None, tinted=lambda _c: None):
         """tinted(two colors or None) is called when another cover shows, so the room can follow. moved() is called when the card comes or goes, so Home can share out the space again."""
         self.app, self.on, self.now, self.moved, self.tinted = app, False, None, moved, tinted
@@ -254,7 +256,7 @@ class PlayerBox:
     # ------------------------------------------------------------ staying up to date
     def shown(self):
         self.on = True
-        if not su.conf_get("home_music", True):
+        if not self.always and not su.conf_get("home_music", True):
             self.watch.stop()
             self.asked = True
             self._show(None)
@@ -295,7 +297,7 @@ class PlayerBox:
         self._loading = False
         first, self.asked = not self.asked, True
         if self.on:
-            self._show(None if isinstance(all_, Exception) or not su.conf_get("home_music", True) else self.chooser.pick(all_))
+            self._show(None if isinstance(all_, Exception) or not (self.always or su.conf_get("home_music", True)) else self.chooser.pick(all_))
         if first:
             self.moved()
         if self._again:
@@ -358,7 +360,7 @@ class PlayerBox:
         self.online.set_visible(away and not su.conf_get("net_covers", False) and privacy.mode() != "off")
         if not url:
             return self._wear(None)
-        size = BIG * max(1, self.cover.get_scale_factor())
+        size = self.decode * max(1, self.cover.get_scale_factor())
 
         def work():
             data = pl.cover(url)

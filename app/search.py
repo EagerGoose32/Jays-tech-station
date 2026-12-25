@@ -8,6 +8,8 @@ from gi.repository import GLib, Gtk
 import plainwords
 
 WORDS = {
+    "media": "media music song album albums cover now playing player lounge couch movie movies films shows watch listen kodi dim lights clock full screen fullscreen",
+    "lab": "lab nerd bench gear gadgets plugged in usb flipper zero alfa board arduino esp32 serial port sdr specs specifications neofetch what pc do i have machine copy specs",
     "health": "ram memory cpu temperature temps zram swap earlyoom freeze crash crashed error errors log logs journal what went wrong failed service history graph overheating hot throttle shut down power cut segfault system uptime",
     "watch": "galaxy watch pixel watch smartwatch wear os wearos files music ringtones watch face faces tiles always on display aod brightness battery saver debloat apps sideload wireless debugging pair theater",
     "settings": "settings preferences options home page list sidebar customize pin reorder rename category categories hide accent color theme text size font compact tray startup login autostart notifications export import backup reset about version tools update updates upgrade check github new version changelog",

@@ -150,6 +150,12 @@ class SettingsPage(ui.Page):
         self.sw_music = ui.switch(su.conf_get("home_music", True), lambda v: su.conf_set("home_music", v))
         x.pack_start(ui.setting_row("Now playing", self.sw_music, "The song, its cover and pause / next at the top of Home, from "
                                     "Spotify, your browser or any other player."), False, False, 0)
+        self.sw_media = ui.switch(su.conf_get("tab_media", True), lambda v: self._tab("tab_media", v))
+        x.pack_start(ui.setting_row("Media tab", self.sw_media, "Next to Home: what's playing, big, with your albums and what you have to watch "
+                                    "with."), False, False, 0)
+        self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
+        x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
+                                    "of."), False, False, 0)
         self.sw_albums = ui.switch(su.conf_get("home_albums", True), lambda v: self._home("home_albums", v))
         x.pack_start(ui.setting_row("Albums when it's quiet", self.sw_albums, "A few from your music folder when nothing plays. Click one to "
                                     "put it on. The ⋮ next to them picks the folder and the player."), False, False, 0)
@@ -289,6 +295,11 @@ class SettingsPage(ui.Page):
         su.conf_set("pad_nav", on)
         self.app.nav.changed()
 
+    def _tab(self, key, on):
+        if not self._loading:
+            su.conf_set(key, on)
+            self.app.win.show_rooms()
+
     def _home(self, key, on):
         if not self._loading:
             su.conf_set(key, on)
@@ -305,6 +316,8 @@ class SettingsPage(ui.Page):
             self.sw_ask.set_active(su.conf_get("home_ask", True))  # Home has its own button for this one
             self.start_page.remove_all()
             self.start_page.append("home", "Home")
+            self.start_page.append("media", "Media")
+            self.start_page.append("lab", "Lab")
             self.start_page.append("last", "The page you were on last")
             for g in layout.load(list(win.pages)):
                 for pid in g["pages"]:

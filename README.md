@@ -20,6 +20,16 @@ Click a category and its pages open below it. At the top is **what's playing**, 
 
 Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
 
+Two tabs sit next to it in the title bar:
+
+- **Media**: what's playing with a big cover, albums from your own shelf, and the players, drives and films you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
+- **Lab**: the gear you plug in shows up by itself (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
+
+<p align="center">
+  <img src="docs/screenshots/media.png" width="49%" alt="Media: the song with a big cover, and six albums to pick from">
+  <img src="docs/screenshots/lab.png" width="49%" alt="Lab: a Flipper Zero, a board, a headset and a Wi-Fi adapter on the bench, and pages for tinkering">
+</p>
+
 The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
 **On the couch?** Tech Station works with a **game controller**: press any button while its window is in front and a ring shows where you are. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. For text boxes it points you to **Phone Keys**, so you can type on your phone. It never listens while another program is in front.

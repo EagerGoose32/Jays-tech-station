@@ -52,6 +52,8 @@ ASKS = {
     "customers": "customer phone number address find customer",
     "repairkit": "repair usb stick bootable make stick iso ventoy pc won't boot windows repair rescue",
     "transfer": "move files to new pc new computer old computer copy everything",
+    "media": "put on some music play an album something to watch",
+    "lab": "what did i just plug in what are my specs",
     "home": "weather forecast rain snow temperature outside affirmation quote",
     "settings": "dark theme color font bigger start with computer update tech station",
 }

@@ -38,15 +38,17 @@ class AlbumTile:
 
 
 class AlbumBox:
-    def __init__(self, app, moved, back):
-        """moved(): it comes, goes or needs other room. back(): you want the song card again."""
+    def __init__(self, app, moved, back, roomy=False):
+        """moved(): it comes, goes or needs other room. back(): you want the song card again. roomy: on the Media page, where it always
+        stays and nothing needs to make place for it."""
+        self.roomy = roomy
         self.app, self.moved, self.on = app, moved, False
         self.all, self.looked, self.top, self.why = None, 0, "", ""  # the albums (None: not looked yet), when, where, and what's wrong there
         self.tiles, self.seen, self.wanted = [], [], False
         self.land = False  # go to the first cover as soon as there is one
         self._turn = self._due = 0
         self._busy, self._sigs, self.monitor = False, [], None
-        self.title = ui.label("It's quiet in here", "h")
+        self.title = ui.label("From your shelf" if roomy else "It's quiet in here", "h")
         self.others = ui.button("Others", self.deal, "quiet", tip="Take six others off the shelf")
         self.back = ui.hideable(ui.button("Back to the song", back, "quiet"))
         self.menu = Gtk.Menu()
@@ -68,7 +70,10 @@ class AlbumBox:
             w.set_valign(Gtk.Align.CENTER)
         self.line = ui.hideable(ui.hbox(ui.Icon("music", 20), self.said, self.drives, self.do, self.no, gap=10))
         self.line.set_child_packing(self.said, True, True, 0, Gtk.PackType.START)
-        self.widget = ui.hideable(ui.cls(ui.vbox(self.full, self.line, gap=0), "card"))
+        self.no.set_no_show_all(roomy)
+        self.no.set_visible(not roomy)
+        self.widget = ui.hideable(ui.vbox(self.full, self.line, gap=0))
+        ui.cls(self.line if roomy else self.widget, "card")
 
     # ------------------------------------------------------------ when it shows
     def shown(self):
@@ -102,9 +107,9 @@ class AlbumBox:
 
     def want(self, on, playing=False):
         """Home says whether it's our turn. playing: there's a song card to go back to."""
-        on = on and su.conf_get("home_albums", True)
+        on = on and (self.roomy or su.conf_get("home_albums", True))
         self.back.set_visible(playing)
-        say = "Pick an album" if playing else "It's quiet in here"
+        say = "From your shelf" if self.roomy else "Pick an album" if playing else "It's quiet in here"
         if self.title.get_text() != say:
             self.title.set_text(say)
         if on != self.wanted:
@@ -161,6 +166,7 @@ class AlbumBox:
         away = bool(mine) and self.why == "Not plugged in"
         self.said.set_text(f"Your music is on a drive that isn't open: {top}" if away else
                            f"No albums in {shelf.folder_name(top)}. They should each be in a folder of their own." if mine else
+                           "Got music on this PC? Show me the folder, and your albums show up here." if self.roomy else
                            "Got music on this PC? Show me the folder, and a few albums wait here when it's quiet.")
         self.drives.set_visible(away)
         self.do.set_label("Another folder…" if mine else "Pick a folder…")
@@ -210,8 +216,8 @@ class AlbumBox:
         """As many covers as fit, and then as big as they can be."""
         if not self.tiles:
             return
-        room, pad = room - EDGE, 12  # (what the button takes around its cover)
-        small, most = (SMALL, BIG) if tall else TIGHT
+        room, pad = room - (0 if self.roomy else EDGE), 12  # (what the button takes around its cover)
+        small, most = (SMALL, BIG) if tall else (SMALL, 140) if self.roomy else TIGHT
         n = max(1, min(len(self.tiles), MOST, int((room + GAP) // (small + pad + GAP))))
         size = max(60, min(most, int((room - GAP * (n - 1)) // n - pad)))
         for i, t in enumerate(self.tiles):
@@ -277,7 +283,7 @@ class AlbumBox:
         for c in self.menu.get_children():
             c.destroy()
         for text, fn in ((f"Music folder: {shelf.folder_name(al.folder())}…", self.pick_folder), ("Which player…", self.pick_app),
-                         ("Look for new albums", lambda: self.look(True)), ("Hide the shelf", self._hide)):
+                         ("Look for new albums", lambda: self.look(True)), *[("Hide the shelf", self._hide)] * (not self.roomy)):
             it = Gtk.MenuItem(label=text)
             it.connect("activate", lambda *_a, fn=fn: fn())
             self.menu.append(it)
