@@ -643,6 +643,34 @@ class Home(Settings):
         self.assertGreater(n, 20)
         self.assertEqual(unseen, [])
 
+    def test_headphones_on_their_cable_dont_ask_to_be_connected(self):
+        """The same ones are paired too. Bluetooth is still there, in their menu."""
+        def cable(**k):
+            return {"card": "alsa_card.usb-x", "name": "ACCENTUM Plus", "kind": "headphones", "sink": "alsa_output.usb-x", "here": True, **k}
+        self.objs.update(things(on=False))
+        self.objs[CANS][bt.DEV]["Alias"] = "My cans"  # renamed: they still know their own name
+        self.wired.append(cable())
+        d, key = self.home.devices, "usb:alsa_card.usb-x"
+        offers = lambda: [b.get_label() for b in d.offers.get_children()]  # noqa: E731
+        d.refresh()
+        self.assertTrue(until(lambda: key in d.cards))
+        self.assertEqual(offers(), ["Connect Speaker", "+ Add a device"])
+        self.assertTrue(d.cards[key].air.get_visible() and d.cards[key].more.get_visible())
+        went = []
+        d.connect = went.append
+        d.cards[key].air.activate()
+        self.assertEqual(went, [CANS])
+        d.busy[CANS] = "Connecting"
+        d._draw()
+        self.assertEqual(d.cards[key].sub.get_text(), "Connecting…")
+        d.busy.clear()
+        for w, want in ((cable(sink="", here=False), "Connect My cans"),       # the cable only charges them
+                        (cable(name="MOMENTUM 4"), "Connect My cans")):        # other headphones
+            self.wired[:] = [w]
+            d.refresh()
+            self.assertTrue(until(lambda want=want: want in offers()), offers())
+            self.assertFalse(d.cards[key].air.get_visible())
+
     def test_a_controller_on_a_charger(self):
         """It says so within seconds, and what it does then is in its menu."""
         power, core = [(45, "Discharging")], types.SimpleNamespace(READY={"ready-buzz": ("Buzz when it's full", "", {}, {})},

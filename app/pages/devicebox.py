@@ -118,11 +118,17 @@ class CableCard(Card):
     def _fill_menu(self, box, path):
         self.off = self._item("Send sound here", lambda: box.send_to(path))
         self.more = self._item("Sound settings", lambda: box.app.open_page("audio" if self.drawn == "speaker" else "headphones"))
+        self.twin = None  # the same headphones, paired but not connected over Bluetooth
+        self.air = self._item("Connect Bluetooth too, for noise control", lambda: self.twin and box.connect(self.twin))
 
-    def update(self, d):
+    def update(self, d, twin=None, busy=None):
         self._draw_as(d["name"], ON_CABLE[d["kind"]])
-        put(self.sub, "USB cable · " + ("in use" if d["here"] else "not in use" if d["sink"] else "switched off"))
+        put(self.sub, (busy + "…") if busy else "USB cable · " + ("in use" if d["here"] else "not in use" if d["sink"] else "switched off"))
         self.off.set_sensitive(bool(d["sink"]) and not d["here"])
+        self.more.set_visible(True)
+        self.twin = twin
+        self.air.set_visible(bool(twin))
+        self.air.set_sensitive(not busy)
 
 
 class DeviceBox:
@@ -267,11 +273,14 @@ class DeviceBox:
                 self.cards[path].charging(self)
                 self.cards[path].sync(self)
         self._power = self._powers()
+        away = [r for r in mine if not r[1].get("Connected")]
+        # headphones that are already here on their cable don't need a big "Connect" button. It's in their ⋮ menu
+        twins = {key: p for key, w in self.wired.items() if w["sink"] for p, d, _b in away if ua.same(w, d)}
         for key, d in self.wired.items():
-            self.cards[key].update(d)
+            self.cards[key].update(d, twins.get(key), self.busy.get(twins.get(key)))
         put(self.title, "Connected" if on or self.wired else "Nothing connected")
         self._draw_offers([(p, bt.name_of(d)) for p, d, _b in sorted(
-            (r for r in mine if not r[1].get("Connected")), key=lambda r: not bt.plays_sound(r[1]))])
+            (r for r in away if r[0] not in twins.values()), key=lambda r: not bt.plays_sound(r[1]))])
         self.offers.set_visible(bool(radios))  # without Bluetooth there's nothing to connect
         if self.wide:
             pc = self.objs.get(bt.adapter_of(wide), {}).get(bt.ADAPTER, {})

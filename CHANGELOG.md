@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.2
+- Fixed: **Home offered to connect your headphones over Bluetooth while they were already plugged in with USB.** The button is gone while the cable does the job. If you want Bluetooth as well, for noise control, it's under ⋮ on their card
+- Fixed: **Sound settings** was missing from the ⋮ menu of headphones on a cable
+
 ## 3.42.1
 - Fixed: **the shortcut that turns your DualShock 4 off could take 10 seconds or more.** It waited for any sound to finish first, and a stuck one never does. Now it cuts the sound off and turns off right away. If the shortcut itself plays a goodbye sound, that still gets to finish. If the controller stays on anyway, it tries once more
 - Fixed: a sound that gets stuck in DS4 Hub, for example because the headphones went away, no longer blocks the ones after it
