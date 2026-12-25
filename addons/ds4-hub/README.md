@@ -14,6 +14,7 @@ It also has a ghost in it.
 - **Plug sounds:** pick what plays when you connect or pull the cable.
 - **Keybinds:** press or hold any combo to play a sound, talk, rumble, change the light, press a key, open an app, run a command or turn the pad off.
 - **Events:** react when the pad connects, disconnects, gets plugged in, runs low, sits idle or **gets dropped**.
+- **Charging:** it can tell a USB charger or a power bank from your PC. One switch each to say it out loud, breathe green, or tell you when it's full.
 - **Lights:** one color, breathing, rainbow or battery level, with a brightness slider.
 - **Battery saver:** turns off the light, or the whole pad, when nobody's touching it.
 - **Mouse and keyboard mode:** sticks move the cursor and scroll, buttons click and type. Hold PS for volume and track skipping. It steps aside while Kodi, AntiMicroX or Tech Station is in charge.

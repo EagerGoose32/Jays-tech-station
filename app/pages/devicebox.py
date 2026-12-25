@@ -19,6 +19,7 @@ SETTLE = 500      # ms: changes come in bursts
 FRESH = 60        # seconds the headphones' settings count as up to date
 DEVICE, HEADPHONES = 19, 100  # how wide the cards want to be, in letters
 LOOK_EVERY = 60   # seconds. Changes arrive by themselves; this is for batteries only the kernel knows about
+CABLE_EVERY = 3   # seconds between looks at whether one went on or off a cable. Only a few tiny files, and only while you're on Home
 NOISE = "noise"   # the driver setting that gets buttons here
 CABLE = "usb:"    # the cards for things on a cable go by this and their sound card's name
 ON_CABLE = {"headphones": "headphones", "dongle": "usb", "sound": "speaker"}  # what gets a card, and its drawing
@@ -30,7 +31,7 @@ class Card(Gtk.Box):
     def __init__(self, box, path):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ui.cls(self, "card")
-        self.path, self.drawn = path, None
+        self.path, self.drawn, self.ready, self._filling = path, None, {}, False
         self.name = ui.label("", "b")
         self.name.set_ellipsize(Pango.EllipsizeMode.END)
         self.sub = ui.label("", "dim", "small")
@@ -55,6 +56,31 @@ class Card(Gtk.Box):
         self.more = self._item("Equalizer and more settings", lambda: box.app.open_page("headphones"))
         self._item("Rename or forget…", lambda: box.app.open_page("bluetooth"))
 
+    def charging(self, box):
+        """For a DualShock 4 with DS4 Hub: what it does while it charges."""
+        hub = box.hub()
+        if hub is None or self.ready:
+            return
+        core = box.app.embeds["ds4_core"]
+        self.menu.append(Gtk.SeparatorMenuItem())
+        head = Gtk.MenuItem(label="While it charges", sensitive=False)
+        head.heading = True  # (the controller's own list shows those too)
+        self.menu.append(head)
+        for rid, (name, *_rest) in core.READY.items():
+            it = self.ready[rid] = Gtk.CheckMenuItem(label=name)
+            it.connect("toggled", lambda w, rid=rid: self._filling or hub.set_ready(rid, w.get_active()))
+            self.menu.append(it)
+        self._item("Something else…", box.charge_event)
+        self.menu.show_all()
+        self.more.set_visible(False)
+
+    def sync(self, box):
+        """You may have changed them on the Controller page."""
+        self._filling = True
+        for rid, it in self.ready.items():
+            it.set_active(box.app.embeds["ds4_core"].is_ready(box.hub().cfg, rid))
+        self._filling = False
+
     def _item(self, text, fn):
         it = Gtk.MenuItem(label=text)
         it.connect("activate", lambda *_: fn())
@@ -64,12 +90,13 @@ class Card(Gtk.Box):
     def update(self, d, parts, busy, extra=""):
         name = bt.name_of(d)
         self._draw_as(name, bt.drawing_of(d))
-        level = f"Battery {bt.battery_text(parts)}" if parts else "Connected"
+        cable = bt.power_line(d, parts)
+        level = cable or (f"Battery {bt.battery_text(parts)}" if parts else "Connected")
         put(self.sub, " · ".join(x for x in (busy + "…" if busy else level, extra) if x))
         ctx = self.sub.get_style_context()
-        low = bool(parts) and not busy and min(p for _n, p, _c in parts) <= 20
-        (ctx.add_class if low else ctx.remove_class)("bad")
-        (ctx.remove_class if low else ctx.add_class)("dim")
+        low = bool(parts) and not busy and not cable and min(p for _n, p, _c in parts) <= 20
+        for c, on in (("bad", low), ("ok", bool(cable) and not busy), ("dim", not low and not (cable and not busy))):
+            (ctx.add_class if on else ctx.remove_class)(c)
         self.off.set_sensitive(not busy)
 
     def _draw_as(self, name, icon):
@@ -110,7 +137,8 @@ class DeviceBox:
         self.wide = None                      # the headphones that get noise control: (path, …)
         self.rows, self.built = {}, None      # their settings, and which ones those are
         self._loading = self._again = self._look = False
-        self._due = self._poll = 0
+        self._due = self._poll = self._watch = 0
+        self._power = ()                      # what the kernel says about their batteries and cables
         self._offer_key = None
         self.quick = Quick(self._show_noise)
         self.watch = bt.Watcher(self._changed)
@@ -136,6 +164,8 @@ class DeviceBox:
             print("home bluetooth watch:", e)
         if not self._poll:
             self._poll = GLib.timeout_add_seconds(LOOK_EVERY, lambda: (self.refresh(), True)[1])
+        if not self._watch:
+            self._watch = GLib.timeout_add_seconds(CABLE_EVERY, self._look_at_cables)
         self.quick.trouble, self.failed = "", {}
         self._look = time.time() - self._read > FRESH  # you may have changed something from the phone meanwhile
         self.refresh()
@@ -143,13 +173,34 @@ class DeviceBox:
     def hidden(self):
         self.on = False
         self.watch.stop()
-        for src in (self._poll, self._due):
+        for src in (self._poll, self._due, self._watch):
             if src:
                 GLib.source_remove(src)
-        self._poll = self._due = 0
+        self._poll = self._due = self._watch = 0
         for r in self.rows.values():
             r.stop()
         self.quick.close()  # lets the phone app (or the Headphones page) in
+
+    # ------------------------------------------------------------ on and off the cable
+    def _powers(self):
+        macs = [d[bt.DEV].get("Address") or "" for p, d in self.objs.items() if p in self.cards and bt.DEV in d]
+        now = tuple(bt.pad_power(m) for m in macs)
+        return now, any(p and p[1] in ("Charging", "Full") for p in now) and bt.ds4_on_usb()
+
+    def _look_at_cables(self):
+        """Bluetooth doesn't tell when a controller goes on a charger. The kernel knows, but you have to ask it."""
+        if self._powers() != self._power:
+            self.refresh()
+        return True
+
+    def hub(self):
+        """DS4 Hub's window, if you have it."""
+        win = getattr(self.app, "embeds", {}).get("ds4_win")
+        return win if hasattr(win, "set_ready") else None  # (an older DS4 Hub hasn't)
+
+    def charge_event(self):
+        self.app.open_page("controller")
+        self.hub().new_charge_event()
 
     def _changed(self):
         if self.on and not self._due:
@@ -212,6 +263,10 @@ class DeviceBox:
         self._say(next((why for why, _on in self.failed.values()), "") or self._scanning(on, radios))
         for path, d, parts in on:
             self.cards[path].update(d, parts, self.busy.get(path))
+            if bt.is_ds4(d):
+                self.cards[path].charging(self)
+                self.cards[path].sync(self)
+        self._power = self._powers()
         for key, d in self.wired.items():
             self.cards[key].update(d)
         put(self.title, "Connected" if on or self.wired else "Nothing connected")

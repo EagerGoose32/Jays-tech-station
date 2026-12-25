@@ -113,26 +113,48 @@ def plays_sound(d):
     return any(str(u).lower().startswith(SOUND) for u in d.get("UUIDs") or []) or str(d.get("Icon", "")).startswith("audio")
 
 
-def pad_battery(mac):
-    """Controllers and some keyboards and mice: the kernel knows their battery even when BlueZ doesn't."""
+def pad_power(mac):
+    """Controllers and some keyboards and mice: the kernel knows their battery even when BlueZ doesn't. (%, "Charging", "Full" or
+    "Discharging"), or None."""
     m = mac.lower()
-    for s in su.listdir("/sys/class/power_supply"):
+    for s in su.listdir("/sys/class/power_supply") if m else ():
         if m in s.lower() or m.replace(":", "") in s.lower() or m.replace(":", "_") in s.lower():
-            cap = su.read(f"/sys/class/power_supply/{s}/capacity")
+            cap = su.read(f"/sys/class/power_supply/{s}/capacity").strip()
             if cap.isdigit():
-                return int(cap), su.read(f"/sys/class/power_supply/{s}/status") == "Charging"
+                return int(cap), su.read(f"/sys/class/power_supply/{s}/status").strip()
     return None
 
 
 def battery(d, percent=None):
     """[(part, %, charging)], from whoever knows: BlueZ, the kernel, or what the device broadcasts."""
-    if percent is not None:
-        return [("Battery", int(percent), False)]
-    if d.get("Connected"):
-        p = pad_battery(d.get("Address") or "")
-        if p:
-            return [("Battery", *p)]
+    p = pad_power(d.get("Address") or "") if d.get("Connected") else None
+    if percent is not None:  # BlueZ only ever says how full it is
+        return [("Battery", int(percent), bool(p) and p[1] == "Charging")]
+    if p:
+        return [("Battery", p[0], p[1] == "Charging")]
     return list(gadgets.identify(d).get("battery") or [])
+
+
+def is_ds4(d):
+    return d.get("Name") == "Wireless Controller" or bool(re.search(r"v054Cp(05C4|09CC)", d.get("Modalias") or "", re.I))
+
+
+def ds4_on_usb():
+    """Is a DualShock 4 on one of this PC's own USB ports? One that charges while this says no is on a charger."""
+    base = "/sys/bus/usb/devices"
+    return any(su.read(f"{base}/{u}/idVendor").strip() == "054c" and su.read(f"{base}/{u}/idProduct").strip() in ("05c4", "09cc")
+               for u in su.listdir(base) if ":" not in u)
+
+
+def power_line(d, parts):
+    """'Charging from a USB charger · 45%', or '' if it isn't on a cable or we can't tell."""
+    p = pad_power(d.get("Address") or "") if d.get("Connected") else None
+    if not p or p[1] not in ("Charging", "Full"):
+        return ""
+    where = "" if not is_ds4(d) else "this PC" if ds4_on_usb() else "a USB charger"
+    if p[1] == "Full":
+        return "Full" + (f", still on {where.replace('this PC', 'the cable')}" if where else "")
+    return "Charging" + (f" from {where}" if where else "") + f" · {parts[0][1] if parts else p[0]}%"
 
 
 def radios(objs):

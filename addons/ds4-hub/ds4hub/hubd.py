@@ -15,7 +15,7 @@ BITS0 = {0x10: "square", 0x20: "cross", 0x40: "circle", 0x80: "triangle"}
 BITS1 = {0x01: "l1", 0x02: "r1", 0x04: "l2", 0x08: "r2", 0x10: "share", 0x20: "options", 0x40: "l3", 0x80: "r3"}
 BITS2 = {0x01: "ps", 0x02: "touchpad"}
 DEFAULT_LIGHT = (0, 0, 64)   # what Linux sets on its own
-UNTIL_ORDER = ["button", "battery", "full", "plugged", "idle"]   # who wins if several want the light
+UNTIL_ORDER = ["button", "battery", "full", "wall", "plugged", "idle"]   # who wins if several want the light
 GRACE = 2.0                  # seconds gone before it counts as a disconnect
 DROP_G = 0.35                # below this many g = falling
 DROP_SECS = 0.16
@@ -294,6 +294,8 @@ class Light(threading.Thread):
             return bool(want) and want <= e.held and not e.recording and (t.get("mode") != "hold" or r["id"] in e.holding)
         if kind == "plugged":
             return bool(e.charging)
+        if kind == "wall":
+            return e.wall
         if kind == "full":
             return e.full
         if kind == "battery":
@@ -380,6 +382,7 @@ class Engine:
         self.present = False         # connected, as far as your rules are concerned
         self.gone_at = 0
         self.battery, self.charging, self.full = None, None, False
+        self.wall = False            # charging, but not from this PC
         self.power_raw, self.power_since = None, 0
         self.held, self.sticks = frozenset(), None
         self.pending, self.hold_jobs = None, []
@@ -544,7 +547,7 @@ class Engine:
                 if not self.present:
                     self.present, self.connected_at = True, now
                     self.battery = self.charging = None
-                    self.full = False
+                    self.full = self.wall = False
                     self.timers.clear()
                     self.idle_done.clear()
                     self.lights.reset()
@@ -558,6 +561,7 @@ class Engine:
                 for r in self.rules("unplugged"):
                     self.fire(r)
             self.battery = self.charging = None
+            self.full = self.wall = False
             self.note("Controller disconnected")
             for r in self.rules("disconnect"):
                 self.fire(r)
@@ -690,12 +694,14 @@ class Engine:
         was, was_full = self.charging, self.full
         self.battery = 100 if level >= 10 else level * 10 + 5
         self.charging, self.full = cable, full
+        if cable != was:
+            was_wall, self.wall = self.wall, cable and self.pad["bt"] and not core.on_usb()
         if was is None:
             if cable and not self.pad["bt"]:                 # plugging in is what turned it on
                 for r in self.rules("plugged"):
                     self.fire(r)
         elif cable != was:
-            for r in self.rules("plugged" if cable else "unplugged"):
+            for r in self.rules("plugged" if cable else "unplugged") + (self.rules("wall" if cable else "wall_off") if self.wall or was_wall else []):
                 self.fire(r)
         if full and not was_full and was is not None:
             for r in self.rules("full"):
@@ -725,7 +731,7 @@ class Engine:
                 self.phones_checked = now
                 threading.Thread(target=self.check_phones, daemon=True).start()
             return {"ok": True, "phones": self.phones, "connected": bool(pad), "bt": bool(pad and pad["bt"]), "battery": self.battery,
-                    "charging": bool(self.charging), "held": sorted(self.held), "notes": list(self.notes)[-12:],
+                    "charging": bool(self.charging), "wall": self.wall, "full": self.full, "held": sorted(self.held), "notes": list(self.notes)[-12:],
                     "light": "#%02x%02x%02x" % self.lights.now, "desk": self.desk.state(), "saver": self.saver_state(now), "rivals": self.rivals, "desk_on": bool(self.desk.wanted())}
         if cmd == "do":
             self.todo.put(lambda: (self.reload(), self.do(q["actions"], True)))

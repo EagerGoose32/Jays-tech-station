@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.0
+- **Home says when your DualShock 4 is charging, and from what:** a USB charger or power bank, or this PC. It shows up within seconds now, and it says so when it's full. Other controllers, keyboards and mice say it too if Linux knows. (The controller has to be on: one that's off doesn't tell anyone)
+- **Things to do while it charges:** press ⋮ on its card for **Say it out loud**, **Breathe green**, **Tell me when it's full** and **Buzz when it's full**. The same switches are on the Controller page, under Events
+- **New events in DS4 Hub:** **Put on a USB charger** and **Taken off the USB charger**, for anything you like: a sound, the light, a popup, an app or a command
+
 ## 3.41.0
 - **Your movies and shows are on Home.** Got a library in Kodi? Keep going down, past the categories: **Keep watching**, your **TV shows** and your **Movies**, with their posters. Press one and Kodi plays it from where you left off. When it's over, or you stop it, Kodi closes and you're back here
 - **Made for a controller:** ✕ plays, □ starts over, ○ closes what you opened. A show opens on its next episode, so ✕ ✕ and you're watching. L1 and R1 go through the seasons, and through the letters when you've opened all of them. With a mouse: right-click for **Start over**

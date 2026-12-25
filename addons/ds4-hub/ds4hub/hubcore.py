@@ -2,7 +2,7 @@
 import colorsys, copy, glob, json, math, os, re, shutil, socket, subprocess, tempfile, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 # your stuff lives outside the code, so updating or sharing the code can't touch it
 SETTINGS = os.path.expanduser("~/.config/ds4-hub")
 SOUNDS = os.path.expanduser("~/.local/share/ds4-hub/sounds")
@@ -31,6 +31,8 @@ EVENTS = {
     "disconnect": "Controller disconnects",
     "plugged": "Cable plugged in",
     "unplugged": "Cable unplugged",
+    "wall": "Put on a USB charger",
+    "wall_off": "Taken off the USB charger",
     "full": "Fully charged",
     "battery": "Battery gets low",
     "timer": "Every so often",
@@ -64,7 +66,7 @@ EVERYDAY = {
 EFFECTS = {"flash": "Flash", "pulse": "Breathe", "rainbow": "Rainbow", "solid": "Solid"}
 # some things have an end, so a color can last exactly that long
 UNTIL = {
-    "button": "while it's held", "plugged": "until unplugged", "full": "until unplugged",
+    "button": "while it's held", "plugged": "until unplugged", "full": "until unplugged", "wall": "until unplugged",
     "battery": "until you charge it", "idle": "until it's touched",
 }
 # what a pad button can do on the desktop
@@ -163,6 +165,45 @@ def set_event_sound(cfg, event, sid):
     if sid:
         cfg["rules"].append({"id": new_id(), "enabled": True, "trigger": {"type": event},
                              "actions": [{"type": "sound", "sound": sid, "where": "pad"}]})
+
+
+# ---------- ready-made: one switch each (they're ordinary events, so the Events tab shows and edits them too) ----------
+READY = {
+    "ready-say": ("Say it out loud", "Through its own speaker, when it goes on a USB charger", {"type": "wall"},
+                  {"type": "say", "random": False, "text": "Charging. {battery} percent.", "where": "pad"}),
+    "ready-breathe": ("Breathe green", "Its light, for as long as it charges", {"type": "plugged"},
+                      {"type": "light", "color": "#00ff40", "effect": "pulse", "last": "until", "seconds": 3}),
+    "ready-popup": ("Tell me when it's full", "A popup on the PC", {"type": "full"},
+                    {"type": "notify", "text": "The controller is full. You can unplug it."}),
+    "ready-buzz": ("Buzz when it's full", "A short rumble", {"type": "full"}, {"type": "rumble", "strength": 60, "seconds": 0.6}),
+}
+
+
+def is_ready(cfg, rid):
+    return any(r["id"] == rid and r.get("enabled", True) for r in cfg["rules"])
+
+
+def set_ready(cfg, rid, on):
+    """Off only switches it off, so what you changed about it is still there next time."""
+    r = next((r for r in cfg["rules"] if r["id"] == rid), None)
+    if r:
+        r["enabled"] = on
+    elif on:
+        _name, _about, trigger, action = READY[rid]
+        cfg["rules"].append({"id": rid, "enabled": True, "trigger": dict(trigger), "actions": [dict(action)]})
+
+
+def on_usb():
+    """Is a DualShock 4 on one of this PC's own USB ports? If one charges and this says no, it's on a charger. (Linux doesn't
+    make a second controller of one that's on Bluetooth already, so looking for its hidraw isn't enough.)"""
+    for path in glob.glob("/sys/bus/usb/devices/*/idVendor"):
+        try:
+            with open(path) as f, open(path[:-len("idVendor")] + "idProduct") as g:
+                if f.read().strip() == "054c" and g.read().strip() in ("05c4", "09cc"):
+                    return True
+        except OSError:
+            pass                                 # unplugged while we looked
+    return False
 
 
 # ---------- words for the screen ----------

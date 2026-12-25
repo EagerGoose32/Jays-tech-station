@@ -2,16 +2,54 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "app"))
 import btdev as bt  # noqa: E402
+
+import sysutil as su  # noqa: E402
 
 A = "/org/bluez/hci0"
 
 
 def dev(n, **props):
     return f"{A}/dev_{n}", {bt.DEV: {"Address": f"AA:BB:CC:00:00:0{n}", **props}}
+
+
+class OnACable(unittest.TestCase):
+    """What Linux says about a controller's battery: a few small files."""
+
+    def files(self, status, cap="45", usb=()):
+        base, ports = "/sys/class/power_supply/ps-controller-battery-aa:bb:cc:00:00:01", "/sys/bus/usb/devices"
+        have = {base + "/status": status + "\n", base + "/capacity": cap + "\n"}
+        for i, (vendor, product) in enumerate(usb):
+            have.update({f"{ports}/1-{i}/idVendor": vendor + "\n", f"{ports}/1-{i}/idProduct": product + "\n"})
+        dirs = {"/sys/class/power_supply": ["AC", base.rsplit("/", 1)[1]], ports: ["1-0:1.0"] + [f"1-{i}" for i in range(len(usb))]}
+        for name, fake in (("read", lambda p, *_a: have.get(p, "")), ("listdir", lambda p: dirs.get(p, []))):
+            p = mock.patch.object(su, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        return dev(1, Name="Wireless Controller", Alias="Wireless Controller", Connected=True)[1][bt.DEV]
+
+    def line(self, *a, **kw):
+        d = self.files(*a, **kw)
+        return bt.power_line(d, bt.battery(d))
+
+    def test_where_it_charges(self):
+        self.assertEqual(self.line("Charging"), "Charging from a USB charger · 45%")
+        self.assertEqual(self.line("Charging", usb=[("1d6b", "0002"), ("054c", "09cc")]), "Charging from this PC · 45%")
+        self.assertEqual(self.line("Full", "100"), "Full, still on a USB charger")
+        self.assertEqual(self.line("Discharging"), "")
+
+    def test_bluez_knows_the_percentage_but_not_the_cable(self):
+        d = self.files("Charging")
+        self.assertEqual(bt.battery(d, 40), [("Battery", 40, True)])
+        self.assertEqual(bt.battery({**d, "Connected": False}, 40), [("Battery", 40, False)])
+
+    def test_other_things_just_charge(self):
+        d = {**self.files("Charging", "80"), "Name": "Some keyboard"}
+        self.assertEqual(bt.power_line(d, []), "Charging · 80%")
 
 
 class Devices(unittest.TestCase):
