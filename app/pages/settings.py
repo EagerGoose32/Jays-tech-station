@@ -180,6 +180,9 @@ class SettingsPage(ui.Page):
         self.sw_watch = ui.switch(su.conf_get("home_watch", True), lambda v: self._home("home_watch", v))
         x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters from your Kodi library, under the categories. Only there if "
                                     "you have one. They're already on this PC, so nothing goes online."), False, False, 0)
+        self.sw_full = ui.switch(su.conf_get("watch_full", True), lambda v: su.conf_set("watch_full", v))
+        x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "Kodi goes full screen when you start something here, also if you "
+                                    "last had it in a small window. The \\ key in Kodi switches between the two."), False, False, 0)
         self.sw_back = ui.switch(su.conf_get("watch_back", True), lambda v: su.conf_set("watch_back", v))
         x.pack_start(ui.setting_row("Come back after a movie", self.sw_back, "When it's over, or you stop it, Kodi closes and you're back "
                                     "here. Only if Tech Station opened Kodi."), False, False, 0)

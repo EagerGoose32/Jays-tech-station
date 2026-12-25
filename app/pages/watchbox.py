@@ -574,7 +574,7 @@ class WatchBox:
 
         def work():
             quiet_music()
-            return kodi.play(t, over)
+            return kodi.play(t, over, bool(su.conf_get("watch_full", True)))
 
         def done(r):
             if isinstance(r, Exception):

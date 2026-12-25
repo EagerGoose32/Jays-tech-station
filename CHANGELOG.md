@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.4
+- **Movies and shows you start from Home fill the screen.** Kodi remembers when you last had it in a small window, and then your movie played in that small window too. Now it goes full screen by itself, also if Kodi was open already. Rather not? Settings → **Movies fill the screen**
+
 ## 3.42.3
 - Fixed: **"The headphones are connected, but keep their settings to themselves", even with your phone nowhere near.** It was Tech Station itself: after Home had a look at your noise control, it never really hung up, so the headphones told the Headphones tab someone else had their settings. Now it hangs up for real. The message is clearer about what to do too
 
