@@ -125,13 +125,19 @@ class Nav:
         self.last = None          # (window, spot, page) of the ring, in case that button is gone
         self.way, self._again, self._tick, self._check = None, 0, 0, 0
         self.seen = None          # the last dialog we put the ring in
+        self.glide = None         # the ring that floats above the window (glide.py), if it has one
         self.away = 0             # how many checks in a row nothing of ours was in front
 
     def attach(self, win):
-        self.win = win
+        self.win, self.glide = win, getattr(win, "glide", None)
+        if self.glide:
+            self.glide.woken = lambda clicked: clicked and self.sleep()
+            win.stack.connect("notify::visible-child", lambda *_: self.glide.hold())
         win.connect("notify::is-active", lambda *_: GLib.timeout_add(150, self._front_changed))
         for sig in ("button-press-event", "key-press-event"):
             win.connect(sig, lambda _w, ev: (self._by_hand(ev), False)[1])
+        self._click = Gtk.GestureMultiPress(widget=win, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self._click.connect("pressed", lambda *_: self.on and self.sleep())  # (a button keeps its clicks to itself, so the above misses those)
         self._front_changed()
 
     def _by_hand(self, ev):
@@ -254,6 +260,7 @@ class Nav:
             return
         if self.front() is None:  # another program's turn
             return
+        self._put_mouse_away()
         if not self.on:  # the first press only shows you where you are
             self.on, self.pad = True, pad
             return self._later(self._show)
@@ -264,6 +271,10 @@ class Nav:
             self._again = GLib.timeout_add(AGAIN, self._repeat)
         # never from in here: a click can open a dialog, and that one must hear the pad too
         self._later(lambda: self.do(key))
+
+    def _put_mouse_away(self):
+        if self.glide:
+            self.glide.pointer(False)
 
     @staticmethod
     def _later(fn):
@@ -287,7 +298,13 @@ class Nav:
             return
         dim = getattr(self.win, "dim", None)
         if dim and dim.on:  # △ is for the music. Anything else brings the lights back
-            return self._music() if key == "north" else dim.close()
+            if key == "north":
+                return self._music()
+            dim.close()
+            if self.glide:  # (that gave the pointer back)
+                self.glide.pointer(True)
+                self.glide.pointer(False)
+            return self.follow()
         # The page may have changed after this. Set now, because a click that asks something only returns once you've answered
         GLib.timeout_add(180, lambda: (self._show(), False)[1])
         if key in MOVES:
@@ -373,29 +390,47 @@ class Nav:
 
     def ring(self, top, w):
         if self.ringed is not None and self.ringed is not w:
-            self.ringed.get_style_context().remove_class("pad-here")
+            self._unring()
         self.ringed = w
+        # in a question, a list that popped up or the title bar of a window, it's drawn on the button itself
+        glide = self.glide if self.glide and top is self.win and not self.picker and self.glide.can(w) else None
         if w is not None:
             if self.here(top, (w,)) is None:
+                sc = scroller(w)
+                adj = sc.get_vadjustment() if glide and sc else None
+                was = adj.get_value() if adj else 0
                 w.grab_focus_without_selecting() if isinstance(w, Gtk.Entry) else w.grab_focus()
+                if adj:  # GTK scrolls to it in its own way. We do that, or the two would pull at each other
+                    adj.set_value(was)
             w.get_style_context().add_class("pad-here")
+            ctx = w.get_style_context()  # (the same button can move from the title bar to the full screen and back)
+            (ctx.add_class if glide else ctx.remove_class)("pad-glide")
             at = w.translate_coordinates(top, 0, 0)
             self.last = (top, at, self._page()) if at else self.last
-            self._into_view(w)
+            self._into_view(w, glide)
+        if glide:
+            glide.go(w)
+        elif self.glide:
+            self.glide.clear()
         self.hint()
 
+    def _unring(self):
+        for name in ("pad-here", "pad-glide"):
+            self.ringed.get_style_context().remove_class(name)
+
     @staticmethod
-    def _into_view(w):
+    def _into_view(w, glide=None):
         sc = scroller(w)
         if sc is None or not isinstance(sc.get_child(), Gtk.Viewport):
             return
         at, adj = w.translate_coordinates(sc.get_child().get_child(), 0, 0), sc.get_vadjustment()
         if at:
-            top, bottom, room = at[1] - 40, at[1] + w.get_allocated_height() + 40, adj.get_page_size()
-            if top < adj.get_value():
-                adj.set_value(max(0, top))
-            elif bottom > adj.get_value() + room:
-                adj.set_value(min(top, bottom - room))
+            under = ui.px(52) if getattr(w.get_toplevel(), "full", False) else 40  # clear of the hints, which float there
+            top, bottom, room = at[1] - 40, at[1] + w.get_allocated_height() + under, adj.get_page_size()
+            now = glide.heading(adj) if glide else adj.get_value()
+            to = max(0, top) if top < now else min(top, bottom - room) if bottom > now + room else None
+            if to is not None:
+                glide.slide(adj, to) if glide else adj.set_value(to)
 
     def sleep(self):
         """You're back at the mouse or the keyboard."""
@@ -403,8 +438,11 @@ class Nav:
         self._let_go()
         self._close_picker()
         if self.ringed is not None:
-            self.ringed.get_style_context().remove_class("pad-here")
+            self._unring()
             self.ringed = None
+        if self.glide:
+            self.glide.clear()
+            self.glide.pointer(True)
         self.hint()
 
     def hint(self):
@@ -448,6 +486,8 @@ class Nav:
         to = way in ("up", "down") and nearest(at, same, way) or nearest(at, reach, way)
         if to is not None:
             self.ring(top, to)
+        elif self.glide and top is self.win:
+            self.glide.bump(way)
 
     def _scroll(self, pad):
         top = self.front()
@@ -482,6 +522,8 @@ class Nav:
             return self._show()
         if self.held:
             return self._let_go(done=True)
+        if self.glide and top is self.win:
+            self.glide.tap()
         if is_text(w):
             self._type(w)
         elif isinstance(w, (Gtk.Scale, Gtk.SpinButton, Gtk.TreeView)):

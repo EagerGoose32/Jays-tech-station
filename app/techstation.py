@@ -31,6 +31,7 @@ except (ValueError, ImportError):
 
 import sysutil as su  # noqa: E402
 import ui  # noqa: E402
+import glide  # noqa: E402
 import homeinfo  # noqa: E402
 import longterm  # noqa: E402
 import plainwords  # noqa: E402
@@ -41,7 +42,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.44.0"
+VERSION = "3.45.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -146,7 +147,10 @@ class Window(Gtk.ApplicationWindow):
         main.pack_start(bottom, False, False, 0)
         self.bottom, self._quiet = bottom, 0
         self.foot.connect("notify::label", lambda *_: self._foot_said())
-        self.add(main)
+        self.whole = Gtk.Overlay()  # the controller's ring glides above all of it
+        self.whole.add(main)
+        self.glide = glide.Glide(self.whole)
+        self.add(self.whole)
 
         self.pages = {}
         self._toggled = set()  # categories you folded or unfolded by hand, until you go to a page in another one
@@ -159,7 +163,7 @@ class Window(Gtk.ApplicationWindow):
             self.dim.attach(self)
         self._build_side()
         self.connect("delete-event", self._close)
-        main.show_all()
+        self.whole.show_all()
         self.stack.set_visible_child_name("home")
         self._current = "home"
         self.stack.connect("notify::visible-child-name", self._switched)  # not sooner: it would forget the page you were on last
@@ -242,6 +246,9 @@ class Window(Gtk.ApplicationWindow):
 
     def _settle(self):
         self._arrange_rooms()
+        nav = getattr(self.app, "nav", None)
+        if nav:
+            nav.follow()  # the ring too: what it was on may be in the other bar now
         if self._back:  # everything was still big when the window came back, so it came back too wide
             GLib.idle_add(self._as_it_was)
         return False

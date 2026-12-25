@@ -209,6 +209,9 @@ class SettingsPage(ui.Page):
         self.sw_pad = ui.switch(su.conf_get("pad_nav", True), self._pad_nav)
         x.pack_start(ui.setting_row("Control Tech Station with it", self.sw_pad, "It only listens while Tech Station is in front, so it "
                                     "never clicks anything while you play. DS4 Hub's mouse mode waits until you leave."), False, False, 0)
+        self.sw_glide = ui.switch(su.conf_get("pad_glide", True), lambda v: su.conf_set("pad_glide", v))
+        x.pack_start(ui.setting_row("The ring glides", self.sw_glide, "From button to button, and the page scrolls along. Off: it jumps. Try that "
+                                    "if it leaves smudges behind on an NVIDIA card."), False, False, 0)
         b.pack_start(c, False, False, 0)
 
         # ---- look

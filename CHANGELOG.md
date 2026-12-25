@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.45.0
+- **It feels like a console now.** With a controller, the ring **glides** from button to button instead of jumping, and the page scrolls along with it. It gives a little when you press, and bounces when there's nothing that way
+- **The mouse pointer gets out of the way** while you use the controller, and nothing lights up under it any more. Nudge the mouse and it's back
+- Rather not? **Settings → Game controller → The ring glides.** It also stays still if animations are off in Mint
+
 ## 3.44.0
 - **Full screen, for real.** Press **F11**, the new button in the title bar, or **OPTIONS** on your controller. Everything grows with your screen: text, buttons, covers and posters, so you can read it from the couch. **Esc** or F11 brings the window back the way it was
 - Before, your desktop's own full screen took away the Home, Media and Lab tabs, the search box and Settings, and left everything small in the middle. Now they stay at the top, with a clock next to them
