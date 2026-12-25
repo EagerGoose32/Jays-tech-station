@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.38.0
+- **Headphones on a USB cable count too now**, and so do dongles, DACs and microphones. Plug one in and it shows up on Home, in the Lab and on the Audio page, with what it can do (say, up to 24-bit, 96 kHz) and what's playing on it right now
+- For each one: send the sound there, use it for sound, the microphone or both, and **Send sound here when I plug it in**
+- **Match the music's sample rate:** CDs and most FLACs are 44.1 kHz, but Linux turns everything into 48. Switch this on and songs play the way they were made, if your gear can do it. Off until you turn it on
+- **The Headphones tab is a home for Sennheisers, cable or not.** It knows when the ones on the cable are the ones you paired, keeps their noise control and equalizer next to it, and can let go of Bluetooth without the music stopping. New card: what works over Bluetooth, USB-C and the audio cable
+- USB outputs go by their model now, not "Sonova Consumer Hearing ACCENTUM Plus Analog Stereo"
+
 ## 3.37.0
 - **Your gear has a place of its own.** The Lab shows everything you own, plugged in or not, each with a button to its page. Click what you have under **What else do you have?** Things you plug in or pair are added by themselves, and **Something else…** is for anything that isn't in the list, with room for notes
 - **New page: Flipper Zero.** Its battery, firmware and microSD card at a glance, the first steps with a new one, and what it's good for in plain words. If Linux won't let you talk to it, one button fixes that (qFlipper needs it too)

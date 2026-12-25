@@ -1,5 +1,6 @@
 """Headphones, a tab of the Audio page: noise control, equalizer, multipoint, wearing and call settings for headphones
-that have a driver (see docs/headphone-drivers.md), their firmware version, and finding them when they're lost."""
+that have a driver (see docs/headphone-drivers.md), their firmware version, finding them when they're lost, and the ones on a
+USB cable (cablebox.py)."""
 import os
 import time
 
@@ -9,14 +10,23 @@ import btdev as bt
 import headphones as hp
 import sysutil as su
 import ui
+import usbaudio as ua
+import volume
 from headphones import finder
 from headphones.base import Trouble
 from headphones.link import Line
 from pages.audio import pj
+from pages.cablebox import CableBox, for_your_head
 
 DOCS_URL = "https://github.com/EagerGoose32/Jays-tech-station/blob/main/docs/headphone-drivers.md"
 SETTLE = 220      # ms: a slider sends its value once you stop moving it
 FIND_FOR = 180    # seconds
+# from the ACCENTUM Plus manual (cdn.sennheiser-hearing.com), said in our own words
+WAYS = (("bluetooth", "Bluetooth", "Everything on this page works: noise control, equalizer, multipoint. The sound is squeezed to fit."),
+        ("usb", "USB-C cable", "Sound that isn't squeezed, the microphone, and charging, all at once. Settings still travel over "
+                               "Bluetooth, so pick your noise mode before you plug in. Sennheiser says to disconnect Bluetooth first."),
+        ("cable", "Audio cable (the small round plug)", "Switches their Bluetooth off, so nothing can be changed from here and their "
+                                                        "buttons do nothing. Noise cancelling works as long as they have charge."))
 
 
 class Row:
@@ -246,10 +256,21 @@ class HeadphonesPage(ui.Page):
         b.pack_start(self.note, False, False, 0)
         self.body.pack_start(c, False, False, 0)
 
+        self.wired, self.wired_with = [], None  # what's on a USB cable, and which of those is also the one above
+        self.cable = CableBox(app, "On a USB cable", "Plug in headphones, a dongle or a DAC and it shows up here.", for_your_head,
+                              True, self._cable_changed)
+        self.both = ui.label("", "note", wrap=True)
+        self.drop = ui.button("Disconnect Bluetooth", self._drop_bluetooth, tip="The sound stays on the cable")
+        self.both_row = ui.hideable(ui.vbox(self.both, ui.hbox(self.drop)))
+        self.cable.extra.pack_start(self.both_row, False, False, 0)
+        self.body.pack_start(self.cable.widget, False, False, 0)
+
         self.area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)  # what the driver offers
         self.body.pack_start(self.area, False, False, 0)
         self.find_card = ui.hideable(self._find_card())
         self.body.pack_start(self.find_card, False, False, 0)
+        self.ways = ui.hideable(self._ways_card())
+        self.body.pack_start(self.ways, False, False, 0)
 
         c, b = ui.card("Headphone drivers", "Each maker has its own language, so extras need a driver. Without one, volume, "
                                             "codec and Find them still work.")
@@ -269,12 +290,14 @@ class HeadphonesPage(ui.Page):
             self.watch.start()
         except GLib.Error as e:
             print("headphones watch:", e)
+        self.cable.shown()
         super().shown()
 
     def hidden(self):
         super().hidden()
         self.on = False
         self.watch.stop()
+        self.cable.hidden()
         self._stop_finding()
         self._close()  # lets the phone app in
 
@@ -306,6 +329,8 @@ class HeadphonesPage(ui.Page):
     def _got(self, objs):
         self._loading = False
         if isinstance(objs, Exception):
+            self.path, self.d, self.found = None, {}, []
+            self._cable_shows()
             self.name.set_text("Bluetooth isn't available")
             return self.sub.set_text(bt.explain(objs))
         self.objs, self.found = objs, hp.paired(objs)
@@ -316,8 +341,8 @@ class HeadphonesPage(ui.Page):
         self._drivers_text()
         if not row:
             self._close()
-            self.name.set_text("No headphones paired yet")
-            self.sub.set_text("Pair them on the Bluetooth page (under Wireless), then come back.")
+            self.path, self.d = None, {}
+            self._cable_shows()
             for w in (self.go, self.bat_box, self.which_row, self.find_card):
                 w.set_visible(False)
             return
@@ -367,11 +392,66 @@ class HeadphonesPage(ui.Page):
         self.note.set_text(text)
         self.note.set_visible(bool(text))
 
+    # ================================================================ the ones on a cable
+    def _cable_changed(self, devs):
+        self.wired = devs
+        self._cable_shows()
+        if self.d:
+            self._show_top()
+
+    def _cable_shows(self):
+        """Everything that depends on both the cable and Bluetooth."""
+        self.wired_with = next((w for w in self.wired if self.d and ua.same(w, self.d)), None)
+        both = bool(self.wired_with and self.d.get("Connected"))
+        self.both.set_text("These are on the cable and on Bluetooth at the same time. If the sound cuts out or comes from the wrong "
+                           "side, disconnect Bluetooth. Changing noise control or the equalizer needs it back.")
+        self.both_row.set_visible(both)
+        self.ways.set_visible(any(w["sennheiser"] and w["kind"] == "headphones" for w in self.wired) or
+                              any(r[3] and "sennheiser" in r[3].name.lower() for r in self.found))
+        if not self.d:
+            on = next((w for w in self.wired if w["kind"] == "headphones"), None)
+            self.name.set_text(on["name"] if on else "No headphones paired yet")
+            self.sub.set_text("On a USB cable. For noise control and the equalizer, also pair them on the Bluetooth page (under Wireless)."
+                              if on else "Pair them on the Bluetooth page (under Wireless), or plug them in with a USB cable.")
+
+    def _drop_bluetooth(self):
+        path, name = self.path, bt.name_of(self.d)
+        sink = self.wired_with["sink"] if self.wired_with else ""
+        self.drop.set_sensitive(False)
+        self._close()  # so they aren't told to stay
+
+        def work():
+            if sink:
+                volume.send_to(sink)  # first, so the music doesn't stop or jump to the speakers
+            bt.disconnect(path)
+
+        def done(r):
+            self.drop.set_sensitive(True)
+            self.status(f"{name}: {bt.explain(r)}" if isinstance(r, Exception) else f"{name}: only on the cable now.")
+            self.refresh()
+            self.cable.refresh()
+        su.background(work, done)
+
+    @staticmethod
+    def _ways_card():
+        c, b = ui.card("Sennheiser: which connection for what", "From the ACCENTUM Plus manual. Other models are much the same.")
+        for icon, name, text in WAYS:
+            row = Gtk.Box(spacing=14)
+            mark = ui.Icon(icon, 20)
+            mark.set_valign(Gtk.Align.START)
+            row.pack_start(mark, False, False, 0)
+            row.pack_start(ui.vbox(ui.label(name, "b"), ui.label(text, "dim", "small", wrap=True), gap=1), True, True, 0)
+            b.pack_start(row, False, False, 0)
+        return c
+
     def _show_top(self):
         d, s = self.d, self.state
+        self._cable_shows()
         on = bool(d.get("Connected"))
         self.name.set_text(bt.name_of(d))
         bits = ["Connected" if on else "Not connected"]
+        if self.wired_with:
+            bits = ["On Bluetooth and the USB cable" if on else "On the USB cable, not on Bluetooth"]
         if self.opening:
             bits.append("reading their settings…")
         if "worn" in s:

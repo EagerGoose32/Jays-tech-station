@@ -23,7 +23,7 @@ ABOUT = {
     "toolbox": "Nmap, Wireshark and other testing tools",
     "wallet": "Make and keep crypto wallet keys, offline",
     "privacy": "How private this PC is, and what this app sends",
-    "audio": "Speakers, mic, volume and headphones",
+    "audio": "Speakers, mic, headphones and USB sound",
     "mouse": "Speed, buttons and lights",
     "keyboard": "Lights, key changes and shortcuts",
     "controller": "PlayStation controller: buttons, sounds, battery",

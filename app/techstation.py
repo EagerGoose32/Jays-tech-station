@@ -40,7 +40,7 @@ import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.37.0"
+VERSION = "3.38.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -1054,6 +1054,9 @@ class App(Gtk.Application):
         self.win.pages["home"].fill()
         self.nav = padnav.Nav(self)
         self.nav.attach(self.win)
+        import usbaudio
+        self.arrivals = usbaudio.Arrivals(self.tell)  # headphones on a cable that want the sound when you plug them in
+        self.arrivals.settle()
         self.show_update()
 
     def do_command_line(self, cl):

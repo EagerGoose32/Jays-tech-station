@@ -12,6 +12,7 @@ KINDS = {
     "watch": ("Smartwatch", "watch", "watch", "Apps, music and settings"),
     "controller": ("Game controller", "gamepad-2", "controller", "Buttons, lights and sounds"),
     "headphones": ("Headphones", "headphones", "headphones", "Noise control and sound"),
+    "sound": ("USB sound device", "speaker", "audio", "DACs, microphones and other sound gear"),
     "board": ("ESP32 or Arduino", "code", "", "Plug it in to see its port"),
     "sdr": ("Radio stick (SDR)", "radar", "toolbox", "Listens to almost anything on the air"),
     "capture": ("Capture card", "video", "capture", "Play or record a console"),

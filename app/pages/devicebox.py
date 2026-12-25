@@ -1,5 +1,5 @@
-"""What's connected right now, at the top of Home: battery, noise control for headphones that have a driver, and
-connecting the rest. Only lists what's paired with this PC: it never searches for anything by itself."""
+"""What's connected right now, at the top of Home: battery, noise control for headphones that have a driver, connecting the
+rest, and headphones on a USB cable. Only lists what's paired or plugged in: it never searches for anything by itself."""
 import math
 import time
 
@@ -9,6 +9,8 @@ import btdev as bt
 import headphones as hp
 import sysutil as su
 import ui
+import usbaudio as ua
+import volume
 from headphones.quick import Quick
 from pages.headphones import Row
 
@@ -18,6 +20,8 @@ FRESH = 60        # seconds the headphones' settings count as up to date
 DEVICE, HEADPHONES = 19, 100  # how wide the cards want to be, in letters
 LOOK_EVERY = 60   # seconds. Changes arrive by themselves; this is for batteries only the kernel knows about
 NOISE = "noise"   # the driver setting that gets buttons here
+CABLE = "usb:"    # the cards for things on a cable go by this and their sound card's name
+ON_CABLE = {"headphones": "headphones", "dongle": "usb", "sound": "speaker"}  # what gets a card, and its drawing
 
 
 class Card(Gtk.Box):
@@ -33,9 +37,7 @@ class Card(Gtk.Box):
         self.sub.set_ellipsize(Pango.EllipsizeMode.END)
         self.spot = Gtk.Box()
         self.menu = Gtk.Menu()
-        self.off = self._item("Disconnect", lambda: box.disconnect(path))
-        self.more = self._item("Equalizer and more settings", lambda: box.app.open_page("headphones"))
-        self._item("Rename or forget…", lambda: box.app.open_page("bluetooth"))
+        self._fill_menu(box, path)
         self.menu.show_all()
         self.more.set_visible(False)
         self.dots = Gtk.MenuButton(label="⋮", popup=self.menu, valign=Gtk.Align.CENTER)
@@ -48,6 +50,11 @@ class Card(Gtk.Box):
         self.top.pack_end(self.dots, False, False, 0)
         self.pack_start(self.top, True, True, 0)
 
+    def _fill_menu(self, box, path):
+        self.off = self._item("Disconnect", lambda: box.disconnect(path))
+        self.more = self._item("Equalizer and more settings", lambda: box.app.open_page("headphones"))
+        self._item("Rename or forget…", lambda: box.app.open_page("bluetooth"))
+
     def _item(self, text, fn):
         it = Gtk.MenuItem(label=text)
         it.connect("activate", lambda *_: fn())
@@ -55,14 +62,8 @@ class Card(Gtk.Box):
         return it
 
     def update(self, d, parts, busy, extra=""):
-        name, icon = bt.name_of(d), bt.drawing_of(d)
-        if icon != self.drawn:
-            self.drawn = icon
-            for c in self.spot.get_children():
-                c.destroy()
-            self.spot.pack_start(ui.Icon(icon, 24), False, False, 0)
-            self.spot.show_all()
-        put(self.name, name)
+        name = bt.name_of(d)
+        self._draw_as(name, bt.drawing_of(d))
         level = f"Battery {bt.battery_text(parts)}" if parts else "Connected"
         put(self.sub, " · ".join(x for x in (busy + "…" if busy else level, extra) if x))
         ctx = self.sub.get_style_context()
@@ -70,15 +71,39 @@ class Card(Gtk.Box):
         (ctx.add_class if low else ctx.remove_class)("bad")
         (ctx.remove_class if low else ctx.add_class)("dim")
         self.off.set_sensitive(not busy)
+
+    def _draw_as(self, name, icon):
+        if icon != self.drawn:
+            self.drawn = icon
+            for c in self.spot.get_children():
+                c.destroy()
+            self.spot.pack_start(ui.Icon(icon, 24), False, False, 0)
+            self.spot.show_all()
+        put(self.name, name)
         if self.dots.get_tooltip_text() != name:
             self.dots.set_tooltip_text(name)
             ui.describe(self.dots, f"Options for {name}")
+
+
+class CableCard(Card):
+    """Headphones, a dongle or a DAC on a USB cable."""
+
+    def _fill_menu(self, box, path):
+        self.off = self._item("Send sound here", lambda: box.send_to(path))
+        self.more = self._item("Sound settings", lambda: box.app.open_page("audio" if self.drawn == "speaker" else "headphones"))
+
+    def update(self, d):
+        self._draw_as(d["name"], ON_CABLE[d["kind"]])
+        put(self.sub, "USB cable · " + ("in use" if d["here"] else "not in use" if d["sink"] else "switched off"))
+        self.off.set_sensitive(bool(d["sink"]) and not d["here"])
 
 
 class DeviceBox:
     def __init__(self, app, moved=lambda: None):
         """moved() is called when something comes, goes or changes size, so Home can share out the space again."""
         self.app, self.on, self.objs, self.moved = app, False, {}, moved
+        self.wired = {}                       # what's on a cable: {CABLE + sound card: usbaudio's device}
+        self._outs = None                     # where the sound can go, the last time we heard
         self.cards, self.busy, self.one_line, self.room = {}, {}, True, 1100
         self.failed = {}                      # what went wrong, until it works or you leave: {path: (why, did you want it on)}
         self._read = 0                        # when we last asked the headphones
@@ -140,11 +165,30 @@ class DeviceBox:
             self._again = True
             return
         self._loading = True
-        su.background(bt.objects, self._got)
+        su.background(self._ask, self._got)
 
-    def _got(self, objs):
+    @staticmethod
+    def _ask():
+        out = []
+        for ask, nothing in ((bt.objects, {}), (ua.devices, [])):
+            try:
+                out.append(ask())
+            except Exception as e:  # noqa: BLE001  no Bluetooth: nothing to say, the Bluetooth page explains
+                print("home devices:", e)
+                out.append(nothing)
+        return out
+
+    def sound_changed(self, state):
+        """Home hears about the sound anyway. Something came, went, or got the sound: look again."""
+        outs = state and (state["name"], state["outputs"])
+        if outs != self._outs:
+            self._outs = outs
+            self._changed()
+
+    def _got(self, r):
         self._loading = False
-        self.objs = {} if isinstance(objs, Exception) else objs  # no Bluetooth: nothing to say, the Bluetooth page explains
+        self.objs, devs = ({}, []) if isinstance(r, Exception) else r
+        self.wired = {CABLE + d["card"]: d for d in devs if d["kind"] in ON_CABLE}
         if self.on:
             self._draw()
         if self._again:
@@ -154,7 +198,7 @@ class DeviceBox:
     # ------------------------------------------------------------ drawing
     def _draw(self):
         radios = bt.radios(self.objs)
-        show = bool(radios) and su.conf_get("home_devices", True)
+        show = bool(radios or self.wired) and su.conf_get("home_devices", True)
         if show != self.widget.get_visible():
             self.widget.set_visible(show)
             self.moved()
@@ -163,14 +207,17 @@ class DeviceBox:
         self.wide = next((r for r in hp.paired(self.objs) if r[1].get("Connected") and r[3]
                           and any(c.key == NOISE for c in r[3].controls)), None)
         wide = self.wide[0] if self.wide else None
-        self._place([p for p, _d, _b in on], wide)
+        self._place([p for p, _d, _b in on] + list(self.wired), wide)
         self.failed = {p: f for p, f in self.failed.items() if (p in self.cards) != f[1]}  # did it work after all?
         self._say(next((why for why, _on in self.failed.values()), "") or self._scanning(on, radios))
         for path, d, parts in on:
             self.cards[path].update(d, parts, self.busy.get(path))
-        put(self.title, "Connected" if on else "Nothing connected")
+        for key, d in self.wired.items():
+            self.cards[key].update(d)
+        put(self.title, "Connected" if on or self.wired else "Nothing connected")
         self._draw_offers([(p, bt.name_of(d)) for p, d, _b in sorted(
             (r for r in mine if not r[1].get("Connected")), key=lambda r: not bt.plays_sound(r[1]))])
+        self.offers.set_visible(bool(radios))  # without Bluetooth there's nothing to connect
         if self.wide:
             pc = self.objs.get(bt.adapter_of(wide), {}).get(bt.ADAPTER, {})
             self.quick.use(wide, self.wide[3], pc.get("Alias") or pc.get("Name") or "")
@@ -191,7 +238,7 @@ class DeviceBox:
         self.tiles.clear()
         self.cards = {}
         for p, big in sorted(want, key=lambda w: not w[1]):  # the headphones first
-            c = self.cards[p] = Card(self, p)
+            c = self.cards[p] = (CableCard if p in self.wired else Card)(self, p)
             c.wide = big
             self.tiles.put(c)
         self.arrange(self.room)
@@ -300,6 +347,12 @@ class DeviceBox:
 
     def disconnect(self, path):
         self._act(path, lambda: bt.disconnect(path), "Disconnecting", "disconnected", False)
+
+    def send_to(self, key):
+        d = self.wired.get(key)
+        if d:
+            su.background(lambda: volume.send_to(d["sink"]), lambda r: (
+                self.app.say(f"Couldn't change it: {r}" if isinstance(r, Exception) else f"Sound goes to {d['name']} now."), self._changed()))
 
     # ------------------------------------------------------------ noise control
     def change(self, key, value):  # (the settings rows call this)

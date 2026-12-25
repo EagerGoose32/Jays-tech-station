@@ -34,6 +34,7 @@ python3 app/techstation.py
 | `app/mice/` | Mouse drivers (see docs/mouse-drivers.md) |
 | `app/keyboards/` | Keyboard lighting (OpenRGB client, drivers), key changes, shortcuts (see docs/keyboards.md) |
 | `app/headphones/` | Headphone drivers, the Bluetooth line to them, and finding lost ones (see docs/headphone-drivers.md) |
+| `app/usbaudio.py`, `app/pages/cablebox.py` | Headphones, dongles and DACs on a USB cable: finding them, what they can do, and their card on the Audio page |
 | `app/space.py` | When a drive counts as low, and what's filling it. To teach it a new app, add a line to `KNOWN` |
 | `app/eqapps.py` | The equalizer apps the Audio page can work with. Adding one is a small class |
 | `app/hiddev.py` | Shared /dev/hidraw helpers for mouse and keyboard drivers |

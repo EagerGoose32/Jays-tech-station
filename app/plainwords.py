@@ -37,7 +37,7 @@ ASKS = {
     "wardrive": "map wifi around me drive around",
     "scanlab": "hidden camera cameras being followed tracker on my car airtag following drone overhead plane police near",
     "audio": "no sound sound wrong speaker speakers output wrong device microphone mic quiet too quiet crackling can't hear hdmi",
-    "headphones": "noise cancelling lost headphones find earbuds",
+    "headphones": "noise cancelling lost headphones find earbuds usb headphones headphones on a cable wired headphones",
     "mouse": "mouse too fast too slow sensitivity side buttons mouse lights",
     "keyboard": "keyboard lights keys wrong key remap change key shortcut open app hotkey",
     "controller": "gamepad controller connect ps4",
