@@ -34,7 +34,7 @@ static void put_crc(uint8_t *r,size_t body){ uint32_t c=crc32(0,r,1+body);
 // flags: 0x01 rumble, 0x02 led, 0x04 flash, 0xF0 = audio volumes. 0xF3 = led+rumble+audio.
 static void build_enable(uint8_t *r,uint8_t R,uint8_t G,uint8_t B,uint8_t spk,uint8_t flags){
     memset(r,0,1+OUT11_LEN); r[0]=0xA2; uint8_t *o=r+1;
-    o[0]=0x11; o[1]=0xC0; o[2]=0xA0; o[3]=flags; o[4]=0x04;
+    o[0]=0x11; o[1]=0xC4; o[2]=0xA0; o[3]=flags; o[4]=0x04;
     o[8]=R; o[9]=G; o[10]=B;
     o[21]=spk; o[22]=spk; o[23]=0x00; o[24]=spk;
     put_crc(r,OUT11_LEN-4);

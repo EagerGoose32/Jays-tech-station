@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.7
+- Fixed: **your DualShock 4 could stop listening after DS4 Hub played a sound through it,** for example the one for unplugging. Sound messages don't ask it to keep sending buttons, and nothing did afterwards. Now DS4 Hub asks again after every sound
+- Fixed: **DS4 Hub made the controller talk four times as much as needed.** Every light change or sound told it to report 1000 times a second instead of the usual 250. That's busy air for everything else on the same Bluetooth adapter, like headphones
+
 ## 3.42.6
 - Fixed: **when your DualShock 4 dropped out for a moment, it started moving the mouse in Tech Station.** DS4 Hub's mouse mode jumped in before Tech Station had picked the controller up again, so for up to a second ✕ was Enter and the stick was the mouse. Now it waits
 - Fixed: **the ring could keep running in one direction by itself.** If the PC was busy just when you let go, Tech Station never heard about it

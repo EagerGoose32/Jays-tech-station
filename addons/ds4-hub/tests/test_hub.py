@@ -48,6 +48,9 @@ def test_light_message_is_sealed_and_only_touches_the_light():
     r = hubd.out_report(True, 2, rgb=(1, 2, 3))
     assert len(r) == 78 and r[3] == 2 and tuple(r[8:11]) == (1, 2, 3)
     assert r[74:] == zlib.crc32(b"\xa2" + r[:74]).to_bytes(4, "little")
+    # Linux's driver: 0x80 = there are buttons in this, 0x40 = checksum, the rest = ms between reports. 0 would mean 1 ms:
+    # four times the Bluetooth traffic, for as long as it's on
+    assert r[1] == 0x80 | 0x40 | 4
 
 
 # ---------- settings ----------
@@ -328,3 +331,23 @@ def test_a_player_that_hangs_gets_stopped(pad, tmp_path, monkeypatch):
     began = time.monotonic()
     pad.eng.audio.play({"type": "sound", "sound": "a", "where": "pc"}, pad.eng.audio.gen)
     assert time.monotonic() - began < 5 and "stuck" in pad.eng.notes[-1][1]
+
+
+@pytest.mark.parametrize("cmd", [["true"], ["sleep", "30"]])
+def test_asks_for_buttons_again_after_a_sound(pad, tmp_path, monkeypatch, cmd):
+    """Sound messages don't ask for buttons, and one of those was the last thing the pad heard. Also when it got cut off."""
+    wav, sbc = str(tmp_path / "a.wav"), str(tmp_path / "a.sbc")
+    with wave.open(wav, "wb") as w:
+        w.setparams((1, 2, 8000, 800, "NONE", None))
+        w.writeframes(bytes(1600))
+    open(sbc, "wb").close()
+    monkeypatch.setattr(core, "sound_path", lambda _s, kind="sbc": wav if kind == "wav" else sbc)
+    monkeypatch.setattr(core, "silence", lambda _s: b"")
+    real, sent = hubd.subprocess.Popen, []
+    monkeypatch.setattr(hubd.subprocess, "Popen", lambda c, **kw: (sent.append("sound"), real(cmd, **kw))[1] if "ds4speak" in c[0] else real(c, **kw))
+    monkeypatch.setattr(pad.eng, "write", lambda flags, **kw: sent.append((flags, kw)))
+    pad.eng.cfg["sounds"], audio = {"a": "A"}, pad.eng.audio
+    if cmd[0] == "sleep":
+        threading.Timer(0.3, audio.stop).start()
+    audio.play({"type": "sound", "sound": "a", "where": "pad"}, audio.gen)
+    assert sent == ["sound", (0, {})]                                    # 0: and leaves the light and rumble alone
