@@ -3,6 +3,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -20,6 +21,8 @@ try:
 except (ValueError, ImportError):
     SCREEN = False
 import bench  # noqa: E402
+import flipper as fz  # noqa: E402
+import gear as gr  # noqa: E402
 import gamepad as gp  # noqa: E402
 import hwinfo  # noqa: E402
 import players  # noqa: E402
@@ -73,7 +76,7 @@ class Bench(Pretend):
         self.put("/sys/class/net/wlx1/wireless/x")
         self.put("/sys/class/net/wlx1/type", "803")
         self.assertEqual(self.names(), {
-            "Flipper Zero": ("Plugged in · /dev/ttyACM0", "Get qFlipper", "web:" + bench.QFLIPPER),
+            "Flipper Zero": ("Plugged in · /dev/ttyACM0", "Open", "page:flipper"),
             "ESP32 board": ("/dev/ttyACM1", "Copy port", "copy:/dev/ttyACM1"),
             "Serial board (CH340)": ("/dev/ttyUSB0", "Copy port", "copy:/dev/ttyUSB0"),
             "Quest 3S": ("Ready for apps", "Open", "page:quest"),
@@ -121,6 +124,118 @@ class Bench(Pretend):
             f.write("broken")
         self.assertEqual(bench.drives_log(), [])
         self.assertTrue(issubclass(sqlite3.DatabaseError, sqlite3.Error))
+
+
+class Gear(Pretend):
+    def names(self, cards=(), paired=()):
+        return [(g["name"], g["line"], g["here"]) for g in gr.shelf(list(cards), list(paired), lambda _p: True)]
+
+    def test_stays_until_you_take_it_off(self):
+        esp = {"id": "1-1", "kind": "board", "icon": "code", "name": "ESP32 board", "line": "/dev/ttyACM0", "say": "Copy port", "do": "copy:/dev/ttyACM0"}
+        self.assertEqual(self.names([esp]), [("ESP32 board", "/dev/ttyACM0", True)])
+        self.assertEqual(self.names(), [("ESP32 or Arduino", "Not connected", False)])
+        gr.remove("board")
+        self.assertEqual(self.names(), [])
+        self.assertEqual(self.names([esp]), [("ESP32 board", "/dev/ttyACM0", True)])  # you still see it while it's in
+        self.assertEqual(self.names(), [])                                             # but it doesn't put itself back
+        gr.add("board")
+        self.assertEqual(len(self.names()), 1)
+
+    def test_bluetooth(self):
+        self.assertEqual(self.names(paired=[("controller", "DualShock 4", True, "65%"), ("watch", "Watch8", False, "")]),
+                         [("DualShock 4", "Connected over Bluetooth · 65%", True), ("Watch8", "Not connected", False)])
+
+    def test_a_mouse_never_says_its_gone(self):
+        gr.add("mouse")
+        self.assertEqual(self.names(), [("Gaming mouse", "Speed, buttons and lights", True)])
+
+    def test_your_own_things(self):
+        self.assertEqual(gr.add_own("  Old   scanner "), "Old scanner")
+        self.assertEqual(gr.add_own("   "), "")
+        gr.set_note("own:Old scanner", "127.6 planes\n162.4 weather\n")
+        self.assertEqual(self.names(), [("Old scanner", "127.6 planes", True)])
+        gr.remove("own:Old scanner")
+        self.assertEqual((self.names(), self.store["lab_gear_notes"], self.store.get("lab_gear_off")), ([], {}, []))
+
+    def test_every_kind_has_a_page_and_a_drawing(self):
+        import layout
+        pages = {p for g in layout.DEFAULT for p in g["pages"]} | set(layout.INSIDE)
+        for kind, (_n, icon, page, _a) in gr.KINDS.items():
+            self.assertTrue(not page or page in pages, kind)
+            self.assertTrue(os.path.exists(os.path.join(HERE, "..", "app", "icons", icon + ".svg")), kind)
+
+
+class PretendFlipper(threading.Thread):
+    """The other end of the cable, answering the way its firmware does (cli_shell.c, cli_main_commands.c and storage_cli.c)."""
+    INFO = {"hardware.model": "Flipper Zero", "hardware.name": "Rufu", "firmware.branch.name": "1.4.3", "firmware.version": "1.4.3"}
+    POWER = {"charge.level": "87", "charge.state": "charging", "battery.voltage": "4105"}
+
+    def __init__(self, card=True, hello=True, mute=False):
+        super().__init__(daemon=True)
+        self.fd, self.end = os.openpty()
+        self.port, self.card, self.hello, self.mute, self.heard = os.ttyname(self.end), card, hello, mute, []
+
+    def say(self, text):
+        os.write(self.fd, text.encode())
+
+    def run(self):
+        if self.hello and not self.mute:
+            self.say("\x1b[38;5;208m\r\n  _.-------.._ \r\nWelcome to Flipper Zero Command Line Interface!\r\n\x1b[0m\r\n>: ")
+        line = ""
+        try:
+            while True:
+                for c in os.read(self.fd, 100).decode():
+                    if self.mute:
+                        continue
+                    if c != "\r":
+                        line += c
+                        self.say(c)
+                        continue
+                    if line:
+                        self.heard.append(line)
+                    self.say("\r\n" + self.answer(line) + "\r\n>: ")
+                    line = ""
+        except OSError:
+            pass
+
+    def answer(self, line):
+        both = {"info device": self.INFO, "info power": self.POWER}
+        if line in both:
+            return "".join(f"{k:<30}: {v}\r\n" for k, v in both[line].items())
+        if line == "storage info /ext":
+            return ("Label: FLIPPER SD\r\nType: FAT32\r\n31166976KiB total\r\n29360128KiB free\r\n27SM SD32G v8.0\r\n" if self.card else
+                    "Storage error: SD card not present\r\n")
+        return ""
+
+
+class Flipper(unittest.TestCase):
+    def meet(self, **kw):
+        f = PretendFlipper(**kw)
+        import tty
+        tty.setraw(f.end)
+        f.start()
+        self.addCleanup(os.close, f.end)
+        return f
+
+    def test_how_its_doing(self):
+        f = self.meet()
+        self.assertEqual(fz.read(fz.ask(f.port)), {"name": "Rufu", "battery": 87, "charging": True, "firmware": "1.4.3",
+                                                   "sd": (31166976 * 1024, 29360128 * 1024)})
+        self.assertEqual(f.heard, list(fz.ASK))  # three questions, and nothing else
+
+    def test_no_card_and_no_hello(self):
+        self.assertIsNone(fz.read(fz.ask(self.meet(card=False, hello=False).port))["sd"])
+
+    def test_what_goes_wrong(self):
+        with mock.patch.object(fz, "WAIT", 0.3), self.assertRaises(fz.Trouble) as e:
+            fz.ask(self.meet(mute=True).port)
+        self.assertEqual(e.exception.why, "quiet")
+        for err, why in ((13, "access"), (16, "busy"), (2, "quiet")):
+            with mock.patch.object(fz.os, "open", side_effect=OSError(err, "x")), self.assertRaises(fz.Trouble) as e:
+                fz.ask("/dev/ttyACM9")
+            self.assertEqual(e.exception.why, why)
+        with self.assertRaises(fz.Trouble):
+            fz.read({q: "some other gadget" for q in fz.ASK})
 
 
 class Levers(unittest.TestCase):
@@ -195,13 +310,45 @@ class Pages(Pretend):
         lab.refresh()
         self.assertTrue(until(lambda: lab.cards.get_visible() and len(lab.cards.tiles) == 1))
         self.assertFalse(lab.empty.get_visible())
-        self.assertEqual(self.said[-1], "ESP32 board is on the bench.")
+        self.assertEqual(self.said[-1], "ESP32 board is here.")
+        self.assertEqual(self.store["lab_gear"], ["board"])  # and it stays when you unplug it
         card = lab.cards.tiles[0]
         lab.refresh()
         until(lambda: not lab._busy)
         self.assertIs(lab.cards.tiles[0], card)  # nothing changed, so nothing is drawn again
+        chip = {c.get_child().get_accessible().get_name(): c.get_child() for c in lab.chips.get_children()}
+        self.assertNotIn("I have: ESP32 or Arduino", chip)
+        chip["I have: Flipper Zero"].clicked()
+        self.assertEqual([(g["kind"], g["here"]) for g in lab.gear], [("board", True), ("flipper", False)])
+        self.assertTrue(lab.ask.get_visible())
+        lab._done()
+        self.assertFalse(lab.ask.get_visible())
         lab._do("page", "quest")
         self.assertEqual(self.went, ["quest"])
+
+    def test_the_flipper_page(self):
+        from pages.flipper import FlipperPage
+        for name, new in (("find", lambda: self.port), ("app", lambda: None), ("app_open", lambda: False), ("look", lambda _p: self.look())):
+            p = mock.patch.object(fz, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.port, self.look = None, None
+        page = self.show(FlipperPage(self.app))
+        self.assertTrue(until(lambda: page._at))
+        self.assertIn("Not plugged in", page.line.get_text())
+        self.assertFalse(page.facts.get_visible() or page.allow.get_visible() or page.again.get_visible())
+
+        def no():
+            raise fz.Trouble("access")
+        self.port, self.look = "/dev/ttyACM0", no
+        page.refresh()
+        self.assertTrue(until(page.allow.get_visible))
+        self.look = lambda: {"name": "Rufu", "battery": 87, "charging": True, "firmware": "1.4.3", "sd": None}
+        page._look(True)
+        self.assertTrue(until(page.facts.get_visible))
+        self.assertTrue(page.battery.get_mapped())
+        self.assertEqual((page.name.get_text(), page.battery.get_text(), page.card.get_text()), ("Rufu the Flipper", "87% ⚡", "None in it"))
+        self.assertFalse(page.allow.get_visible())
 
     def test_media_and_the_lights(self):
         from pages.media import MediaPage

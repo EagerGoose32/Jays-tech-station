@@ -40,7 +40,7 @@ import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.36.1"
+VERSION = "3.37.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -959,6 +959,7 @@ class App(Gtk.Application):
         from pages.headphones import HeadphonesPage
         from pages.phone import PhonePage
         from pages.watch import WatchPage
+        from pages.flipper import FlipperPage
         from pages.quest import QuestPage
         from pages.wardrive import WardrivePage
         from pages.capture import CapturePage
@@ -1002,6 +1003,7 @@ class App(Gtk.Application):
                 "phone": lambda: PhonePage(self),
                 "watch": lambda: WatchPage(self),
                 "quest": lambda: QuestPage(self),
+                "flipper": lambda: FlipperPage(self),
                 "wardrive": lambda: WardrivePage(self),
                 "capture": lambda: CapturePage(self),
                 "backups": lambda: BackupsPage(self),

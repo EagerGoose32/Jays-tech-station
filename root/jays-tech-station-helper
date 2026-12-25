@@ -36,6 +36,7 @@ to a shell:
   everyday on|off                  stop (or go back to) asking the person at the PC for a password for the short list in
                                    jays-tech-station-everyday. This action itself always asks
   mouse-access VID:PID…            let the desktop user change these mice's settings (udev rule)
+  flipper-access                   let the desktop user talk to a Flipper Zero (udev rule)
   hid-access VID:PID…              same for keyboards (hidraw + USB nodes, so OpenRGB can light them)
   key-remap set KBD SC=KEY…        change what keys do on one keyboard (system key database, hwdb)
   key-remap clear KBD              put that keyboard's keys back to normal
@@ -1118,6 +1119,17 @@ def main(argv):
         run("udevadm", "control", "--reload-rules", check=False)
         run("udevadm", "trigger", "--subsystem-match=hidraw", check=False)
         print(f"Mouse access allowed for {len(have)} mouse model(s).")
+
+    elif verb == "flipper-access" and not args:
+        # the same rules as qFlipper's own (installer-assets/udev/42-flipperzero.rules): the Flipper itself, and its update mode
+        write("/etc/udev/rules.d/70-jays-tech-station-flipper.rules", "# Jay's Tech Station: let the logged-in user talk to a Flipper Zero\n" + "".join(
+            f'SUBSYSTEMS=="usb", ATTRS{{idVendor}}=="0483", ATTRS{{idProduct}}=="{p}", ATTRS{{manufacturer}}=="{who}", TAG+="uaccess"\n'
+            for p, who in (("5740", "Flipper Devices Inc."), ("df11", "STMicroelectronics"))))
+        run("udevadm", "control", "--reload-rules", check=False)
+        for what in ("tty", "usb"):
+            run("udevadm", "trigger", f"--subsystem-match={what}", check=False)
+        run("udevadm", "settle", "--timeout=5", check=False)
+        print("This PC can talk to your Flipper now.")
 
     elif verb == "hid-access" and args and all(re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", a) for a in args):
         rules = "/etc/udev/rules.d/70-jays-tech-station-keyboards.rules"

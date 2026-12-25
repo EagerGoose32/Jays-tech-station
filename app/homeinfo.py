@@ -32,6 +32,7 @@ ABOUT = {
     "keys": "Use your phone as a keyboard and touchpad",
     "watch": "Smartwatch: apps, music, settings",
     "quest": "Set up and sideload a VR headset",
+    "flipper": "Battery, first steps and what it's good for",
     "androiddev": "Build, install and debug Android apps",
     "jobs": "Check in a repair, quotes, bills and customers",
     "repairkit": "Make and update the repair USB stick",
@@ -46,7 +47,7 @@ ICONS = {
     "netwatch": "users", "sniffer": "waypoints", "pentest": "scan-search", "safety": "shield-check", "crypto": "lock",
     "toolbox": "toolbox", "wallet": "wallet", "privacy": "eye-off",
     "audio": "volume-2", "mouse": "mouse", "keyboard": "keyboard", "controller": "gamepad-2", "capture": "video",
-    "phone": "smartphone", "keys": "touchpad", "watch": "watch", "quest": "rectangle-goggles", "androiddev": "code",
+    "phone": "smartphone", "keys": "touchpad", "watch": "watch", "quest": "rectangle-goggles", "flipper": "nfc", "androiddev": "code",
     "jobs": "clipboard-list", "repairkit": "usb", "transfer": "folder-sync",
 }
 ANY_ICON = "app-window"

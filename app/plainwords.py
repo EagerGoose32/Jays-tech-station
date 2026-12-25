@@ -45,6 +45,7 @@ ASKS = {
     "phone": "phone photos copy pictures from phone files remove bloatware mirror phone screen",
     "keys": "phone as keyboard phone as mouse touchpad remote control from couch",
     "watch": "smartwatch smart watch install app music on watch",
+    "flipper": "flipper zero copy tv remote read key card scan cat chip",
     "quest": "vr headset quest link sideload",
     "androiddev": "build app apk install my app",
     "devlogs": "app crashes on phone crash log",

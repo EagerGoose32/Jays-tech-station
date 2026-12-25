@@ -33,6 +33,7 @@ sudo rm -f /usr/local/libexec/jays-tech-station-helper \
            /usr/local/libexec/jays-tech-station-netmon \
            /usr/share/polkit-1/actions/io.github.eagergoose32.jaystechstation.policy \
            /etc/udev/rules.d/70-jays-tech-station-mice.rules \
+           /etc/udev/rules.d/70-jays-tech-station-flipper.rules \
            /etc/udev/rules.d/90-jays-tech-station-listen-only.rules \
            /etc/NetworkManager/conf.d/90-jays-tech-station-listen-only.conf \
            /etc/udev/rules.d/70-jays-tech-station-keyboards.rules
