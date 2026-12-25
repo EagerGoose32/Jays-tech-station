@@ -92,6 +92,34 @@ class HalfPaired(unittest.TestCase):
         self.assertEqual(self.half(pad(0, Connected=True), pad(1, Bonded=True)), pad(0)[0])  # but that's the one it calls
         self.assertEqual(self.half(pad(0, 1, Bonded=True), pad(0, 2)), pad(0, 2)[0])         # someone else's is fine
 
+    def test_leftovers(self):
+        def extra(*devices):
+            return bt.leftovers(dict(devices))
+        self.assertEqual(extra(pad(1), pad(0, Bonded=True, Connected=True)), {pad(1)[0]})
+        self.assertFalse(extra(pad(1)))                                          # the only one there is: that's for "Fix it"
+        self.assertFalse(extra(pad(1), pad(0, 2, Bonded=True)))                  # a different controller
+        self.assertFalse(extra(pad(1, Connected=True), pad(0, Bonded=True)))     # the one it calls: "Fix it" too
+        self.assertFalse(extra(pad(1, Bonded=True), pad(0, Bonded=True)))        # two good ones
+        self.assertFalse(extra(pad(1, Trusted=False), pad(0, Bonded=True)))      # being paired right now
+        self.assertFalse(extra(pad(1, Name="Some mouse"), pad(0, Name="Some mouse", Bonded=True)))
+        self.conf = "[General]\nClassicBondedOnly=false\n"
+        self.assertFalse(extra(pad(1), pad(0, Bonded=True)))
+
+    def test_forgets_only_the_leftover(self):
+        objs, gone = dict([pad(1), pad(0, Bonded=True)]), []
+        for name, fake in (("objects", lambda: objs), ("forget", gone.append)):
+            p = mock.patch.object(bt, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        bt.forget_leftover(pad(0)[0])
+        self.assertFalse(gone)          # never the good one
+        bt.forget_leftover(pad(1)[0])
+        self.assertEqual(gone, [pad(1)[0]])
+        gone.clear()
+        objs.update([pad(1, Bonded=True)])  # it got paired since the page was drawn
+        bt.forget_leftover(pad(1)[0])
+        self.assertFalse(gone)
+
     def test_not_when_it_works(self):
         self.usb = True
         self.assertIsNone(self.half(pad()))

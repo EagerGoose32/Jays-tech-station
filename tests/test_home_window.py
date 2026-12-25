@@ -811,6 +811,31 @@ class Home(Settings):
         self.assertIsNone(PadFix.open_one)
         self.assertTrue(until(lambda: not d.broken.get_visible()))
 
+    def test_a_controllers_leftover_on_the_other_radio(self):
+        """The same controller twice: the good one works as always, the leftover can only be forgotten."""
+        ghost, good = "/org/bluez/hci1/dev_2", self.objs[PAD][bt.DEV]
+        good.update(Name="Wireless Controller", Bonded=True, Trusted=True, Connected=False)
+        self.objs["/org/bluez/hci1"] = {bt.ADAPTER: {"Address": "00:00:00:00:00:02", "Powered": True}}
+        self.objs[ghost] = {bt.DEV: {**good, "Paired": False, "Bonded": False}}
+        self.addCleanup(setattr, bt, "forget", bt.forget)
+        bt.forget = lambda p: (self.did.append(("forget", p)), self.objs.pop(p))
+        d = self.home.devices
+        d.refresh()
+        offered = lambda: [b.get_label() for b in d.offers.get_children()]  # noqa: E731
+        self.assertTrue(until(lambda: "Connect DualShock 4" in offered()))
+        self.assertEqual(offered().count("Connect DualShock 4"), 1)
+        self.assertFalse(d.broken.get_visible())
+        from pages.bluetooth import BluetoothPage
+        self.app.embeds, self.app.status = {}, self.said.append
+        page = BluetoothPage(self.app)
+        page.refresh()
+        self.assertTrue(until(lambda: {PAD, ghost} <= set(page.rows)))
+        self.assertEqual([page.rows[p].btn.get_label() for p in (PAD, ghost)], ["Connect", "Forget"])
+        page.rows[ghost].btn.clicked()
+        self.assertTrue(until(lambda: ghost not in page.rows))
+        self.assertEqual([x for x in self.did if x[0] in ("forget", "on")], [("forget", ghost)])
+        self.assertIn(PAD, page.rows)
+
     def test_only_moods_go_under_your_devices(self):
         h = self.home
         h.strip.mood_box.set_visible(True)
