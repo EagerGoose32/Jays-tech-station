@@ -40,7 +40,7 @@ ASKS = {
     "headphones": "noise cancelling lost headphones find earbuds usb headphones headphones on a cable wired headphones",
     "mouse": "mouse too fast too slow sensitivity side buttons mouse lights",
     "keyboard": "keyboard lights keys wrong key remap change key shortcut open app hotkey",
-    "controller": "gamepad controller connect ps4",
+    "controller": "gamepad controller connect ps4 buttons do nothing",
     "capture": "record screen record xbox console clip save video",
     "phone": "phone photos copy pictures from phone files remove bloatware mirror phone screen",
     "keys": "phone as keyboard phone as mouse touchpad remote control from couch",

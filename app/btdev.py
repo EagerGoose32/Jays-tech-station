@@ -5,6 +5,7 @@ No windows in here: the page passes in what to ask you when a device wants a PIN
 import json
 import os
 import re
+import time
 
 from gi.repository import Gio, GLib
 
@@ -246,11 +247,12 @@ def rename(path, name):
     set_prop(path, DEV, "Alias", GLib.Variant("s", name.strip()[:60]))  # empty = its own name again
 
 
-def search(adapter, on):
+def search(adapter, on, kind="auto"):
+    """kind: "bredr" looks for classic Bluetooth only, which is all a controller speaks."""
     if on:
         switch_on(adapter)
         try:
-            call(adapter, ADAPTER, "SetDiscoveryFilter", GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "auto")},)))
+            call(adapter, ADAPTER, "SetDiscoveryFilter", GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", kind)},)))
         except GLib.Error as e:
             print("bluetooth filter:", e)
         call(adapter, ADAPTER, "StartDiscovery")
@@ -275,6 +277,90 @@ def pair(path):
     except GLib.Error as e:
         return e
     return None
+
+
+# ------------------------------------------------------------------ a controller that's only half paired
+def half_paired(objs):
+    """The path of a DualShock 4 that this PC trusts but never really paired with, or None. BlueZ makes those itself when you plug
+    one in with USB (its "sixaxis" plugin). Without the cable it then turns away the connection that carries the buttons: "Rejected
+    connection from !bonded device". The controller seems to connect, does nothing, and drops out."""
+    pads = [(p, i[DEV]) for p, i in sorted(objs.items()) if DEV in i and is_ds4(i[DEV])]
+    whole = {d.get("Address") for _p, d in pads if d.get("Bonded")}
+    for path, d in pads:
+        # (paired for real on another radio? Then this one is a leftover, unless it's the one the controller calls)
+        if d.get("Trusted") and d.get("Bonded") is False and (d.get("Connected") or d.get("Address") not in whole):
+            # on its cable it works, and some people allow half pairings
+            allowed = re.search(r"^\s*ClassicBondedOnly\s*=\s*false", su.read("/etc/bluetooth/input.conf"), re.M | re.I)
+            return None if allowed or ds4_on_usb() else path
+    return None
+
+
+def radios_for_pad(objs):
+    """The radios that are on, best first: one that isn't busy with your headphones, then the built-in one."""
+    busy = {adapter_of(p) for p, i in objs.items() if DEV in i and i[DEV].get("Connected") and plays_sound(i[DEV])}
+    rs = radios(objs)
+    return sorted((p for p, r in rs.items() if r["on"]), key=lambda p: (p in busy, rs[p]["name"] == "USB adapter", p))
+
+
+def _wait(ok, secs, stop):
+    end = time.monotonic() + secs
+    while time.monotonic() < end and not stop():
+        got = ok()
+        if got:
+            return got
+        time.sleep(0.3)
+    return None
+
+
+def pair_again(address, say, stop, agent, secs=30):
+    """Forgets a controller on every radio and pairs it properly. Takes a while, so not on the GTK thread. say(text) tells how
+    it's going, stop() says whether you gave up. Returns "works", "paired" (but its buttons never came), "unseen" or "stopped".
+    Raises if it was there but pairing failed."""
+    objs, trouble = objects(), None
+    order = radios_for_pad(objs)
+    if not order:
+        raise RuntimeError("Bluetooth is off. Switch it on first, on the Bluetooth page.")
+    for path, i in objs.items():
+        if i.get(DEV, {}).get("Address") == address:
+            try:
+                forget(path)
+            except GLib.Error as e:
+                print("forget:", e)
+    names = {p: "the USB adapter" if r["name"] == "USB adapter" else "the built-in Bluetooth" for p, r in radios(objs).items()}
+    for n, radio in enumerate(order):
+        say(f"Looking for it with {names[radio]}…" + (" Is it still double-flashing? If not, hold Share + PS again." if n else ""))
+        here = lambda r=radio: next((p for p, i in objects().items() if adapter_of(p) == r and i.get(DEV, {}).get("Address") == address), None)  # noqa: E731
+        try:
+            search(radio, True, "bredr")
+            path = _wait(here, secs, stop)
+        except GLib.Error as e:
+            trouble, path = e, None
+        finally:
+            search(radio, False)  # searching gets in the way of pairing
+        if stop():
+            return "stopped"
+        if not path:
+            continue
+        say("Found it. Pairing…")
+        agent.expecting = path
+        try:
+            pair(path)
+        except GLib.Error as e:
+            trouble = e
+            continue
+        if not _wait(lambda p=path: objects().get(p, {}).get(DEV, {}).get("Bonded") is not False, 5, stop):
+            trouble = RuntimeError("It paired only halfway again.")
+            forget(path)
+            continue
+        say("Paired. Waiting for its buttons…")
+        if not _wait(lambda: pad_power(address), 8, stop):
+            say("Paired. Now tap PS once, without Share.")
+            if not _wait(lambda: pad_power(address), 30, stop):
+                return "paired"
+        return "works"
+    if trouble:
+        raise trouble
+    return "unseen"
 
 
 class Agent:

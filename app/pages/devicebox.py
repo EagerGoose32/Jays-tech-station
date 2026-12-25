@@ -13,6 +13,7 @@ import usbaudio as ua
 import volume
 from headphones.quick import Quick
 from pages.headphones import Row
+from pages.padfix import WHAT, PadFix
 
 OFFERS = 3        # "Connect …" buttons, at most
 SETTLE = 500      # ms: changes come in bursts
@@ -154,9 +155,13 @@ class DeviceBox:
         head.pack_start(self.title, True, True, 0)
         head.pack_end(self.offers, False, False, 0)
         self.note = ui.hideable(ui.label("", "warnc", "small", wrap=True))
+        self.half = None                      # a controller that's only half paired: its address
+        self.fix = ui.button("Fix it", lambda: PadFix.ask(app, self.half, self.refresh), "go")
+        self.fix.set_valign(Gtk.Align.CENTER)
+        self.broken = ui.hideable(ui.hbox(ui.label(WHAT, "warnc", wrap=True), self.fix, gap=12))
         self.tiles = ui.hideable(ui.Tiles())
         self.noise = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.widget = ui.hideable(ui.vbox(head, self.note, self.tiles, gap=8))
+        self.widget = ui.hideable(ui.vbox(head, self.broken, self.note, self.tiles, gap=8))
 
     # ------------------------------------------------------------ staying up to date
     def shown(self):
@@ -273,7 +278,8 @@ class DeviceBox:
                 self.cards[path].charging(self)
                 self.cards[path].sync(self)
         self._power = self._powers()
-        away = [r for r in mine if not r[1].get("Connected")]
+        self._half_paired()
+        away = [r for r in mine if not r[1].get("Connected") and r[1].get("Address") != self.half]  # (connecting that one can't work)
         # headphones that are already here on their cable don't need a big "Connect" button. It's in their ⋮ menu
         twins = {key: p for key, w in self.wired.items() if w["sink"] for p, d, _b in away if ua.same(w, d)}
         for key, d in self.wired.items():
@@ -291,6 +297,13 @@ class DeviceBox:
         else:
             self.quick.use(None, None)
         self._show_noise()
+
+    def _half_paired(self):
+        path = bt.half_paired(self.objs)
+        self.half = self.objs[path][bt.DEV].get("Address") if path else None
+        if bool(self.half) != self.broken.get_visible():
+            self.broken.set_visible(bool(self.half))
+            self.moved()
 
     def _place(self, paths, wide):
         """Cards for what's connected. The ones that stay are left alone."""
