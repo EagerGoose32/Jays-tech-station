@@ -35,11 +35,12 @@ import homeinfo  # noqa: E402
 import longterm  # noqa: E402
 import plainwords  # noqa: E402
 import padnav  # noqa: E402
+import shelf  # noqa: E402
 import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.32.0"
+VERSION = "3.33.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -104,6 +105,10 @@ class Window(Gtk.ApplicationWindow):
         res.add(self.results)
         self._index, self._index_t = [], 0
         self.connect("key-press-event", self._win_keys)
+        # The line around a button is for finding your way with the keyboard. GTK shows it from the first key you press, and
+        # never takes it away again when you go back to the mouse
+        self._mouse = Gtk.GestureMultiPress(widget=self, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self._mouse.connect("pressed", lambda *_: self.set_focus_visible(False))
         body = Gtk.Box()
         body.pack_start(nav, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
@@ -145,6 +150,12 @@ class Window(Gtk.ApplicationWindow):
         if ev.state & Gdk.ModifierType.MOD1_MASK and ev.keyval == Gdk.KEY_Home:
             self.show_page("home")
             return True
+        if ev.state & Gdk.ModifierType.MOD1_MASK and self.stack.get_visible_child_name() == "home" and not self.editing:
+            doors, n = list(self.pages["home"].door.values()), ev.keyval - Gdk.KEY_1  # Alt+1 opens the first category, and so on
+            if 0 <= n < len(doors):
+                doors[n].clicked()
+                doors[n].grab_focus()
+                return True
         return False
 
     def _find_keys(self, _w, ev):
@@ -175,7 +186,12 @@ class Window(Gtk.ApplicationWindow):
         hits = search.search(self._index, self.app.pages, q)
         for c in self.results.get_children():
             self.results.remove(c)
-        if not hits:
+        # your apps too: first if you're typing one's name, or else after what's in here
+        apps = shelf.find(q)
+        first = [a for a in apps if len(q) > 2 and a.get_display_name().lower().startswith(q.lower())]
+        for a in first:
+            self.results.add(self._app_row(a, q))
+        if not hits and not apps:
             row = Gtk.ListBoxRow(selectable=False, activatable=False)
             row.add(ui.label(plainwords.elsewhere(plainwords.words(q)) or f"Nothing called '{q}'. Try a simpler word.",
                              "dim", "small", wrap=True))
@@ -192,12 +208,26 @@ class Window(Gtk.ApplicationWindow):
             box.pack_start(crumb, False, False, 0)
             row.add(box)
             self.results.add(row)
+        for a in apps:
+            if a not in first:
+                self.results.add(self._app_row(a, q))
         self.results.show_all()
         self.view.set_visible_child_name("results")
 
+    @staticmethod
+    def _app_row(info, q):
+        import search
+        from pages.shelfbox import picture
+        row = Gtk.ListBoxRow()
+        row.app = info
+        t = ui.label("")
+        t.set_markup(search.snippet(info.get_display_name(), q))
+        row.add(ui.hbox(picture(info, 28), ui.vbox(t, ui.label("Open this app", "dim", "small"), gap=1), gap=12))
+        return row
+
     def _find_go_first(self, *_):
         row = self.results.get_row_at_index(0)
-        if row is not None and hasattr(row, "entry"):
+        if row is not None:
             self._find_open(row)
 
     def _find_leave(self):
@@ -212,7 +242,10 @@ class Window(Gtk.ApplicationWindow):
 
     def _find_open(self, row):
         import search
-        if hasattr(row, "entry"):
+        if hasattr(row, "app"):
+            self._find_leave()
+            self.pages["home"].shelf.start(row.app)
+        elif hasattr(row, "entry"):
             search.reveal(self, row.entry)
             self.app.say(f"Found: {row.entry['crumb']} › {row.entry['text'][:60]}" if row.entry["widget"] else
                      f"Opened {row.entry['text']}")
@@ -1018,6 +1051,9 @@ class App(Gtk.Application):
         """What a fresh start opens on: Home, unless you picked something else in Settings. None: the page you were on last."""
         want = su.conf_get("start_page")
         if not su.conf_get("home_seen"):  # new here, or just updated from a version with a sidebar: show it once
+            if su.conf_get("last_page") is None and want is None:  # really new: say hello, and leave the backup talk for later
+                su.conf_set("home_since", int(time.time()))
+                su.conf_set("home_new", True)
             su.conf_set("home_seen", True)
             if want == "last":  # what every version before this one saved by itself
                 su.conf_set("start_page", "home")
@@ -1060,12 +1096,12 @@ class App(Gtk.Application):
 
     def _memory_warning(self):
         """Before Linux starts closing things: say who's holding the memory while there's still time to save."""
+        self.notify("jays-tech-station-memory", "Memory is almost full", homeinfo.memory(self.biggest()), page="health")
+
+    def biggest(self, n=3):
+        """[(app, bytes)] with the most memory, from the newest reading."""
         import apps
-        big = apps.top(self.vitals.apps[-1][1], 1, 3) if self.vitals.apps else []
-        self.notify("jays-tech-station-memory", "Memory is almost full",
-                    "Save your work and close something, or Linux will pick an app and close it for you. Biggest: " +
-                    ", ".join(f"{n} ({su.human(b)})" for n, b in big) + "." if big else
-                    "Save your work and close something, or Linux will pick an app and close it for you.", page="health")
+        return apps.top(self.vitals.apps[-1][1], 1, n) if self.vitals.apps else []
 
     def _space_warning(self, d):
         """A drive just got low: find out what's filling it, then say so. If it's nearly gone, don't wait for that."""
@@ -1206,6 +1242,14 @@ class App(Gtk.Application):
     def doing(self):
         """What quitting would cut short: [(what, what happens to it)]"""
         out = []
+        for _pid, got in self.running():
+            if got not in out:
+                out.append(got)
+        return out
+
+    def running(self):
+        """[(the page it's on, (what, what quitting does to it))]"""
+        out = []
         for p in self.pages:
             for part in (getattr(p, "parts", None) or {"": p}).values():
                 try:
@@ -1213,8 +1257,8 @@ class App(Gtk.Application):
                 except Exception as e:  # noqa: BLE001  (never let a broken page keep you from quitting)
                     print("doing", getattr(part, "id", "?"), e)
                     got = None
-                if got and got not in out:
-                    out.append(got)
+                if got:
+                    out.append((getattr(part, "id", "home"), got))
         return out
 
     def may_stop(self, title="Quit Tech Station?", ok="Quit anyway"):

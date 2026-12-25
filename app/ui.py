@@ -44,8 +44,35 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .h1 { font-weight: bold; font-size: 150%; }
 .hello { font-weight: bold; font-size: 190%; }
 .song { font-weight: bold; font-size: 150%; }
-.lamp { padding: 26px 30px 30px 30px;
-  background-image: radial-gradient(1100px 460px at 22% 0px, rgba(255, 150, 90, 0.13), rgba(255, 120, 90, 0.05) 50%, rgba(255, 110, 90, 0)); }
+.lamp { padding: 26px 30px 30px 30px; }
+/* two lamps: one by the hello, one low on the other side in your accent color. The first follows the time of day */
+.lamp.evening { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 150, 90, 0.17), rgba(255, 120, 90, 0.07) 50%, rgba(255, 110, 90, 0)),
+  radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.11), rgba(229, 72, 77, 0.04) 55%, rgba(229, 72, 77, 0)); }
+.lamp.morning { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 205, 130, 0.17), rgba(255, 180, 120, 0.06) 50%, rgba(255, 160, 110, 0)),
+  radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.08), rgba(229, 72, 77, 0.03) 55%, rgba(229, 72, 77, 0)); }
+.lamp.afternoon { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 180, 110, 0.15), rgba(255, 150, 100, 0.06) 50%, rgba(255, 130, 100, 0)),
+  radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.09), rgba(229, 72, 77, 0.03) 55%, rgba(229, 72, 77, 0)); }
+.lamp .card, .lamp button.door { background-color: #282023; box-shadow: inset 0 1px rgba(255, 220, 200, 0.06); }
+.lamp button.door:hover { background-color: #332a2e; }
+.lamp button.door:checked { background-color: #3a1d20; }
+.lamp .card .card { background-color: #30272b; }
+.lamp .card.song-card { background: transparent; box-shadow: none; }
+.lamp .card.slim { padding: 7px 16px; }
+.lamp .linked > button:checked { background: #4a2529; }
+.shelf-item { background: #33292d; border: 1px solid transparent; border-radius: 14px; padding: 9px 16px; box-shadow: inset 0 1px rgba(255, 220, 200, 0.06); }
+.shelf-item { min-height: 34px; }
+.volume scale, .bright scale { padding: 12px 3px; }
+.shelf-item:hover { background: #3f3338; }
+.shelf-item:disabled { background: #251d20; }
+.shelf-pair { background: #33292d; border-radius: 14px; box-shadow: inset 0 1px rgba(255, 220, 200, 0.06); }
+.shelf-pair .shelf-item { background: transparent; box-shadow: none; }
+.shelf-pair .shelf-item:hover { background: rgba(255, 220, 200, 0.06); }
+button.outpick { padding: 3px 11px; border-color: transparent; background: rgba(0, 0, 0, 0.28); }
+button.outpick:hover { background: rgba(0, 0, 0, 0.45); }
+button.mood { padding: 5px 11px; border-color: transparent; background: rgba(0, 0, 0, 0.22); }
+button.mood:hover { background: rgba(0, 0, 0, 0.42); }
+button.mood:checked { background: #4a2529; border-color: #e5484d; }
+scrolledwindow undershoot.top, scrolledwindow undershoot.bottom { background: none; }  /* the theme's dashed line for "there's more" */
 .card .card { background: #291f23; border-radius: 14px; }
 .card.song-card { background: transparent; }
 .song-card levelbar trough { background: rgba(0, 0, 0, 0.35); }
@@ -102,6 +129,8 @@ treeview.view header button { border-radius: 0; }
 treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
 .say { font-size: 112%; color: #ff9a9d; }
+button.sayer { background: transparent; border: none; padding: 0; min-height: 0; }
+button.sayer:hover label { color: #f4ebe6; }
 button.tile { background: transparent; border: none; padding: 6px 8px; margin: 0 -8px; }
 button.tile:hover { background: #2b2226; }
 button.pin { padding: 8px 16px; border-color: transparent; border-radius: 14px; }
@@ -116,7 +145,7 @@ button.quiet:disabled .icon { color: #57494d; }
 button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
-button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.shelf-item, button.mood, button.outpick, button.sayer { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .pad-here { outline: none; box-shadow: 0 0 0 3px #ff9a9d, 0 0 18px 4px rgba(229, 72, 77, 0.55); }
 .phone-tip-window { background: transparent; }
 .phone-tip { background: #2f2328; border: 1px solid #ff9a9d; border-radius: 14px; padding: 12px 16px; }
@@ -334,8 +363,14 @@ class Icon(Gtk.DrawingArea):
         self.connect("draw", self._draw)
 
     def change(self, name):
-        self.name = name
-        self.queue_draw()
+        if name != self.name:
+            self.name = name
+            self.queue_draw()
+
+    def resize(self, size):
+        if size != self.size:
+            self.size = size
+            self.set_size_request(size, size)
 
     def shape(self, k):
         """The drawing itself, for a screen where everything is k times as big."""
@@ -368,8 +403,7 @@ class Tiles(Gtk.Grid):
     def __init__(self, gap=10, row_gap=8):
         super().__init__(column_homogeneous=True, column_spacing=gap, row_spacing=row_gap)
         self.tiles, self.columns, self.first = [], 1, 1
-        self._end = Gtk.Box()  # empty, behind the last tile of the first row: keeps every column there when that row isn't full
-        self.attach(self._end, 0, 0, 1, 1)
+        self._hold = []  # empty, one behind each place in the first row: GTK gives a column with nothing in it no width at all
 
     def put(self, w):
         w.set_hexpand(True)
@@ -381,16 +415,19 @@ class Tiles(Gtk.Grid):
         """n side by side. The first tile takes `first` of those places."""
         self.columns = n = max(1, n)
         self.first = first = max(1, min(first, n))
+        while len(self._hold) < n:
+            b = Gtk.Box(visible=True)
+            self.attach(b, len(self._hold), 0, 1, 1)
+            self._hold.append(b)
+        while len(self._hold) > n:
+            self._hold.pop().destroy()
         x = y = 0
-        for i, w in enumerate([self._end] + self.tiles):
-            wide = first if i == 1 else 1
-            if i == 0:
-                spot = (n - 1, 0, 1)
-            else:
-                if x + wide > n:
-                    x, y = 0, y + 1
-                spot = (x, y, wide)
-                x += wide
+        for i, w in enumerate(self.tiles):
+            wide = first if i == 0 else 1
+            if x + wide > n:
+                x, y = 0, y + 1
+            spot = (x, y, wide)
+            x += wide
             for prop, v in zip(("left-attach", "top-attach", "width"), spot):
                 if self.child_get_property(w, prop) != v:
                     self.child_set_property(w, prop, v)
@@ -433,6 +470,21 @@ def scrolled(child):
     sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
     sc.add(child)
     return sc
+
+
+class Shrinks(Gtk.ScrolledWindow):
+    """A scroller for a page that rearranges itself when it gets narrow. Without this, how it's arranged for a wide window would
+    also be the narrowest it can get, and it would never hear that you want it smaller."""
+
+    def __init__(self, child, letters):
+        super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.letters = letters  # this many still fit side by side
+        self.add(child)
+
+    def do_get_preferred_width(self):
+        least, wants = Gtk.ScrolledWindow.do_get_preferred_width(self)
+        least = min(least, int(chars_wide(self, self.letters)))
+        return least, max(least, wants)
 
 
 def repaint_when_still(win, after=150, at_most=1000):

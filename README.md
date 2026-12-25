@@ -18,7 +18,9 @@ The pages are grouped the way they are on **Home**, the first thing you see. (Yo
 
 Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Below that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
-The top of Home also has a kind word for the day and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
+Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
+
+The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
 **On the couch?** Tech Station works with a **game controller**: press any button while its window is in front and a ring shows where you are. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. For text boxes it points you to **Phone Keys**, so you can type on your phone. It never listens while another program is in front.
 

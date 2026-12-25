@@ -7,6 +7,7 @@ APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
 sys.path.insert(0, APP)
 import homeinfo as hi  # noqa: E402
 import layout  # noqa: E402
+import shelf  # noqa: E402
 import sysutil as su  # noqa: E402
 
 PAGES = [p for g in layout.DEFAULT for p in g["pages"]]
@@ -31,6 +32,8 @@ class Words(unittest.TestCase):
 
     def test_shortcuts_lead_somewhere(self):
         for _say, page in hi.COMMON:
+            if page.startswith(shelf.APP):
+                continue  # one of Mint's own. Only there if you have it
             self.assertIn(layout.INSIDE.get(page, page), PAGES)
         self.assertLessEqual(set(hi.REPAIR), set(PAGES))
 
@@ -41,9 +44,35 @@ class Pins(unittest.TestCase):
         self.store = {}
         su.conf_get = lambda k, d=None: self.store.get(k, d)
         su.conf_set = lambda k, v: self.store.__setitem__(k, v)
+        self._starters, shelf.starters = shelf.starters, lambda: list(self.given)
+        self.given = []
 
     def tearDown(self):
-        su.conf_get, su.conf_set = self._get, self._set
+        su.conf_get, su.conf_set, shelf.starters = self._get, self._set, self._starters
+
+    def test_folders_and_apps_stay_among_the_pages(self):
+        self.store["home_pins"] = ["dir:/media/me/Movies", "gone", "app:steam.desktop", "drives", 7]
+        self.assertEqual(hi.pins(["drives"]), ["dir:/media/me/Movies", "app:steam.desktop", "drives"])
+
+    def test_someone_new_gets_a_few_folders_until_they_change_them(self):
+        self.given = ["dir:/home/me/Music", "dir:/home/me/Pictures"]
+        self.assertFalse(hi.chosen())
+        self.assertEqual(hi.pins(PAGES), self.given)
+        hi.pin("drives")
+        self.assertTrue(hi.chosen())
+        self.assertEqual(hi.pins(), [*self.given, "drives"])
+        for p in hi.pins():
+            hi.pin(p, False)
+        self.assertEqual(hi.pins(), [])  # and they don't come back
+
+    def test_moving(self):
+        self.store["home_pins"] = ["a", "b", "c"]
+        hi.move("c", -1)
+        self.assertEqual(hi.pins(), ["a", "c", "b"])
+        hi.move("a", 2)
+        self.assertEqual(hi.pins(), ["c", "b", "a"])
+        hi.move("a", 5)
+        self.assertEqual(hi.pins(), ["c", "b", "a"])
 
     def test_pin_and_unpin(self):
         self.assertTrue(hi.pin("drives"))
@@ -61,6 +90,25 @@ class Pins(unittest.TestCase):
 
 
 class Notices(unittest.TestCase):
+    def test_memory_says_who_has_it(self):
+        out = hi.notices(NOW, [], full=True, big=[("Firefox", 6 * 10**9), ("Steam", 10**9)])[0]
+        self.assertTrue(out[2].startswith("Biggest: Firefox (6.0 GB), Steam (1.0 GB). Save your work"))
+        self.assertTrue(hi.notices(NOW, [], full=True)[0][2].startswith("Save your work"))
+
+    def test_no_backup_talk_in_the_first_days(self):
+        store = {}
+        get, su.conf_get = su.conf_get, lambda k, d=None: store.get(k, d)
+        try:
+            self.assertTrue(hi.nag(NOW))  # here from before this existed
+            store["home_since"] = NOW - 86400
+            self.assertFalse(hi.nag(NOW))
+            store["home_since"] = NOW - 4 * 86400
+            self.assertTrue(hi.nag(NOW))
+            store["home_no_nag"] = True
+            self.assertFalse(hi.nag(NOW))
+        finally:
+            su.conf_get = get
+
     def test_quiet_when_all_is_well(self):
         notes = [(NOW, {"cpu_t": 60, "ram": 30})] * 5
         self.assertEqual(hi.notices(NOW, notes, found=[finding("info", "x"), finding("ok", "y")], last_backup=NOW - 86400), [])

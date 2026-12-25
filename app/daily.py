@@ -1,4 +1,4 @@
-"""One kind line a day for the top of Home. All of them live in this file, so nothing goes online. Adding one? Keep it short,
+"""One line a day for the top of Home: a kind word, or a sharp one if you like those better. All of them live in this file, so nothing goes online. Adding one? Keep it short,
 plain, and something you'd actually say to a friend. No GTK in here."""
 import datetime as dt
 import getpass
@@ -67,13 +67,57 @@ You're allowed to celebrate the small stuff.
 Whatever happens today, you'll figure out the next step.""".splitlines()
 
 
-def line(day=None):
-    """Today's line. The same all day, and every line gets its turn before any comes back."""
+# The other kind: standing your ground and seeing through people. Word for word from old translations anyone may use: Lionel Giles
+# (1910), W. K. Marriott (1908), Joseph Jacobs (1892), J. W. Willis Bund and J. Hain Friswell (1871). Adding one? It has to be
+# that old, and checked against the book: the internet is full of things these four never said.
+SUN, MAC, GRA, ROC = "Sun Tzu", "Machiavelli", "Baltasar Gracián", "La Rochefoucauld"
+SHARP = [(SUN, x) for x in """All warfare is based on deception.
+If you know the enemy and know yourself, you need not fear the result of a hundred battles.
+Peace proposals unaccompanied by a sworn covenant indicate a plot.
+Humble words and increased preparations are signs that the enemy is about to advance.
+To secure ourselves against defeat lies in our own hands.
+He will win who knows when to fight and when not to fight.
+If it is to your advantage, make a forward move; if not, stay where you are.
+Anger may in time change to gladness; vexation may be succeeded by content.
+Do not swallow bait offered by the enemy.
+He who exercises no forethought but makes light of his opponents is sure to be captured by them.""".splitlines()] + [
+    (MAC, x) for x in """It is necessary to be a fox to discover the snares and a lion to terrify the wolves.
+Every one sees what you appear to be, few really know what you are.
+He who seeks to deceive will always find someone who will allow himself to be deceived.
+He who believes that new benefits will cause great personages to forget old injuries is deceived.
+He who has relied least on fortune is established the strongest.
+He who is the cause of another becoming powerful is ruined.""".splitlines()] + [
+    (GRA, x) for x in """Do not show your wounded finger, for everything will knock up against it.
+Never contend with a man who has nothing to lose.
+Never guide the enemy to what he has to do.
+Distinguish the man of words from the man of deeds.
+When you hear anything favourable keep a tight rein on your credulity.
+Flattery is more dangerous than hatred, because it covers the stains which the other causes to be wiped out.""".splitlines()] + [
+    (ROC, x) for x in """Our distrust of another justifies his deceit.
+We become so accustomed to disguise ourselves to others that at last we are disguised to ourselves.
+The true way to be deceived is to think oneself more knowing than others.
+It is sometimes necessary to play the fool to avoid being deceived by cunning men.
+We are never so easily deceived as when trying to deceive.
+The intention of never deceiving often exposes us to deception.
+If we never flattered ourselves the flattery of others would not hurt us.
+Flattery is base coin to which only our vanity gives currency.
+Hypocrisy is the homage vice pays to virtue.
+What seems generosity is often disguised ambition, that despises small to run after greater interest.
+Interest speaks all sorts of tongues and plays all sorts of characters; even that of disinterestedness.
+Truth does not do as much good in the world, as its counterfeits do evil.
+We promise according to our hopes; we perform according to our fears.
+Usually we only praise to be praised.
+There is great ability in knowing how to conceal one's ability.""".splitlines()]
+
+
+def line(day=None, sharp=False):
+    """Today's line: a kind word, or a sharp one. The same all day, and every line gets its turn before any comes back."""
+    lines = [f"“{x}” {who}" for who, x in SHARP] if sharp else LINES
     n = (day or dt.date.today()).toordinal()
-    turn, i = divmod(n, len(LINES))
-    order = list(range(len(LINES)))
+    turn, i = divmod(n, len(lines))
+    order = list(range(len(lines)))
     random.Random(turn).shuffle(order)  # a new order each time round
-    return LINES[order[i]]
+    return lines[order[i]]
 
 
 def account_name():
@@ -86,7 +130,14 @@ def account_name():
     return first[:1].upper() + first[1:] if first.isalpha() and first.lower() != "root" else ""
 
 
-def hello(name, now=None):
+PARTS = ("morning", "afternoon", "evening")
+
+
+def part(now=None):
     h = (now or dt.datetime.now()).hour
-    when = "morning" if 5 <= h < 12 else "afternoon" if 12 <= h < 18 else "evening"
+    return "morning" if 5 <= h < 12 else "afternoon" if 12 <= h < 18 else "evening"
+
+
+def hello(name, now=None):
+    when = part(now)
     return f"Good {when}, {name}" if name else f"Good {when}"

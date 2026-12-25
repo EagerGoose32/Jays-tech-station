@@ -61,6 +61,7 @@ ELSEWHERE = [
     (("printer", "printers", "printing", "print", "scanner"), "Printers live in Mint's own settings: Menu → Printers."),
     (("virus", "viruses", "antivirus", "malware", "trojan", "spyware"),
      "Tech Station doesn't scan for viruses. Security scan checks what this PC leaves open to the network."),
+    (("install", "installer", "program", "programs", "software", "store"), "Programs come from Mint's own Software Manager: Menu → Software Manager."),
     (("wallpaper", "desktop background"), "The desktop picture is in Mint's own settings: right-click the desktop → Change Desktop Background."),
 ]
 

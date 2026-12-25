@@ -2,6 +2,7 @@
 we say which service we want, it finds the channel and hands us a file descriptor."""
 import os
 import select
+import socket
 import threading
 import time
 
@@ -19,6 +20,8 @@ XML = """<node><interface name='org.bluez.Profile1'>
 </interface></node>"""
 
 
+PAUSES = (1.0, 2.5)  # seconds before asking again, when they say they don't have the service
+_channels = {}       # where the line was last time: {(address, service): channel}. In memory only
 _order = threading.Lock()  # one of us at a time talks to BlueZ about the service
 _leaving = 0               # lines still letting go of it
 _count = threading.Lock()
@@ -120,14 +123,40 @@ class Line:
             except GLib.Error as e:
                 if "AlreadyExists" not in str(e):
                     raise Trouble(why(e)) from None
-        try:
-            bt.call(path, bt.DEV, "ConnectProfile", GLib.Variant("(s)", (self.uuid,)), timeout)
-        except GLib.Error as e:
-            raise Trouble(why(e)) from None
+        for pause in (*PAUSES, None):
+            try:
+                bt.call(path, bt.DEV, "ConnectProfile", GLib.Variant("(s)", (self.uuid,)), timeout)
+                break
+            except GLib.Error as e:
+                if not is_hidden(e):
+                    raise Trouble(why(e)) from None
+            # They're connected, but don't list the service right now: most take it off the list while someone uses it, and
+            # for a moment after. So wait a bit and ask again, and then try where it was last time
+            if pause is None:
+                return self._straight(path)
+            time.sleep(pause)
+            if not self.reg:
+                raise Trouble("Closed again before it opened.")
         if not self._got.wait(4) or self._fd is None:
             raise Trouble("The headphones are connected, but didn't open their settings. Switch them off and on, then try again.")
         fd, self._fd = self._fd, None
+        _remember(fd, path, self.uuid)
         return Link(fd)
+
+    def _straight(self, path):
+        """Without asking which channel: the one it was on last time."""
+        channel = _channels.get((path, self.uuid))
+        if channel is None:
+            raise Trouble(HIDDEN)
+        s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+        try:
+            s.settimeout(6)
+            s.connect((path.rsplit("/dev_", 1)[1].replace("_", ":"), channel))
+        except OSError as e:
+            s.close()
+            print("headphones, channel", channel, e)
+            raise Trouble(HIDDEN) from None
+        return Link(s.detach())
 
     def close(self):
         """Lets go of the service, so the phone app (or another program) can have it. Call it on the GTK thread."""
@@ -154,7 +183,27 @@ class Line:
                 _leaving -= 1
 
 
+HIDDEN = ("The headphones are connected, but keep their settings to themselves right now. Usually their app on a phone or "
+          "tablet has them. Close it there and try again, or switch the headphones off and on.")
+
+
+def is_hidden(e):
+    """BlueZ asked them which channel the settings are on, and they said they have no such thing."""
+    return any(x in str(e).lower() for x in ("not-supported", "profile-unavailable", "notavailable", "notsupported"))
+
+
+def _remember(fd, path, uuid):
+    try:
+        with socket.socket(fileno=os.dup(fd)) as s:
+            if s.family == socket.AF_BLUETOOTH:
+                _channels[(path, uuid)] = s.getpeername()[1]
+    except (OSError, AttributeError, IndexError, TypeError) as e:  # (a Python built without Bluetooth)
+        print("headphones channel:", e)
+
+
 def why(e):
+    if is_hidden(e):
+        return HIDDEN
     t = str(e).lower()
     if any(x in t for x in ("refused", "busy", "in progress", "inprogress", "already connected", "alreadyconnected",
                             "not permitted", "notpermitted")):

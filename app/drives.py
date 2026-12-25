@@ -79,6 +79,28 @@ def title(d):
     return name or d["name"]
 
 
+def eject(d):
+    """Unmount everything on it and cut its power. Returns (did it, what to say). Takes a few seconds if it still has to
+    finish writing, so not on the GTK thread."""
+    for p in d["parts"] or [d]:
+        for m in _mounts(p):
+            rc, _o, err = su.run(["udisksctl", "unmount", "-b", p["path"]], timeout=60)
+            if rc != 0:
+                return False, f"Couldn't unmount {m}: {err.strip()} (close any files open on it)"
+    rc, _o, err = su.run(["udisksctl", "power-off", "-b", d["path"]], timeout=30)
+    return True, f"{title(d)} is safe to unplug." if rc == 0 else f"Unmounted, but: {err.strip()}"
+
+
+def eject_part(dev):
+    """The same for the drive that has this partition on it (/dev/sdb1)."""
+    d = next((d for d in list_disks() if dev in (d.get("path"), *(p.get("path") for p in d["parts"]))), None)
+    if d is None:
+        return False, "It's already gone."
+    if d["system"] or not d["kind"].startswith("usb"):  # Home only offers it for USB drives. Better safe
+        return False, "Linux needs that drive, so it can't be ejected."
+    return eject(d)
+
+
 def locked_reason(d, unlock_big=False):
     """Why this disk can't be erased/written, or None if it can."""
     if d["kind"] in ("nvme", "internal"):

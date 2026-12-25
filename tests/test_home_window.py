@@ -23,7 +23,9 @@ import btdev as bt  # noqa: E402
 import homeinfo as hi  # noqa: E402
 import layout  # noqa: E402
 import players  # noqa: E402
+import shelf  # noqa: E402
 import sysutil as su  # noqa: E402
+import volume  # noqa: E402
 from fake_accentum import Accentum  # noqa: E402
 from headphones import link as hl  # noqa: E402
 from headphones import quick, sennheiser  # noqa: E402
@@ -78,13 +80,21 @@ class Settings(unittest.TestCase):
     """Settings kept in memory, and a pretend Bluetooth."""
 
     def setUp(self):
-        self.store, self.objs, self.did = {}, things(), []
+        self.store, self.objs, self.did, self.usb = {}, things(), [], []
+        self.sound = {"pct": 40, "mute": False, "name": "cans", "title": "ACCENTUM Plus", "icon": "headphones",
+                      "outputs": [("cans", "ACCENTUM Plus"), ("tv", "TV")]}
         PretendLine.fakes, PretendLine.fail = [], None
         for mod, name, new in ((su, "conf_get", lambda k, d=None: self.store.get(k, d)), (su, "conf_set", self.store.__setitem__),
                                (bt, "objects", lambda: self.objs), (bt, "connect", lambda p: self.did.append(("on", p))),
                                (bt, "disconnect", lambda p: self.did.append(("off", p))),
                                (bt.Watcher, "start", lambda _s: None), (quick, "Line", PretendLine),
-                               (players, "everyone", list), (players.Watcher, "start", lambda _s: None)):
+                               (players, "everyone", list), (players.Watcher, "start", lambda _s: None),
+                               (volume, "now", lambda: self.sound and dict(self.sound)), (volume.Watcher, "start", lambda _s: None),
+                               (volume, "set_to", lambda v: self.did.append(("volume", int(v)))),
+                               (volume, "mute", lambda on: self.did.append(("mute", on))),
+                               (volume, "send_to", lambda n: self.did.append(("to", n))),
+                               (shelf, "plugged", lambda _m=None: list(self.usb)), (shelf, "room", lambda _p: "5.0 GB free"),
+                               (shelf, "starters", list), (shelf, "apps", list)):
             self.addCleanup(setattr, mod, name, getattr(mod, name))
             setattr(mod, name, new)
         self.addCleanup(lambda: [f.end.close() for f in PretendLine.fakes])
@@ -120,6 +130,22 @@ class QuickSettings(Settings):
         glance = len(PretendLine.fakes[0].told)
         q.drv.read()
         self.assertLess(glance * 2, len(PretendLine.fakes[0].told) - glance)
+
+    def test_a_look_that_fails_says_nothing_but_a_click_does(self):
+        """Coming back to Home reads the settings again. If the phone has them just then, that's no news to you."""
+        q = self.use()
+        q.open()
+        self.assertTrue(until(lambda: q.state.get("noise") == "anc"))
+        q.close()
+        PretendLine.fail = "Keep them to themselves."
+        q.look()
+        self.assertTrue(until(lambda: not q.opening))
+        self.assertEqual((q.trouble, q.state["noise"]), ("", "anc"))
+        q.change("noise", "off")
+        self.assertTrue(until(lambda: q.trouble))
+        PretendLine.fail = None
+        q.again()  # with what you clicked, not only a look
+        self.assertTrue(until(lambda: q.state["noise"] == "off" and not q.trouble))
 
     def test_says_why_and_can_try_again(self):
         PretendLine.fail = "Something else is using them."
@@ -170,15 +196,74 @@ class QuickSettings(Settings):
 
 
 @unittest.skipUnless(SCREEN, "needs a screen")
+class Hidden(unittest.TestCase):
+    """Headphones that are connected but say they have no settings, which they do while someone else uses them."""
+
+    def setUp(self):
+        self.answers, self.asked = [], 0
+
+        def call(_path, _iface, method, *_a, **_k):
+            if method == "ConnectProfile":
+                self.asked += 1
+                raise GLib.Error(self.answers.pop(0) if self.answers else "GDBus.Error:org.bluez.Error.NotAvailable: br-connection-not-supported")
+        fake_bus = types.SimpleNamespace(register_object=lambda *_a: 7, unregister_object=lambda *_a: None)
+        for mod, name, new in ((bt, "call", call), (bt, "bus", lambda: fake_bus), (hl, "PAUSES", (0.01, 0.01)), (hl, "_channels", {})):
+            self.addCleanup(setattr, mod, name, getattr(mod, name))
+            setattr(mod, name, new)
+        self.line = hl.Line("u")
+        self.line.register()
+        self.addCleanup(self.line.close)
+
+    def test_asks_again_and_then_says_it_in_plain_words(self):
+        with self.assertRaises(hl.Trouble) as e:
+            self.line.open(CANS)
+        self.assertEqual(self.asked, 3)
+        self.assertIn("phone", str(e.exception))
+        self.assertNotIn("br-connection", str(e.exception))
+
+    def test_goes_straight_to_where_it_was_last_time(self):
+        went = []
+
+        class Socket:
+            def __init__(self, *_a):
+                pass
+
+            def settimeout(self, _s):
+                pass
+
+            def connect(self, to):
+                went.append(to)
+
+            def detach(self):
+                return os.pipe()[0]
+
+            def close(self):
+                pass
+        self.addCleanup(setattr, hl, "socket", hl.socket)
+        hl.socket = types.SimpleNamespace(socket=Socket, AF_BLUETOOTH=31, SOCK_STREAM=1, BTPROTO_RFCOMM=3)
+        path = "/org/bluez/hci0/dev_AA_BB_CC_00_00_01"
+        hl._channels[(path, "u")] = 12
+        self.assertIsInstance(self.line.open(path), hl.Link)
+        self.assertEqual(went, [("AA:BB:CC:00:00:01", 12)])
+
+    def test_other_trouble_is_not_asked_again(self):
+        self.answers = ["GDBus.Error:org.bluez.Error.Failed: br-connection-refused"]
+        with self.assertRaises(hl.Trouble):
+            self.line.open(CANS)
+        self.assertEqual(self.asked, 1)
+
+
+@unittest.skipUnless(SCREEN, "needs a screen")
 class Home(Settings):
     def setUp(self):
         super().setUp()
         import ui
         from pages.home import HomePage
-        self.went, self.said = [], []
+        self.went, self.said, self.jobs = [], [], []
         win = self.win = Gtk.Window()
         win.set_default_size(1180, 820)
         app = types.SimpleNamespace(win=win, page=lambda _p: None, open_page=self.went.append, say=self.said.append,
+                                    running=lambda: self.jobs, biggest=lambda: [("Firefox", 6 * 10**9)],
                                     vitals=types.SimpleNamespace(notes=[], full=False), space=types.SimpleNamespace(drives=[], low=[]))
         import space
         self.addCleanup(setattr, space, "notices", space.notices)
@@ -187,7 +272,8 @@ class Home(Settings):
         win.pages = {p: types.SimpleNamespace(title=p.title()) for p in ids}
         win.groups, win.hidden_pages, win.go = layout.load(ids), set(), self.went.append
         ui.install_css()
-        self.home = HomePage(app)
+        self.app, self.home = app, HomePage(app)
+        win.pages["home"] = self.home
         win.add(self.home.widget)
         self.home.fill()
         win.show_all()
@@ -199,21 +285,187 @@ class Home(Settings):
     def open_doors(self):
         return [k for k, (card, _t) in self.home.room.items() if card.get_visible()]
 
-    def test_one_door_at_a_time_and_it_is_remembered(self):
+    def test_starts_with_every_door_closed(self):
+        self.store["home_door"] = "devices"  # what older versions wrote down
+        self.home.fill()
+        self.assertEqual(self.open_doors(), [])
+
+    def test_one_door_at_a_time_and_it_stays_open(self):
         h = self.home
         self.assertEqual(self.open_doors(), [])
         h.door["devices"].clicked()
         self.assertEqual(self.open_doors(), ["devices"])
         tile = h.keyed["page:mouse"]
         h.door["system"].clicked()
-        self.assertEqual((self.open_doors(), self.store["home_door"]), (["system"], "system"))
+        self.assertEqual((self.open_doors(), h.open), (["system"], "system"))
         self.assertIs(h.keyed["page:mouse"], tile)  # shown and hidden, not made again
         h.fill()
         self.assertEqual(self.open_doors(), ["system"])
         h.door["system"].clicked()
-        self.assertEqual((self.open_doors(), self.store["home_door"]), ([], None))
+        self.assertEqual((self.open_doors(), h.open), ([], None))
         h.keyed["page:mouse"].clicked()
         self.assertEqual(self.went, ["mouse"])
+
+    def flow(self):
+        import gi.repository.Gtk as G
+        return next((w for w in self.home.ask.get_children() if isinstance(w, G.FlowBox)), None)
+
+    def test_questions_are_one_line_once_you_have_pins(self):
+        self.assertTrue(self.flow().get_visible())  # new here: all of them
+        hi.pin("drives")
+        self.home.fill()
+        self.assertFalse(self.flow().get_visible())
+        self.home.keyed["ask"].clicked()
+        self.assertTrue(self.flow().get_visible())
+        self.store["home_ask"] = False
+        self.home.fill()
+        self.assertIsNone(self.flow())
+
+    def test_your_own_folders(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.store["home_pins"] = ["dir:" + d, "dir:/media/me/Gone", "drives", "app:not-installed.desktop"]
+            opened = []
+            self.addCleanup(setattr, shelf, "open_folder", shelf.open_folder)
+            shelf.open_folder = lambda p: opened.append(p) or ""
+            self.home.fill()
+            items = self.home.shelf.items
+            self.assertEqual(list(items), ["dir:" + d, "dir:/media/me/Gone", "drives"])  # the app is skipped…
+            self.assertEqual(len(hi.pins()), 4)                                          # …not forgotten
+            self.assertTrue(until(lambda: items["dir:/media/me/Gone"].line.get_text() == "Not plugged in"))
+            self.assertFalse(items["dir:" + d].line.get_visible())
+            items["dir:" + d].btn.clicked()
+            self.assertTrue(until(lambda: opened == [d]))
+
+    def test_a_drive_comes_and_goes(self):
+        import drives
+        sh = self.home.shelf
+        self.usb = [{"name": "Movies", "path": "/media/me/Movies", "dev": "/dev/sdb1"}]
+        sh.look()
+        t = sh.usb["/dev/sdb1"]
+        self.assertTrue(until(lambda: t.line.get_text() == "5.0 GB free"))
+        self.addCleanup(setattr, drives, "eject_part", drives.eject_part)
+        drives.eject_part = lambda dev: (False, f"Couldn't unmount {dev}")
+        t.eject.clicked()
+        self.assertEqual((t.line.get_text(), t.eject.get_sensitive()), ("Ejecting…", False))
+        self.assertTrue(until(lambda: self.said[-1:] == ["Couldn't unmount /dev/sdb1"]))
+        self.assertTrue(until(lambda: t.line.get_text() == "5.0 GB free" and t.eject.get_sensitive()))
+        self.usb = []
+        sh.look()
+        self.assertEqual(sh.usb, {})
+
+    def test_phone_keys_reminds_you_until_you_pin_or_hide_it(self):
+        sh = self.home.shelf
+        self.assertIsNotNone(sh.phone)
+        hi.pin("keys")
+        self.home.fill()
+        self.assertIsNone(sh.phone)
+        self.assertIn("keys", sh.items)
+        hi.pin("keys")
+        self.store["home_keys"] = False
+        self.home.fill()
+        self.assertIsNone(sh.phone)
+
+    def test_volume_everywhere_at_once(self):
+        h = self.home
+        self.assertTrue(until(lambda: h.sound.state))
+        song = players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {})
+        h.music._show(song)
+        a, b = h.music.volume, h.strip.volume
+        self.assertEqual((a.slider.get_value(), b.slider.get_value()), (40, 40))
+        self.assertFalse(b.pick.get_visible())  # the music card has it
+        self.assertEqual([x for x in self.did if x[0] == "volume"], [])  # showing it isn't changing it
+        b.slider.set_value(55)
+        self.assertEqual(a.slider.get_value(), 55)
+        self.assertTrue(until(lambda: ("volume", 55) in self.did))
+        a.mute.clicked()
+        self.assertTrue(until(lambda: ("mute", True) in self.did))
+        a.slider.set_value(60)  # turning it up means you want to hear it
+        self.assertTrue(until(lambda: ("mute", False) in self.did))
+        h.music._show(None)
+        self.assertTrue(b.pick.get_visible())
+        next(i for i in b.menu.get_children() if "TV" in (i.get_label() or "")).activate()
+        self.assertTrue(until(lambda: ("to", "tv") in self.did))
+
+    def test_the_volume_keys_right_after_the_slider(self):
+        from pages import soundbox
+        self.addCleanup(setattr, soundbox, "TOUCHED", soundbox.TOUCHED)
+        soundbox.TOUCHED = 0.3
+        s = self.home.sound
+        self.assertTrue(until(lambda: s.state))
+        self.home.strip.volume.slider.set_value(70)
+        self.sound["pct"] = 20
+        s.refresh()
+        self.assertTrue(until(lambda: s.state["pct"] == 20 and self.home.strip.volume.slider.get_value() == 20, 3))
+
+    def test_no_sound_no_volume(self):
+        self.sound = None
+        self.home.sound.refresh()
+        self.assertTrue(until(lambda: not self.home.strip.volume.get_visible()))
+
+    def test_a_number_that_changes_keeps_its_button(self):
+        h, v = self.home, self.app.vitals
+        self.store["home_no_nag"] = True
+        v.notes = [(1, {"cpu_t": t}) for t in (95, 96, 97)]
+        h.refresh()
+        row = next(iter(h.rows.values()))
+        self.assertIn("97", row.title.get_text())
+        v.notes = [(1, {"cpu_t": t}) for t in (95, 96, 99)]
+        h.refresh()
+        self.assertIs(next(iter(h.rows.values())), row)
+        self.assertIn("99", row.title.get_text())
+        v.notes = []
+        h.refresh()
+        self.assertFalse(h.notes.get_visible())  # or it leaves a gap
+
+    def test_still_running(self):
+        h = self.home
+        self.assertFalse(h.busy.get_visible())
+        self.jobs = [("backups", ("Backup, 43% done", "This stops"))]
+        h._show_busy()
+        row = h.jobs["backups"]
+        self.assertEqual((row.what.get_text(), row.how.get_text(), row.bar.get_value()), ("Backup", "43% done", 0.43))
+        self.jobs = [("backups", ("Backup, 44% done", "This stops"))]
+        h._show_busy()
+        self.assertIs(h.jobs["backups"], row)
+        self.assertEqual(row.how.get_text(), "44% done")
+        self.jobs = [("wardrive", ("Wardriving", "The drive ends here"))]
+        h._show_busy()
+        self.assertEqual((list(h.jobs), h.jobs["wardrive"].how.get_text()), (["wardrive"], "Still running"))
+        self.jobs = []
+        h._show_busy()
+        self.assertFalse(h.busy.get_visible())
+
+    def test_someone_new_hears_hello_before_anything_scary(self):
+        h = self.home
+        self.store.update(home_new=True, home_since=int(time.time()))
+        h.refresh()
+        self.assertEqual((h.hi_card.get_visible(), h.notes.get_visible()), (True, False))
+        h._met()
+        self.assertEqual((h.hi_card.get_visible(), h.notes.get_visible()), (False, False))
+        self.store["home_since"] -= 4 * 86400
+        h.refresh()
+        self.assertTrue(h.notes.get_visible())  # the reminder does come
+
+    def test_gets_narrow_again(self):
+        """The music beside your devices used to be the narrowest the window could be."""
+        h = self.home
+        h.music._show(players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {}))
+        until(lambda: h.pair.get_orientation() == Gtk.Orientation.HORIZONTAL)
+        self.assertLess(h.widget.get_preferred_width()[0], 900)
+        self.win.resize(900, 820)
+        self.assertTrue(until(lambda: self.win.get_size()[0] == 900 and h.pair.get_orientation() == Gtk.Orientation.VERTICAL))
+        until(lambda: False, 0.1)
+        self.assertLessEqual(h.body.get_preferred_width()[0], 900)
+
+    def test_bigger_only_when_all_of_it_fits(self):
+        h = self.home
+        h._size = (1900, 1400)
+        h._arrange()
+        self.assertTrue(h.tall)
+        h._size = (1900, 560)
+        h._arrange()
+        self.assertFalse(h.tall)
 
     def test_pins_and_questions_both_show_and_focus_stays(self):
         h = self.home
@@ -224,7 +476,7 @@ class Home(Settings):
         h.fill()
         self.assertIs(self.win.get_focus(), h.keyed["page:drives"])
         self.assertIn("pin:drives", h.keyed)
-        self.assertEqual(len(h.quick.get_children()), 3)  # the pins, a heading, the questions
+        self.assertTrue(h.shelf.tiles.get_visible() and h.ask.get_visible())
 
     def test_music_beside_the_devices_when_it_fits(self):
         import ui
@@ -241,6 +493,15 @@ class Home(Settings):
             self.assertLessEqual(h.pair.get_preferred_width()[0], room)
         h.music._show(None)
         self.assertTrue(until(lambda: not across()))  # by itself
+
+    def test_the_line_of_the_day_swaps(self):
+        h = self.home
+        self.assertFalse(h.say.get_text().startswith("“"))
+        h.say_btn.clicked()
+        self.assertTrue(h.say.get_text().startswith("“"))
+        self.assertTrue(self.store["home_sharp"])
+        h.say_btn.clicked()
+        self.assertFalse(h.say.get_text().startswith("“"))
 
     def test_hello(self):
         self.assertTrue(self.home.hello.get_text().startswith("Good "))

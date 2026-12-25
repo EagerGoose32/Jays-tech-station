@@ -2,6 +2,30 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.33.0
+- **Home is a hub for your whole PC now.** Keep your own **folders and apps** at the top, next to your pinned pages: press **＋ Add**. Right-click one to move it or take it off. You put them there yourself, and nothing is written down about what you open
+- **USB drives and sticks** show up there by themselves, with the space that's left and an **Eject** button
+- **Volume and brightness** in one slim card, with night light. The Now playing card has the volume too, and a button to send the sound somewhere else
+- **Screen moods:** Movie, Night, Gaming and Quiet, plus your own presets from the Display page. Press one again and everything goes back to how it was. Movie also keeps the screen awake
+- **Still running:** a backup, a recording or a drive job gets a quiet line on Home while it runs
+- **Phone Keys** has a spot on Home that says if your phone is connected
+- **The line of the day can be sharp instead of kind:** Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing your ground and seeing through people. Click the line to swap, or use the switch in Settings
+- When memory runs out, Home says **which app has the most of it**
+- **Warmer:** a second glow low on the page, and the light follows the time of day. On a big window the album cover and the categories grow
+- **The search box finds your apps too**, and Enter opens them
+- New here? Home says hello first, and leaves the talk about backups for a few days later. "What do you need?" is one line once you've pinned something yourself
+- Alt+1 to Alt+5 open the categories
+- **Album covers from the web are off until you turn them on** (Spotify and other streamers; covers on your PC always work). The Now playing card has a button for it
+- Every new piece has its own switch in Settings → Home & page list
+- Fixed: **a pink line stayed around whatever you clicked.** It's there to find your way with the keyboard, and now goes away when you use the mouse
+- Fixed: **"br-connection-not-supported" when changing noise control.** Headphones hide their settings while another app has them. Tech Station now asks again, tries where they were last time, explains it in plain words, and always offers "Try again". Just opening Home doesn't complain any more
+- Fixed: **volume sliders on the Audio page did nothing with the arrow keys or a controller**
+- Fixed: with music playing, **the window couldn't be made narrower** than about 1140 pixels
+- Fixed: a category you left open came back open below the edge of a small window, and looked broken. Home starts with all of them closed now
+- Fixed: a notice with a number in it was made again every time the number changed, so its button could vanish under you
+- Fixed: one or two pinned pages took up half the window each, a double gap above the music, and a dashed line at the bottom edge
+- Fixed: ejecting a drive froze the window until it was done
+
 ## 3.32.0
 - **Control Tech Station with a game controller.** Press any button while its window is in front and a ring shows where you are. D-pad or left stick to move, ✕ to open, ○ to go back, L1 / R1 for tabs, right stick to scroll. On Home, □ pins a page and △ plays or pauses your music. The bar at the bottom says what the buttons do, with the letters that are on your controller
 - Sliders and numbers: ✕ to take hold, left and right to change, ✕ when you're done. Lists open in a bigger one that's easy to walk through

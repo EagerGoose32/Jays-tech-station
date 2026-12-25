@@ -2,7 +2,7 @@
 Works through pactl, which PipeWire answers on modern Linux."""
 import glob
 import json
-import re
+import time
 
 from gi.repository import GLib, Gtk, Pango
 
@@ -10,57 +10,12 @@ import audiocodec as ac
 import eqapps
 import sysutil as su
 import ui
+import volume
+from volume import default, nice, pj, unused_port, vol_pct
 
 PICK = "pick"  # the "Another app…" line in the list
+TOUCHED = 1.5  # seconds you have a slider to yourself after moving it: what we read meanwhile is older than what you did
 STATES = {"RUNNING": "Playing", "IDLE": "Ready", "SUSPENDED": "Ready"}
-
-
-def pj(kind):
-    rc, out, _ = su.run(["pactl", "-f", "json", "list", kind], timeout=5)
-    try:
-        return json.loads(out) if rc == 0 else []
-    except ValueError:
-        return []
-
-
-def default(kind):
-    rc, out, _ = su.run(["pactl", f"get-default-{kind}"], timeout=4)
-    return out.strip()
-
-
-def vol_pct(obj):
-    v = obj.get("volume") or {}
-    vals = []
-    for ch in v.values():
-        try:
-            vals.append(int(str(ch.get("value_percent", "0")).rstrip("%")))
-        except ValueError:
-            pass
-    return max(vals) if vals else 0
-
-
-def nice(o):
-    d = o.get("description") or o.get("name", "")
-    n = o.get("name", "")
-    if n.startswith("bluez_"):
-        return d, "🎧"
-    if "hdmi" in n and "pci-0000_01_00" in n:
-        return "TV / monitor (HDMI)", "📺"
-    if re.search(r"HDMI / DisplayPort \d", d):
-        return d.replace("Comet Lake PCH cAVS ", "Intel "), "🖥"
-    if n in eqapps.SINKS:
-        return eqapps.SINKS[n].name.removesuffix(" Effects") + " effects", "✨"
-    if n.endswith("sofhdadsp__sink") or "Speaker" in d:
-        return "Laptop speakers / headphone jack", "🔊"
-    if "source" in n and "sofhdadsp" in n:
-        return ("Laptop microphone" if "_6__" in n else "Headset mic (jack)"), "🎙"
-    return d.replace("Comet Lake PCH cAVS ", ""), "🔈"
-
-
-def unused_port(s, dsink):
-    """An HDMI/DisplayPort output with nothing on it (laptops list several)."""
-    return bool(re.search(r"HDMI / DisplayPort \d", s.get("description", ""))
-                and s.get("state") == "SUSPENDED" and s["name"] != dsink)
 
 
 def one_line(text, *classes):
@@ -84,7 +39,8 @@ class AudioPage(ui.Page):
         self.show_all_ports = False
         self._sig = None
         self._csig = None
-        self._dragging = False
+        self._dragging, self._filling = False, False
+        self.levels = {}  # {(the pactl command, which one): (its slider, its mute button)}
 
         c, self.out_box = ui.card("Output")
         self.body.pack_start(c, False, False, 0)
@@ -119,12 +75,12 @@ class AudioPage(ui.Page):
         if csig != self._csig:
             self._csig = csig
             self._fill_codecs(shown, cards)
-        sig = json.dumps([[(s["name"], vol_pct(s), s.get("mute"), s.get("state")) for s in sinks],
-                          [(i["index"], vol_pct(i), i.get("mute"), i.get("sink")) for i in inputs],
-                          [(s["name"], vol_pct(s), s.get("mute")) for s in sources], dsink, dsrc, self.show_all_ports])
-        if sig == self._sig:
-            return
-        self._sig = sig
+        sig = json.dumps([[(s["name"], s.get("state")) for s in sinks], [(i["index"], i.get("sink")) for i in inputs],
+                          [s["name"] for s in sources], dsink, dsrc, self.show_all_ports])
+        if sig == self._sig:  # the same things, so only how loud they are: the slider you're on stays where it is
+            return self._show_levels([("sink", s["name"], s) for s in sinks] + [("source", s["name"], s) for s in sources] +
+                                     [("sink-input", i["index"], i) for i in inputs])
+        self._sig, self.levels = sig, {}
         self._fill_outputs(sinks, dsink)
         self._fill_apps(inputs, sinks, dsink)
         self._fill_inputs(sources, dsrc)
@@ -133,29 +89,50 @@ class AudioPage(ui.Page):
         for ch in box.get_children()[keep:]:
             box.remove(ch)
 
-    def _vol(self, cmd, target, pct):
-        su.run(["pactl", cmd, str(target), f"{int(pct)}%"])
+    def _show_levels(self, things):
+        self._filling = True
+        for kind, which, o in things:
+            s, m = self.levels.get((kind, which), (None, None))
+            if s is None:
+                continue
+            if time.monotonic() - s.touched > TOUCHED and round(s.get_value()) != vol_pct(o):
+                s.set_value(vol_pct(o))
+            if m.get_active() != bool(o.get("mute")):
+                m.set_active(bool(o.get("mute")))
+        self._filling = False
 
-    def _slider(self, val, on_set):
-        s = ui.slider(val, 0, 150, 1, None, width=240)
+    def _slider(self, o, kind, which):
+        """How loud one thing is. It follows the mouse, the arrow keys and a controller."""
+        s = ui.slider(vol_pct(o), 0, 150, 1, None, width=240)
         s.add_mark(100, Gtk.PositionType.BOTTOM, None)
-        s.connect("button-press-event", lambda *_: (setattr(self, "_dragging", True), False)[1])
+        s.touched = 0
+        send = su.Latest(lambda v: su.run(["pactl", f"set-{kind}-volume", str(which), f"{int(v)}%"]))
 
-        def release(*_):
-            self._dragging = False
-            on_set(s.get_value())
-            return False
-        s.connect("button-release-event", release)
-        s.connect("value-changed", lambda w: self._dragging and on_set(w.get_value()))
+        def moved(w):
+            if not self._filling:
+                w.touched = time.monotonic()
+                send(w.get_value())
+        s.connect("value-changed", moved)
+        s.connect("button-press-event", lambda *_: (setattr(self, "_dragging", True), False)[1])
+        s.connect("button-release-event", lambda *_: (setattr(self, "_dragging", False), False)[1])
         return s
 
-    def _mute(self, obj, cmd, target, icons="🔇🔈"):
-        m = Gtk.ToggleButton(label=icons[0] if obj.get("mute") else icons[1])
-        m.set_active(bool(obj.get("mute")))
+    def _mute(self, o, kind, which, icons="🔇🔈"):
+        m = Gtk.ToggleButton()
+        m.set_active(bool(o.get("mute")))
+
+        def show(w):
+            w.set_label(icons[0] if w.get_active() else icons[1])
+            w.set_tooltip_text("Unmute" if w.get_active() else "Mute")
+        show(m)
         m.set_size_request(46, -1)  # emoji widths differ; this keeps the sliders lined up
-        m.set_tooltip_text("Unmute" if obj.get("mute") else "Mute")
-        m.connect("toggled", lambda _w: su.run(["pactl", cmd, str(target), "toggle"]))
+        m.connect("toggled", show)
+        m.connect("toggled", lambda w: self._filling or su.run(["pactl", f"set-{kind}-mute", str(which), "1" if w.get_active() else "0"]))
         return m
+
+    def _level(self, o, kind, which, icons="🔇🔈"):
+        s, m = self.levels[(kind, which)] = self._slider(o, kind, which), self._mute(o, kind, which, icons)
+        return s, m
 
     def _icon(self, emoji):
         l = ui.label(emoji, "h", x=0.5)
@@ -176,8 +153,9 @@ class AudioPage(ui.Page):
         row.pack_start(rb, False, False, 0)
         row.pack_start(self._icon(icon), False, False, 0)
         row.pack_start(names, True, True, 0)
-        row.pack_end(self._mute(s, f"set-{kind}-mute", n, "🔇🔈" if kind == "sink" else "🚫🎙"), False, False, 0)
-        row.pack_end(self._slider(vol_pct(s), lambda v: self._vol(f"set-{kind}-volume", n, v)), False, False, 0)
+        slider, mute = self._level(s, kind, n, "🔇🔈" if kind == "sink" else "🚫🎙")
+        row.pack_end(mute, False, False, 0)
+        row.pack_end(slider, False, False, 0)
         return row, group or rb
 
     def _fill_outputs(self, sinks, dsink):
@@ -203,12 +181,7 @@ class AudioPage(ui.Page):
         b.show_all()
 
     def set_default_sink(self, name):
-        su.run(["pactl", "set-default-sink", name])
-        # move apps that were on a real device; leave ones going through an effects app alone
-        for i in pj("sink-inputs"):
-            sinks = {s["index"]: s["name"] for s in pj("sinks")}
-            if sinks.get(i.get("sink")) not in eqapps.SINKS:
-                su.run(["pactl", "move-sink-input", str(i["index"]), name])
+        volume.send_to(name)
         self.status(f"Sound now goes to {nice({'name': name, 'description': name})[0]}.")
         self._sig = None
         self.refresh()
@@ -231,9 +204,9 @@ class AudioPage(ui.Page):
             where = ui.combo(opts, str(i.get("sink")),
                              lambda v, idx=i["index"]: su.run(["pactl", "move-sink-input", str(idx), v]))
             row.pack_end(where, False, False, 0)
-            row.pack_end(self._mute(i, "set-sink-input-mute", i["index"]), False, False, 0)
-            row.pack_end(self._slider(vol_pct(i), lambda v, idx=i["index"]: self._vol("set-sink-input-volume", idx, v)),
-                         False, False, 0)
+            slider, mute = self._level(i, "sink-input", i["index"])
+            row.pack_end(mute, False, False, 0)
+            row.pack_end(slider, False, False, 0)
             b.pack_start(row, False, False, 0)
         b.show_all()
 

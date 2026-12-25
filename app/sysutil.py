@@ -127,6 +127,32 @@ def background(work, done=None):
     threading.Thread(target=go, daemon=True).start()
 
 
+class Latest:
+    """For sliders: work(value) in the background, one at a time. Move it again meanwhile and only where it ended up counts."""
+
+    def __init__(self, work, done=None):
+        self.work, self.done, self.busy, self.next = work, done, False, []
+
+    def __call__(self, value):
+        self.next = [value]
+        self._go()
+
+    def _go(self):
+        if self.busy or not self.next:
+            return
+        self.busy, value = True, self.next.pop()
+
+        def done(r):
+            self.busy = False
+            if isinstance(r, Exception):
+                print("slider:", r)
+            if self.next:
+                self._go()
+            elif self.done:
+                self.done(r)
+        background(lambda: self.work(value), done)
+
+
 def everyday_on():
     """Did you switch off password prompts for everyday settings?"""
     return read(EVERYDAY_FOR) == getpass.getuser() and os.path.exists(EVERYDAY_HELPER)

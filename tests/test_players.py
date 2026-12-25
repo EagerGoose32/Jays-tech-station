@@ -121,8 +121,9 @@ class Covers(unittest.TestCase):
                 import io
                 return io.BytesIO(DOT)
         with mock.patch.object(privacy.urllib.request, "build_opener", lambda *_a: Opener()):
+            self.conf = {"net_covers": True}
             self.assertEqual(pl.cover("https://i.example/1"), DOT)
-            for shut in ({"net_covers": False}, {"net_mode": "off"}):
+            for shut in ({}, {"net_covers": True, "net_mode": "off"}):  # ({}: off until you say so)
                 self.conf = shut
                 self.assertIsNone(pl.cover("https://i.example/2"))
         self.assertEqual(went, ["https://i.example/1"])

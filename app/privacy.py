@@ -25,7 +25,7 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
              "it's only asked for once.", "net_maps", True),
     "covers": ("Album covers on Home", "Wherever your music player says the cover is, like Spotify",
                "Which cover, while Home is open and a player that streams is playing. Most players keep the cover on this PC, "
-               "and then nothing goes out. Covers aren't saved.", "net_covers", True),
+               "and then nothing goes out. Covers aren't saved.", "net_covers", False),
     "weather": ("Weather on Home", "MET Norway", "Where you are to within about 5 miles, about twice an hour while Home is open.",
                 "home_weather", False),
     "updates": ("Look for updates every day", "GitHub", "Nothing about you or this PC.", "update_check", False),
