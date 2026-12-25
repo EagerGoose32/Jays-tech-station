@@ -153,6 +153,9 @@ class SettingsPage(ui.Page):
         self.sw_near = ui.switch(su.conf_get("home_devices", True), lambda v: self._home("home_devices", v))
         x.pack_start(ui.setting_row("Connected devices", self.sw_near, "Your Bluetooth things at the top of Home, with noise control "
                                     "for headphones that have a driver."), False, False, 0)
+        self.sw_glow = ui.switch(su.conf_get("home_glow", True), lambda v: self._home("home_glow", v))
+        x.pack_start(ui.setting_row("The cover lights the room", self.sw_glow, "While music plays, Home glows in the colors of the album "
+                                    "cover."), False, False, 0)
         self.sw_volume = ui.switch(su.conf_get("home_volume", True), lambda v: self._home("home_volume", v))
         x.pack_start(ui.setting_row("Volume with the music", self.sw_volume, "A slider and where the sound goes, on the Now playing "
                                     "card."), False, False, 0)

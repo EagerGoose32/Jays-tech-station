@@ -1,5 +1,6 @@
 """What's playing, at the top of Home: the cover, the song, who it's by and the album, with back, pause and next. Only there
 while a player is open."""
+import colorsys
 import math
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
@@ -18,6 +19,7 @@ SETTLE = 200       # ms: a new song comes as several changes in a row
 GLOW = 0.42        # how strongly the cover shines through the card, at most
 BASE = (31, 24, 27)  # the card without it, the same as .card
 BRIGHTEST = 52     # of 255: any lighter and the small text gets hard to read
+SLICES, GREY = 24, 0.012  # hues we tell apart, and how little color still counts as black and white
 MOST = 50e6        # pixels in a cover before we refuse to open it
 
 
@@ -58,6 +60,29 @@ def glow(pix):
                 for y in range(48) for i in range(y * row, y * row + 48 * n, n))
     dark = 0.2126 * BASE[0] + 0.7152 * BASE[1] + 0.0722 * BASE[2]
     return pix, min(GLOW, (BRIGHTEST - dark) / max(1, light - dark)) if light > dark else GLOW
+
+
+def tint(pix):
+    """The cover's two strongest colors as [(r, g, b), (r, g, b)], or None if it's black and white. Only the color itself counts,
+    not how light it is: a lamp in that color is always as bright, so what's written over it stays easy to read."""
+    pix = pix.scale_simple(24, 24, GdkPixbuf.InterpType.BILINEAR)
+    px, row, n = pix.get_pixels(), pix.get_rowstride(), pix.get_n_channels()
+    much, strong = [0.0] * SLICES, [0.0] * SLICES  # by hue, all the way round
+    for y in range(24):
+        for i in range(y * row, y * row + 24 * n, n):
+            h, s, v = colorsys.rgb_to_hsv(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255)
+            w = s * s * v
+            much[int(h * SLICES) % SLICES] += w
+            strong[int(h * SLICES) % SLICES] += w * s
+    if sum(much) < 24 * 24 * GREY:
+        return None
+
+    def lamp(k):
+        return tuple(round(c * 255) for c in colorsys.hsv_to_rgb((k + 0.5) / SLICES, min(0.8, max(0.45, strong[k] / much[k])), 1))
+    first = max(range(SLICES), key=much.__getitem__)
+    far = [k for k in range(SLICES) if min((k - first) % SLICES, (first - k) % SLICES) > SLICES // 8]
+    second = max(far, key=much.__getitem__)
+    return [lamp(first), lamp(second if much[second] > much[first] * 0.12 else first)]
 
 
 def rounded(cr, w, h, r):
@@ -113,9 +138,10 @@ class Cover(Gtk.DrawingArea):
 
 
 class PlayerBox:
-    def __init__(self, app, moved=lambda: None, sound=None):
-        """moved() is called when the card comes or goes, so Home can share out the space again."""
-        self.app, self.on, self.now, self.moved = app, False, None, moved
+    def __init__(self, app, moved=lambda: None, sound=None, tinted=lambda _c: None):
+        """tinted(two colors or None) is called when another cover shows, so the room can follow. moved() is called when the card comes or goes, so Home can share out the space again."""
+        self.app, self.on, self.now, self.moved, self.tinted = app, False, None, moved, tinted
+        self.colors = None
         self.chooser, self.watch = pl.Chooser(), pl.Watcher(self._changed)
         self._due = self._tick = 0
         self._loading = self._again = False
@@ -198,6 +224,8 @@ class PlayerBox:
     def _wear(self, pix):
         """Put this cover on, or None for the note."""
         self.shine = glow(pix) if pix is not None else None
+        self.colors = tint(pix) if pix is not None else None
+        self.tinted(self.colors)
         self.cover.set(pix)
         self.widget.queue_draw()
 
@@ -262,6 +290,7 @@ class PlayerBox:
         if self.widget.get_visible() != (p is not None):
             self.widget.set_visible(p is not None)
             self.moved()
+            self.tinted(self.colors if p is not None else None)
         if p is not None:
             t, playing = p["track"], p["playing"]
             put(self.where, ("NOW PLAYING" if playing else "PAUSED") + " · " + p["app"].upper())

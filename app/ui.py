@@ -44,7 +44,7 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .h1 { font-weight: bold; font-size: 150%; }
 .hello { font-weight: bold; font-size: 190%; }
 .song { font-weight: bold; font-size: 150%; }
-.lamp { padding: 26px 30px 30px 30px; }
+.lamp { padding: 26px 30px 30px 30px; transition: background-image 900ms ease; }
 /* two lamps: one by the hello, one low on the other side in your accent color. The first follows the time of day */
 .lamp.evening { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 150, 90, 0.17), rgba(255, 120, 90, 0.07) 50%, rgba(255, 110, 90, 0)),
   radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.11), rgba(229, 72, 77, 0.04) 55%, rgba(229, 72, 77, 0)); }
@@ -185,6 +185,15 @@ ACCENTS = {
 SIZES = {"small": ("Small", "9pt"), "normal": ("Normal", None), "large": ("Large", "11.5pt"),
          "larger": ("Larger", "13pt")}
 _providers = []
+
+
+def lamps(one, two):
+    """Home's two lamps in other colors, a little stronger than the usual ones."""
+    glow = lambda c, *much: [f"rgba({c[0]}, {c[1]}, {c[2]}, {a})" for a in much]  # noqa: E731
+    a, b, c = glow(one, 0.2, 0.085, 0)
+    d, e, f = glow(two, 0.15, 0.055, 0)
+    return (f".lamp {{ background-image: radial-gradient(1200px 600px at 20% 0px, {a}, {b} 50%, {c}), "
+            f"radial-gradient(1100px 640px at 86% 100%, {d}, {e} 55%, {f}); }}").encode()
 
 
 def themed_css():

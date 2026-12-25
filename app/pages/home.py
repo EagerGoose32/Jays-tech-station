@@ -55,6 +55,9 @@ class HomePage(ui.Page):
         self.hello.set_ellipsize(Pango.EllipsizeMode.END)
         head = ui.vbox(self.hello, self.say_btn, self.live, gap=3)
         ui.cls(self.body, "lamp").set_spacing(22)
+        self.light = Gtk.CssProvider()  # the lamps in the cover's colors, while there's music. Empty: the time of day
+        self.body.get_style_context().add_provider(self.light, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        self._lit = None
         self.weather = WeatherBox(app)
         self.shelf = Shelf(app, self._rearrange)
         edit = ui.button("✎  Edit home", lambda: self.app.win.set_editing(True), tip="Move, rename, hide or pin pages")
@@ -67,7 +70,7 @@ class HomePage(ui.Page):
             self.body.pack_start(box, False, False, 0)
         # the music and your devices: side by side if both are there and fit, or else one above the other
         self.sound = Sound(app)
-        self.music, self.devices = PlayerBox(app, self._music_moved, self.sound), DeviceBox(app, self._rearrange)
+        self.music, self.devices = PlayerBox(app, self._music_moved, self.sound, self._tint), DeviceBox(app, self._rearrange)
         self.pair = ui.hideable(Gtk.Box(spacing=16))
         self.pair.pack_start(self.music.widget, True, True, 0)
         self.pair.pack_start(self.devices.widget, True, True, 0)
@@ -117,6 +120,13 @@ class HomePage(ui.Page):
         """The sound changed: is there anything in the strip now, and who gets to say where the sound goes?"""
         self.strip.settle()
         self._music_moved()
+
+    def _tint(self, colors):
+        """The room takes on the cover's colors."""
+        colors = colors if su.conf_get("home_glow", True) else None
+        if colors != self._lit:
+            self._lit = colors
+            self.light.load_from_data(ui.lamps(*colors) if colors else b"")
 
     def _music_moved(self):
         there = self.music.widget.get_visible()
@@ -349,6 +359,7 @@ class HomePage(ui.Page):
                 self.doors.put(self._door(g, icon, line))
                 self.rooms.pack_start(self._room(win, g, pages), False, False, 0)
         self.doors.show_all()
+        self._tint(self.music.colors if self.music.now else None)
         self.strip.refresh()
         self._music_moved()
         self._arrange()

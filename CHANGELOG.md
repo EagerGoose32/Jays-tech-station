@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.34.0
+- **The album cover lights the room.** While music plays, Home glows in the cover's two strongest colors and fades over to the next one. Black and white covers get the usual warm lamp. Don't want it? Settings → **The cover lights the room**
+
 ## 3.33.0
 - **Home is a hub for your whole PC now.** Keep your own **folders and apps** at the top, next to your pinned pages: press **＋ Add**. Right-click one to move it or take it off. You put them there yourself, and nothing is written down about what you open
 - **USB drives and sticks** show up there by themselves, with the space that's left and an **Eject** button
