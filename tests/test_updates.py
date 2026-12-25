@@ -98,6 +98,34 @@ class Updating(Home):
         code, out = self.sh(up.command())
         self.assertEqual((code, self.installed()), (0, "v2 --yes"), out)
 
+    def test_a_branch_you_tried_goes_back_to_main(self):
+        """Pulling that branch says "Already up to date", installs the same version, and offers the update again. Forever."""
+        for name, how in (("whole", ""), ("only that branch", "--single-branch"), ("shallow", "--depth 1")):
+            with self.subTest(name):
+                self.sh("""rm -f installed; cd work; git branch -f try HEAD~1; git push -qf ../hub.git try""")
+                code, out = self.sh(f"rm -rf tried; git clone -q {how} -b try file://$PWD/hub.git tried")
+                self.assertEqual(code, 0, out)
+                su.conf_set("source_dir", self.home + "/tried")
+                code, out = self.sh(up.command())
+                self.assertEqual((code, self.installed()), (0, "v2 --yes"), out)
+                self.assertEqual(self.sh("cd tried; git branch --show-current; cat app")[1], "main\nb\n")
+                # and from then on it's like any other folder, by hand too
+                self.assertEqual(self.sh("cd tried && git pull -q --ff-only")[0], 0)
+
+    def test_a_branch_thats_gone_from_github(self):
+        self.sh("cd work; git push -q ../hub.git HEAD~1:refs/heads/try; cd ..; git clone -q -b try hub.git tried; git -C hub.git branch -D try")
+        su.conf_set("source_dir", self.home + "/tried")
+        code, out = self.sh(up.command())
+        self.assertEqual((code, self.installed()), (0, "v2 --yes"), out)
+
+    def test_your_own_commits_are_kept(self):
+        su.conf_set("source_dir", self.home + "/my folder")
+        self.sh("cd 'my folder'; echo mine > app; git commit -qam mine")
+        code, out = self.sh(up.command())
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(self.installed())
+        self.assertEqual(self.sh("cd 'my folder'; git log -1 --format=%s")[1], "mine\n")
+
     def test_zip_folder_gets_a_clone_beside_it(self):
         self.sh("mkdir jays-tech-station; cp work/install.sh jays-tech-station/; echo mine > jays-tech-station/note")
         self.assertEqual(up.source(), self.home + "/jays-tech-station")

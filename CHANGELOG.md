@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.36.1
+- Fixed **Update now** going round in circles: if you once installed a test version, it kept installing that same one and kept saying there's an update. Updating always gets the newest release now, and still never touches changes of your own
+
 ## 3.36.0
 - **Two new tabs next to Home: Media and Lab**
 - **Media** is the comfy one: what's playing with a big cover, six albums from your own shelf, and the players, drives and films you have to watch with. **Dim the lights** (F11) fills the whole screen with the cover, the song and a clock. Any key brings the lights back, and space and the arrows still work the music
