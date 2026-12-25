@@ -257,7 +257,7 @@ def full_css(wide):
     return f"""
 .full headerbar {{ padding: {px(3)}px {px(14)}px; }}
 .full .foot {{ background: rgba(26, 19, 22, 0.94); border: none; border-radius: {px(12)}px; margin: 0 {px(14)}px {px(10)}px {px(14)}px; }}
-.full .page {{ padding-left: {edge}px; padding-right: {edge}px; }}
+.full .page {{ padding-left: {edge}px; padding-right: {edge}px; padding-bottom: {px(56)}px; }}
 .full .page.lamp {{ padding-left: {px(30)}px; padding-right: {px(30)}px; }}
 .full .page-top {{ padding-left: {edge}px; padding-right: {edge}px; }}
 """.encode()
@@ -312,6 +312,7 @@ RING = b"""
 .pad-held { box-shadow: 0 0 0 3px #ffffff, 0 0 18px 4px rgba(229, 72, 77, 0.8); }
 row.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
 treeview.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
+.pad-glide, row.pad-glide, treeview.pad-glide { box-shadow: none; }  /* the one from glide.py is on it */
 """
 
 
