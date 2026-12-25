@@ -142,6 +142,8 @@ class PlayerBox:
         """tinted(two colors or None) is called when another cover shows, so the room can follow. moved() is called when the card comes or goes, so Home can share out the space again."""
         self.app, self.on, self.now, self.moved, self.tinted = app, False, None, moved, tinted
         self.colors = None
+        self.turn = self.step_aside
+        self.asked = self.aside = False  # do we know yet whether anything plays, and is the album shelf in our place for now?
         self.chooser, self.watch = pl.Chooser(), pl.Watcher(self._changed)
         self._due = self._tick = 0
         self._loading = self._again = False
@@ -180,8 +182,13 @@ class PlayerBox:
         self.online.set_margin_start(-8)
         keys.set_margin_top(4)
         ui.cls(keys, "keys")
+        self.flip = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Pick another album from your music folder")
+        self.flip.add(ui.hbox(ui.Icon("disc-3", 15), ui.label("Albums", "small"), gap=6))
+        self.flip.connect("clicked", lambda *_: self.turn(True))
+        ui.hideable(ui.cls(self.flip, "quiet"))
         top = Gtk.Box(spacing=12)
         top.pack_start(self.where, True, True, 0)
+        top.pack_end(self.flip, False, False, 0)
         if sound:
             top.pack_end(self.volume.pick, False, False, 0)
         text = ui.vbox(top, self.title, self.artist, self.album, self.online, self.time, keys, gap=2)
@@ -192,6 +199,12 @@ class PlayerBox:
         self.shine = None  # (the blurry cover, how strongly)
         row.connect("draw", self._paint)
         self.widget = ui.hideable(ui.cls(row, "card", "song-card"))
+
+    def step_aside(self, on):
+        """Make room for the album shelf, or come back."""
+        self.aside = on
+        self._show(self.now)
+        self.moved()
 
     def fit(self, room):
         """The volume slider gives way first when the card gets narrow."""
@@ -243,7 +256,9 @@ class PlayerBox:
         self.on = True
         if not su.conf_get("home_music", True):
             self.watch.stop()
-            return self._show(None)
+            self.asked = True
+            self._show(None)
+            return self.moved()
         try:
             self.watch.start()
         except GLib.Error as e:
@@ -278,17 +293,23 @@ class PlayerBox:
 
     def _got(self, all_):
         self._loading = False
+        first, self.asked = not self.asked, True
         if self.on:
             self._show(None if isinstance(all_, Exception) or not su.conf_get("home_music", True) else self.chooser.pick(all_))
+        if first:
+            self.moved()
         if self._again:
             self._again = False
             self._changed()
 
     # ------------------------------------------------------------ drawing
     def _show(self, p):
-        self.now = p
-        if self.widget.get_visible() != (p is not None):
-            self.widget.set_visible(p is not None)
+        had, self.now = self.now is not None, p
+        if p is None:
+            self.aside = False
+        show = p is not None and not self.aside
+        if self.widget.get_visible() != show or had != (p is not None):
+            self.widget.set_visible(show)
             self.moved()
             self.tinted(self.colors if p is not None else None)
         if p is not None:

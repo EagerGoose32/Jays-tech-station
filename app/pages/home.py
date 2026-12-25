@@ -1,4 +1,4 @@
-"""Home: what's playing, what's connected, volume and screen, the pages, folders and apps you keep here, common problems, and a door
+"""Home: what's playing (or a few of your albums), what's connected, volume and screen, the pages, folders and apps you keep here, common problems, and a door
 to every category. A line at the top when something needs a look or is still running."""
 import platform
 import re
@@ -15,6 +15,7 @@ import space
 import sysutil as su
 import trouble
 import ui
+from pages.albumbox import AlbumBox
 from pages.devicebox import DeviceBox, put
 from pages.healthtabs import MARKS
 from pages.playerbox import BIG, COVER, PlayerBox
@@ -71,8 +72,12 @@ class HomePage(ui.Page):
         # the music and your devices: side by side if both are there and fit, or else one above the other
         self.sound = Sound(app)
         self.music, self.devices = PlayerBox(app, self._music_moved, self.sound, self._tint), DeviceBox(app, self._rearrange)
+        self.albums = AlbumBox(app, self._rearrange, lambda: self._turn(False))  # in the music's place when it's quiet
+        self.albums.played = lambda: self._turn(False)
+        self.music.turn = self._turn
         self.pair = ui.hideable(Gtk.Box(spacing=16))
         self.pair.pack_start(self.music.widget, True, True, 0)
+        self.pair.pack_start(self.albums.widget, True, True, 0)
         self.pair.pack_start(self.devices.widget, True, True, 0)
         self.body.pack_start(self.pair, False, False, 0)
         self.strip = Strip(app, self.sound)
@@ -97,7 +102,7 @@ class HomePage(ui.Page):
     # ------------------------------------------------------------ when it shows
     def shown(self):
         super().shown()
-        for part in (self.sound, self.music, self.devices, self.strip, self.shelf):
+        for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf):
             part.shown()
         self._show_busy()
         if not self._busy_src:
@@ -111,7 +116,7 @@ class HomePage(ui.Page):
         if self._busy_src:
             GLib.source_remove(self._busy_src)
             self._busy_src = 0
-        for part in (self.sound, self.music, self.devices, self.strip, self.shelf):
+        for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf):
             part.hidden()
 
     shutdown = hidden
@@ -128,10 +133,19 @@ class HomePage(ui.Page):
             self._lit = colors
             self.light.load_from_data(ui.lamps(*colors) if colors else b"")
 
+    def _turn(self, to_albums):
+        """Turn the music card over: the song on one side, your albums on the other. The keyboard and the controller go along."""
+        self.albums.land = to_albums  # it may still have to look for them
+        self.music.step_aside(to_albums)
+        if not to_albums and self.music.flip.get_mapped():
+            self.music.flip.grab_focus()
+
     def _music_moved(self):
         there = self.music.widget.get_visible()
         self.music.volume.set_visible(bool(self.sound.state) and su.conf_get("home_volume", True))
         self.strip.volume.show_pick(not (there and self.music.volume.get_visible()))
+        self.music.flip.set_visible(su.conf_get("home_albums", True))
+        self.albums.want(self.music.asked and not there, self.music.now is not None)
         self._rearrange()
 
     def _health(self):
@@ -321,16 +335,18 @@ class HomePage(ui.Page):
 
     def _arrange_pair(self, room):
         side = self.devices.least()
-        music, devices = self.music.widget.get_visible(), self.devices.widget.get_visible()
-        self.pair.set_visible(music or devices)
+        music, albums, devices = (x.widget.get_visible() for x in (self.music, self.albums, self.devices))
+        self.pair.set_visible(music or albums or devices)
         song = room - side - self.pair.get_spacing()  # what's left for the music
         self.music.fit(song)
-        beside = music and devices and song >= max(ui.chars_wide(self.widget, SONG), self.music.widget.get_preferred_width()[0])
+        need = self.albums.least() if albums else self.music.widget.get_preferred_width()[0]
+        beside = (music or albums and not self.albums.slim) and devices and song >= max(ui.chars_wide(self.widget, SONG), need)
         if not beside:
             self.music.fit(room)
         self.pair.set_orientation(Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL)
         self.pair.set_child_packing(self.devices.widget, not beside, True, 0, Gtk.PackType.START)
-        side = max(side, min(int(room * 0.46), room - self.pair.get_spacing() - self.music.widget.get_preferred_width()[0])) if beside else 0
+        side = max(side, min(int(room * 0.46), room - self.pair.get_spacing() - need)) if beside else 0
+        self.albums.fit(room - side - self.pair.get_spacing() if beside else room, self.tall)
         self.devices.widget.set_size_request(side or -1, -1)
         self.devices.arrange(side or room)
 

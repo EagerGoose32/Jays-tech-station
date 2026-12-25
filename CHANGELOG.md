@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.35.0
+- **Albums when it's quiet.** When nothing plays, a few albums from your own music folder wait on Home. Click one and it plays, start to finish, in the player you like. **Others** deals new ones. While music plays, **Albums** on the music card turns the card over. Works with covers next to the songs and covers inside FLAC, MP3 and M4A files. Nothing goes online and nothing is written down about what you play
+- **Drives can open at login.** Got a drive inside your PC that you have to click every time? Drives → **Open at login**. No password, and it can't keep your PC from starting. Drives inside the PC have a **Mount** button now too
+
 ## 3.34.0
 - **The album cover lights the room.** While music plays, Home glows in the cover's two strongest colors and fades over to the next one. Black and white covers get the usual warm lamp. Don't want it? Settings → **The cover lights the room**
 

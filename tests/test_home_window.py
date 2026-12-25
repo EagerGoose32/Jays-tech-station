@@ -520,6 +520,51 @@ class Home(Settings):
         h.fill()
         self.assertIsNone(h._lit)
 
+    def test_albums_when_its_quiet(self):
+        import albums as al
+        import tempfile
+        with tempfile.TemporaryDirectory() as top:
+            for i in range(8):
+                os.makedirs(f"{top}/Band/{i}")
+                for t in "12":
+                    open(f"{top}/Band/{i}/{t}.ogg", "w").close()
+            self.store["music_dir"] = top
+            h = self.home
+            song = players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {})
+            h.music.watch.start = h.music.refresh = lambda: None
+            h.music.on = h.albums.on = h.music.asked = True
+            h.music._show(song)
+            h._music_moved()
+            self.assertFalse(h.albums.widget.get_visible())
+            h.music.flip.clicked()  # over to the albums while it plays
+            self.assertTrue(until(lambda: h.albums.widget.get_visible() and len(h.albums.tiles) == 6))
+            self.assertFalse(h.music.widget.get_visible())
+            self.assertTrue(h.albums.back.get_visible())
+            h.albums.back.clicked()
+            self.assertTrue(h.music.widget.get_visible())
+            self.assertFalse(h.albums.widget.get_visible())
+            h.music._show(None)  # it stopped
+            h._music_moved()
+            self.assertTrue(h.albums.widget.get_visible())
+            self.assertFalse(h.albums.back.get_visible())
+            put_on = []
+            info = types.SimpleNamespace(get_id=lambda: "p.desktop", get_display_name=lambda: "P")
+            real = al.apps, al.play
+            al.apps, al.play = lambda: [info], lambda _i, files, _c=None: put_on.append(files) or ""
+            try:
+                h.albums.tiles[0].widget.clicked()
+                self.assertTrue(until(lambda: put_on))
+            finally:
+                al.apps, al.play = real
+            self.assertEqual([os.path.basename(f) for f in put_on[0]], ["1.ogg", "2.ogg"])
+            self.store["music_dir"] = "/media/nobody/Gone"
+            h.albums.look(True)
+            self.assertTrue(until(lambda: h.albums.slim and h.albums.drives.get_visible()))
+            self.store["home_albums"] = False
+            h.fill()
+            self.assertFalse(h.albums.widget.get_visible())
+            self.assertFalse(h.music.flip.get_visible())
+
     def test_text_is_readable_in_every_light(self):
         import colorsys
 

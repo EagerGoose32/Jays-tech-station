@@ -7,6 +7,7 @@ import time
 
 from gi.repository import GLib, Gtk
 
+import automount as am
 import drives as dv
 import rescue as rs
 import sysutil as su
@@ -180,9 +181,14 @@ class DrivesPage(ui.Page):
                 if d["kind"] in ("usb", "usb-big"):
                     row.pack_end(ui.button("Speed test", lambda m=mp[0], d=d: self.speed_test(d, m)), False, False, 0)
                     row.pack_end(ui.button("Check if fake", lambda m=mp[0], d=d: self.fake_full(d, m)), False, False, 0)
-            elif p.get("fstype") and p.get("fstype") not in ("swap",) and d["kind"] in ("usb", "usb-big") \
+            elif p.get("fstype") and p.get("fstype") not in ("swap",) and (d["kind"] in ("usb", "usb-big") or am.fits(d, p)) \
                     and (p.get("label") or "") != "VTOYEFI":
                 row.pack_end(ui.button("Mount", lambda p=p: self.mount(p)), False, False, 0)
+            if am.fits(d, p):
+                at = Gtk.CheckButton(label="Open at login", active=am.is_on(p["uuid"]), tooltip_text="This drive is inside your PC, so Linux "
+                                     "waits until you click it. With this on, it's there as soon as you log in.")
+                at.connect("toggled", self._at_login, p)
+                row.pack_end(at, False, False, 0)
             b.pack_start(row, False, False, 0)
 
         if d["kind"] in ("usb", "usb-big"):
@@ -210,6 +216,16 @@ class DrivesPage(ui.Page):
         rc, out, err = su.run(["udisksctl", "mount", "-b", p["path"]])
         self.status((out or err).strip())
         self.refresh(force=True)
+
+    def _at_login(self, w, p):
+        on = w.get_active()
+        w.set_sensitive(False)
+
+        def done(r):
+            name = am.name(p)
+            self.status(str(r) or (f"{name} opens by itself when you log in." if on else f"{name} waits until you click it again."))
+            self.refresh(force=True)
+        su.background(lambda: am.set_on(p, on), done)
 
     def eject(self, d):
         self.status(f"Ejecting {dv.title(d)}…")
