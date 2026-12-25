@@ -125,6 +125,21 @@ class Screen:
         return out
 
 
+def reads_pad(front, kodi=True):
+    """Which program in front (its window names) uses the pad by itself. Tech Station leaves a note with its process number
+    while it does, so with controller support off there, the mouse keeps working."""
+    if kodi and "kodi" in front:
+        return "Kodi"
+    if any(n.startswith("techstation") for n in front):
+        try:
+            with open(os.path.join(core.RUNTIME, "jays-tech-station-pad")) as f:
+                if os.path.exists(f"/proc/{int(f.read())}"):
+                    return "Tech Station"
+        except (OSError, ValueError):
+            pass
+    return ""
+
+
 class Desk(threading.Thread):
     def __init__(self, eng, env):
         super().__init__(daemon=True)
@@ -136,7 +151,7 @@ class Desk(threading.Thread):
         self.down = {}                       # pad button -> what we're holding down for it
         self.override = None                 # on/off set from the pad, until it reconnects
         self.amx_open, self.amx_at = False, -99.0
-        self.kodi, self.front_at = False, -99.0     # is Kodi the window in front?
+        self.aside, self.front_at = "", -99.0        # a window in front that reads the pad itself: "Kodi" or "Tech Station"
         self.left = [0.0, 0.0]               # leftover fractions of a pixel
         self.wheel, self.wheel_at = None, 0
 
@@ -168,12 +183,12 @@ class Desk(threading.Thread):
             return "Waiting for the controller"
         if self.amx_open:
             return "Standing aside while AntiMicroX is open, so nothing happens twice"
-        if self.kodi:
-            return "Standing aside while Kodi is in front, it reads the pad itself"
+        if self.aside:
+            return f"Standing aside while {self.aside} is in front, it reads the pad itself"
         return "Working" if self.screen else "Can't reach your desktop yet"
 
     def active(self):
-        return bool(self.wanted() and not self.eng.cfg["paused"] and self.eng.pad and self.screen and not self.amx_open and not self.kodi)
+        return bool(self.wanted() and not self.eng.cfg["paused"] and self.eng.pad and self.screen and not self.amx_open and not self.aside)
 
     # ----- pressing things -----
     def claimed(self, held):
@@ -246,10 +261,10 @@ class Desk(threading.Thread):
             except OSError as e:
                 self.eng.note(f"Desktop controls: {e}")
         if self.screen and now - self.front_at > 0.1:
-            was, self.front_at = self.kodi, now
-            self.kodi = self.eng.cfg["desk"]["kodi_aside"] and "kodi" in self.screen.front()
-            if self.kodi != was and self.wanted():
-                self.eng.note("Kodi's in front, desktop controls stand aside" if self.kodi else "Desktop controls are back")
+            was, self.front_at = self.aside, now
+            self.aside = reads_pad(self.screen.front(), self.eng.cfg["desk"]["kodi_aside"])
+            if self.aside != was and self.wanted():
+                self.eng.note(f"{self.aside} is in front, desktop controls stand aside" if self.aside else "Desktop controls are back")
 
     def step(self, now, dt):
         on = self.active()

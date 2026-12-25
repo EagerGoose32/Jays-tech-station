@@ -160,6 +160,14 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Compact page list", self.sw_compact, "Tighter rows."), False, False, 0)
         b.pack_start(c, False, False, 0)
 
+        # ---- controller
+        c, x = ui.card("Game controller", "Plug one in or connect it over Bluetooth, then press any button while Tech Station is in "
+                                          "front. The bar at the bottom shows what the buttons do.")
+        self.sw_pad = ui.switch(su.conf_get("pad_nav", True), self._pad_nav)
+        x.pack_start(ui.setting_row("Control Tech Station with it", self.sw_pad, "It only listens while Tech Station is in front, so it "
+                                    "never clicks anything while you play. DS4 Hub's mouse mode waits until you leave."), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
         # ---- look
         c, x = ui.card("Look")
         sw = Gtk.Box(spacing=8)
@@ -251,6 +259,10 @@ class SettingsPage(ui.Page):
                              ui.button("Open settings folder", lambda: su.run(["xdg-open", su.CONF_DIR], timeout=3))),
                      False, False, 0)
         b.pack_start(c, False, False, 0)
+
+    def _pad_nav(self, on):
+        su.conf_set("pad_nav", on)
+        self.app.nav.changed()
 
     def _home(self, key, on):
         if not self._loading:

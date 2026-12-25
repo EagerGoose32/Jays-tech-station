@@ -16,7 +16,7 @@ It also has a ghost in it.
 - **Events:** react when the pad connects, disconnects, gets plugged in, runs low, sits idle or **gets dropped**.
 - **Lights:** one color, breathing, rainbow or battery level, with a brightness slider.
 - **Battery saver:** turns off the light, or the whole pad, when nobody's touching it.
-- **Mouse and keyboard mode:** sticks move the cursor and scroll, buttons click and type. Hold PS for volume and track skipping. It steps aside while Kodi or AntiMicroX is in charge.
+- **Mouse and keyboard mode:** sticks move the cursor and scroll, buttons click and type. Hold PS for volume and track skipping. It steps aside while Kodi, AntiMicroX or Tech Station is in charge.
 - **The ghost:** a pitched-down robot voice that reads random lines from a list you can edit.
 
 <p>

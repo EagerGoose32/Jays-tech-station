@@ -1,6 +1,7 @@
 """Phone Keys page: receiver status, PIN, transports, private hotspot."""
 import json
 import os
+import time
 
 from gi.repository import Gtk
 
@@ -25,6 +26,26 @@ def jread(p):
             return json.load(f)
     except Exception:  # noqa: BLE001
         return None
+
+
+def receiver():
+    """What the PC's half of Phone Keys last said (it writes that down every 3 seconds). None: it isn't running."""
+    st = jread(STATUS)
+    fresh = isinstance(st, dict) and time.time() - st.get("time", 0) < 15
+    return st if fresh and (su.FAKE or os.path.exists(f"/proc/{st.get('pid')}")) else None
+
+
+def where_to_type():
+    """(title, what to do) when you're at a text box without a keyboard."""
+    if not installed():
+        return "Your phone can be the keyboard", "Get the Phone Keys add-on: Settings → Add-ons."
+    st = receiver()
+    if st is None:
+        return "Phone Keys isn't running", "Press Restart receiver on the Phone Keys page."
+    phones = list(dict.fromkeys((st.get("clients") or {}).values()))
+    if phones:
+        return "Type on your phone", f"{', '.join(phones)} is connected. Open the app and tap ⌨ Keyboard."
+    return "Check your phone", "Open the Phone Keys app and tap Connect, then type there. (Older ones are called Mothership Keys.)"
 
 
 def phonekeys(*args):
@@ -120,9 +141,7 @@ class KeysPage(ui.Page):
     def refresh(self):
         if not self.installed:
             return
-        st = jread(STATUS)
-        import time as _t
-        alive = st and _t.time() - st.get("time", 0) < 15 and (su.FAKE or os.path.exists(f"/proc/{st.get('pid')}"))
+        st = alive = receiver()
         self.run_lbl.set_text("● Receiver running" if alive else "○ Receiver isn't running")
         self.run_lbl.get_style_context().add_class("ok" if alive else "bad")
         self.run_lbl.get_style_context().remove_class("bad" if alive else "ok")

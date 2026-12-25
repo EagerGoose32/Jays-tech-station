@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.32.0
+- **Control Tech Station with a game controller.** Press any button while its window is in front and a ring shows where you are. D-pad or left stick to move, ✕ to open, ○ to go back, L1 / R1 for tabs, right stick to scroll. On Home, □ pins a page and △ plays or pauses your music. The bar at the bottom says what the buttons do, with the letters that are on your controller
+- Sliders and numbers: ✕ to take hold, left and right to change, ✕ when you're done. Lists open in a bigger one that's easy to walk through
+- **Text boxes: type on your phone.** ✕ on one (or a question that wants you to type something) shows a note under it that points you to Phone Keys: open the app and connect, or which phone is already connected. ✕ again when you're done. No Phone Keys yet? It says where to get it
+- **It's careful.** It only listens while Tech Station is in front, so it never clicks anything while you play. Any question starts on Cancel, so a stray ✕ can't erase something
+- DS4 Hub's mouse mode waits while Tech Station is in front, so nothing happens twice. AntiMicroX open? Then Tech Station leaves the controller to it
+- Don't want it? Settings → **Game controller**
+
 ## 3.31.0
 - **A comfier look.** The whole app is a warm near-black now instead of a cold one, with rounder cards and buttons and no thin outlines. Your accent color, text size and everything you arranged stay as they were
 - **Home says hello**, with your name if you gave Linux one. Change it or empty it in Settings → **Your name**. It stays on this PC
