@@ -16,6 +16,7 @@ BITS1 = {0x01: "l1", 0x02: "r1", 0x04: "l2", 0x08: "r2", 0x10: "share", 0x20: "o
 BITS2 = {0x01: "ps", 0x02: "touchpad"}
 DEFAULT_LIGHT = (0, 0, 64)   # what Linux sets on its own
 UNTIL_ORDER = ["button", "battery", "full", "wall", "plugged", "idle"]   # who wins if several want the light
+TALK = 0xC4                  # in every Bluetooth message: keep sending buttons (0x80), checksum (0x40), one report every 4 ms
 BYE = 15                     # seconds a goodbye sound gets before the pad goes off anyway
 GRACE = 2.0                  # seconds gone before it counts as a disconnect
 DROP_G = 0.35                # below this many g = falling
@@ -98,7 +99,7 @@ def out_report(bt, flags, rgb=(0, 0, 0), weak=0, strong=0):
     """Lights + rumble. flags: 1 = rumble, 2 = lightbar."""
     if bt:
         r = bytearray(78)
-        r[0:5] = bytes((0x11, 0xC0, 0xA0, flags, 0x04))
+        r[0:5] = bytes((0x11, TALK, 0xA0, flags, 0x04))
         r[6], r[7] = weak, strong
         r[8:11] = bytes(rgb)
         r[74:78] = zlib.crc32(b"\xa2" + bytes(r[:74])).to_bytes(4, "little")
@@ -245,6 +246,9 @@ class Audio(threading.Thread):
                 self.proc.kill()
                 self.proc.communicate()
                 return eng.note("A sound got stuck, stopped it")
+            finally:
+                if on_pad and not phones:
+                    eng.write(0)         # the last thing it heard was sound, which doesn't ask for buttons. Ask again
             if self.proc.returncode > 0:
                 eng.note("Sound problem: " + (err.splitlines()[-1] if err else "player failed"))
 
