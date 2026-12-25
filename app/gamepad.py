@@ -12,6 +12,7 @@ BUTTON, AXIS, FIRST = 1, 2, 0x80                          # FIRST: how it was wh
 SOUTH = 0x130
 BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "l1", 0x137: "r1",
            0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
+LEVERS = {0x138: "l2", 0x139: "r2"}
 PUSH, REST = 20000, 13000   # a stick counts as pushed from the first and as let go below the second (of 32767)
 LABELS = {"playstation": ("✕", "○", "□", "△"), "nintendo": ("B", "A", "Y", "X"), "xbox": ("A", "B", "X", "Y")}
 VENDORS = {"054c": "playstation", "057e": "nintendo"}
@@ -26,6 +27,10 @@ class Pad:
         if brand == "xbox":  # that driver has its X and Y the other way round
             self.buttons = [{"north": "west", "west": "north"}.get(b, b) for b in self.buttons]
         self.right = 4 if 4 in self.axes else 5
+        # L2 and R2 are levers here. (On older pads the right stick sits on one of those numbers, and they're buttons)
+        self.levers = {2: "l2", 5: "r2"} if self.right == 4 else {}
+        if not self.levers:
+            self.buttons = [LEVERS.get(b, k) for b, k in zip(buttons, self.buttons)]
         self.at, self.pushed, self.scroll, self.rest = {}, {}, 0.0, b""
 
     def labels(self):
@@ -45,9 +50,19 @@ class Pad:
                 code = self.axes[n]
                 if code == self.right:
                     self.scroll = 0.0 if abs(value) < 6000 else value / 32767
+                elif code in self.levers:
+                    out += self._lever(code, value, first)
                 elif code in (0, 1, 0x10, 0x11):  # the left stick and the d-pad
                     out += self._push(code, value, first)
         return out
+
+    def _lever(self, code, value, first):
+        """Half way down counts as pressed."""
+        now = value > (-REST if self.pushed.get(code) else 0)
+        if now == bool(self.pushed.get(code)):
+            return []
+        self.pushed[code] = now
+        return [] if first else [(self.levers[code], now)]
 
     def _push(self, code, value, first):
         less, more = ("left", "right") if code in (0, 0x10) else ("up", "down")

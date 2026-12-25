@@ -1,5 +1,6 @@
 """What's playing, at the top of Home: the cover, the song, who it's by and the album, with back, pause and next. Only there
 while a player is open."""
+import colorsys
 import math
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
@@ -18,6 +19,7 @@ SETTLE = 200       # ms: a new song comes as several changes in a row
 GLOW = 0.42        # how strongly the cover shines through the card, at most
 BASE = (31, 24, 27)  # the card without it, the same as .card
 BRIGHTEST = 52     # of 255: any lighter and the small text gets hard to read
+SLICES, GREY = 24, 0.012  # hues we tell apart, and how little color still counts as black and white
 MOST = 50e6        # pixels in a cover before we refuse to open it
 
 
@@ -58,6 +60,29 @@ def glow(pix):
                 for y in range(48) for i in range(y * row, y * row + 48 * n, n))
     dark = 0.2126 * BASE[0] + 0.7152 * BASE[1] + 0.0722 * BASE[2]
     return pix, min(GLOW, (BRIGHTEST - dark) / max(1, light - dark)) if light > dark else GLOW
+
+
+def tint(pix):
+    """The cover's two strongest colors as [(r, g, b), (r, g, b)], or None if it's black and white. Only the color itself counts,
+    not how light it is: a lamp in that color is always as bright, so what's written over it stays easy to read."""
+    pix = pix.scale_simple(24, 24, GdkPixbuf.InterpType.BILINEAR)
+    px, row, n = pix.get_pixels(), pix.get_rowstride(), pix.get_n_channels()
+    much, strong = [0.0] * SLICES, [0.0] * SLICES  # by hue, all the way round
+    for y in range(24):
+        for i in range(y * row, y * row + 24 * n, n):
+            h, s, v = colorsys.rgb_to_hsv(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255)
+            w = s * s * v
+            much[int(h * SLICES) % SLICES] += w
+            strong[int(h * SLICES) % SLICES] += w * s
+    if sum(much) < 24 * 24 * GREY:
+        return None
+
+    def lamp(k):
+        return tuple(round(c * 255) for c in colorsys.hsv_to_rgb((k + 0.5) / SLICES, min(0.8, max(0.45, strong[k] / much[k])), 1))
+    first = max(range(SLICES), key=much.__getitem__)
+    far = [k for k in range(SLICES) if min((k - first) % SLICES, (first - k) % SLICES) > SLICES // 8]
+    second = max(far, key=much.__getitem__)
+    return [lamp(first), lamp(second if much[second] > much[first] * 0.12 else first)]
 
 
 def rounded(cr, w, h, r):
@@ -113,9 +138,14 @@ class Cover(Gtk.DrawingArea):
 
 
 class PlayerBox:
-    def __init__(self, app, moved=lambda: None, sound=None):
-        """moved() is called when the card comes or goes, so Home can share out the space again."""
-        self.app, self.on, self.now, self.moved = app, False, None, moved
+    decode, always = BIG, False  # how big a cover we need, and whether the switch for Home counts here
+
+    def __init__(self, app, moved=lambda: None, sound=None, tinted=lambda _c: None):
+        """tinted(two colors or None) is called when another cover shows, so the room can follow. moved() is called when the card comes or goes, so Home can share out the space again."""
+        self.app, self.on, self.now, self.moved, self.tinted = app, False, None, moved, tinted
+        self.colors = None
+        self.turn = self.step_aside
+        self.asked = self.aside = False  # do we know yet whether anything plays, and is the album shelf in our place for now?
         self.chooser, self.watch = pl.Chooser(), pl.Watcher(self._changed)
         self._due = self._tick = 0
         self._loading = self._again = False
@@ -154,8 +184,13 @@ class PlayerBox:
         self.online.set_margin_start(-8)
         keys.set_margin_top(4)
         ui.cls(keys, "keys")
+        self.flip = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Pick another album from your music folder")
+        self.flip.add(ui.hbox(ui.Icon("disc-3", 15), ui.label("Albums", "small"), gap=6))
+        self.flip.connect("clicked", lambda *_: self.turn(True))
+        ui.hideable(ui.cls(self.flip, "quiet"))
         top = Gtk.Box(spacing=12)
         top.pack_start(self.where, True, True, 0)
+        top.pack_end(self.flip, False, False, 0)
         if sound:
             top.pack_end(self.volume.pick, False, False, 0)
         text = ui.vbox(top, self.title, self.artist, self.album, self.online, self.time, keys, gap=2)
@@ -166,6 +201,12 @@ class PlayerBox:
         self.shine = None  # (the blurry cover, how strongly)
         row.connect("draw", self._paint)
         self.widget = ui.hideable(ui.cls(row, "card", "song-card"))
+
+    def step_aside(self, on):
+        """Make room for the album shelf, or come back."""
+        self.aside = on
+        self._show(self.now)
+        self.moved()
 
     def fit(self, room):
         """The volume slider gives way first when the card gets narrow."""
@@ -198,6 +239,8 @@ class PlayerBox:
     def _wear(self, pix):
         """Put this cover on, or None for the note."""
         self.shine = glow(pix) if pix is not None else None
+        self.colors = tint(pix) if pix is not None else None
+        self.tinted(self.colors)
         self.cover.set(pix)
         self.widget.queue_draw()
 
@@ -213,9 +256,11 @@ class PlayerBox:
     # ------------------------------------------------------------ staying up to date
     def shown(self):
         self.on = True
-        if not su.conf_get("home_music", True):
+        if not self.always and not su.conf_get("home_music", True):
             self.watch.stop()
-            return self._show(None)
+            self.asked = True
+            self._show(None)
+            return self.moved()
         try:
             self.watch.start()
         except GLib.Error as e:
@@ -250,18 +295,25 @@ class PlayerBox:
 
     def _got(self, all_):
         self._loading = False
+        first, self.asked = not self.asked, True
         if self.on:
-            self._show(None if isinstance(all_, Exception) or not su.conf_get("home_music", True) else self.chooser.pick(all_))
+            self._show(None if isinstance(all_, Exception) or not (self.always or su.conf_get("home_music", True)) else self.chooser.pick(all_))
+        if first:
+            self.moved()
         if self._again:
             self._again = False
             self._changed()
 
     # ------------------------------------------------------------ drawing
     def _show(self, p):
-        self.now = p
-        if self.widget.get_visible() != (p is not None):
-            self.widget.set_visible(p is not None)
+        had, self.now = self.now is not None, p
+        if p is None:
+            self.aside = False
+        show = p is not None and not self.aside
+        if self.widget.get_visible() != show or had != (p is not None):
+            self.widget.set_visible(show)
             self.moved()
+            self.tinted(self.colors if p is not None else None)
         if p is not None:
             t, playing = p["track"], p["playing"]
             put(self.where, ("NOW PLAYING" if playing else "PAUSED") + " · " + p["app"].upper())
@@ -308,7 +360,7 @@ class PlayerBox:
         self.online.set_visible(away and not su.conf_get("net_covers", False) and privacy.mode() != "off")
         if not url:
             return self._wear(None)
-        size = BIG * max(1, self.cover.get_scale_factor())
+        size = self.decode * max(1, self.cover.get_scale_factor())
 
         def work():
             data = pl.cover(url)

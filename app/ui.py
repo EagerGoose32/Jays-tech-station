@@ -44,7 +44,13 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .h1 { font-weight: bold; font-size: 150%; }
 .hello { font-weight: bold; font-size: 190%; }
 .song { font-weight: bold; font-size: 150%; }
-.lamp { padding: 26px 30px 30px 30px; }
+.huge { font-weight: bold; font-size: 250%; }
+.mid { font-size: 140%; }
+.clock { font-size: 860%; font-weight: 300; }
+.night { background-color: #0d090b; }
+.rooms button { padding: 5px 17px; }
+.rooms button.here { background: #c9252d; border-color: #e5484d; color: #ffffff; }
+.lamp { padding: 26px 30px 30px 30px; transition: background-image 900ms ease; }
 /* two lamps: one by the hello, one low on the other side in your accent color. The first follows the time of day */
 .lamp.evening { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 150, 90, 0.17), rgba(255, 120, 90, 0.07) 50%, rgba(255, 110, 90, 0)),
   radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.11), rgba(229, 72, 77, 0.04) 55%, rgba(229, 72, 77, 0)); }
@@ -142,12 +148,15 @@ button.quiet:hover { background: #2b2226; color: #f4ebe6; }
 button.round { padding: 9px; border-radius: 50%; }
 button.cover { padding: 0; background: transparent; border: none; color: #ff9a9d; }
 button.cover:hover { opacity: 0.85; }
+button.album { padding: 6px; background: transparent; border: none; border-radius: 16px; color: #ff9a9d; }
+button.album label.b { color: #f4ebe6; }
+button.album:hover { background: rgba(255, 235, 225, 0.07); }
 button.cover:disabled { background: transparent; color: #ff9a9d; }
 button.quiet:disabled .icon { color: #57494d; }
 button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
-button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.shelf-item, button.mood, button.outpick, button.sayer { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.mood, button.outpick, button.sayer { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .pad-here { outline: none; box-shadow: 0 0 0 3px #ff9a9d, 0 0 18px 4px rgba(229, 72, 77, 0.55); }
 .phone-tip-window { background: transparent; }
 .phone-tip { background: #2f2328; border: 1px solid #ff9a9d; border-radius: 14px; padding: 12px 16px; }
@@ -185,6 +194,15 @@ ACCENTS = {
 SIZES = {"small": ("Small", "9pt"), "normal": ("Normal", None), "large": ("Large", "11.5pt"),
          "larger": ("Larger", "13pt")}
 _providers = []
+
+
+def lamps(one, two, by_cover=False):
+    """Home's two lamps in other colors, a little stronger than the usual ones. by_cover: the first one is behind the big cover."""
+    glow = lambda c, *much: [f"rgba({c[0]}, {c[1]}, {c[2]}, {a})" for a in much]  # noqa: E731
+    a, b, c = glow(one, 0.2, 0.085, 0)
+    d, e, f = glow(two, 0.15, 0.055, 0)
+    return (f".lamp {{ background-image: radial-gradient({'1300px 820px at 22% 30%' if by_cover else '1200px 600px at 20% 0px'}, {a}, {b} 50%, {c}), "
+            f"radial-gradient(1100px 640px at 86% 100%, {d}, {e} 55%, {f}); }}").encode()
 
 
 def themed_css():

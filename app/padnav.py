@@ -6,6 +6,7 @@ from gi.repository import Gdk, GLib, Gtk
 
 import gamepad as gp
 import homeinfo as hi
+import layout
 import sysutil as su
 import ui
 from pages import keys
@@ -283,6 +284,9 @@ class Nav:
         top = self.front()
         if top is None or not self.on:
             return
+        dim = getattr(self.win, "dim", None)
+        if dim and dim.on:  # △ is for the music. Anything else brings the lights back
+            return self._music() if key == "north" else dim.close()
         # The page may have changed after this. Set now, because a click that asks something only returns once you've answered
         GLib.timeout_add(180, lambda: (self._show(), False)[1])
         if key in MOVES:
@@ -293,7 +297,8 @@ class Nav:
         elif key == "back":
             self._back(top)
         elif top is self.win and not self.picker and not self.held:
-            {"l1": lambda: self._tab(-1), "r1": lambda: self._tab(1), "west": self._pin, "north": self._music}[key]()
+            {"l1": lambda: self._tab(-1), "r1": lambda: self._tab(1), "west": self._pin, "north": self._music,
+             "l2": lambda: self._room(-1), "r2": lambda: self._room(1)}[key]()
         if self.front() is not top:  # that question is gone again
             self._show()
 
@@ -407,8 +412,9 @@ class Nav:
                                 "Adjust" if isinstance(w, (Gtk.Scale, Gtk.SpinButton)) else "Open")]
             bits.append(f"{no} " + ("" if is_text(self.held) else "Let go" if self.held else "Close" if self.picker or (home and self._open_door()) else
                                     "" if home else "Home"))
-            if home:
-                bits += [f"{west} Pin"] * bool(self._page_here()) + [f"{north} Play / pause"] * bool(self._song())
+            bits += [f"{west} Pin"] * bool(home and self._page_here()) + [f"{north} Play / pause"] * bool(self._song())
+            if self._page() in layout.ROOMS:
+                bits.append("L2 R2 Home, Media, Lab")
             elif self._tabs():
                 bits.append("L1 R1 Tabs")
             label.set_text("     ".join(b for b in bits if b.split()[1:]))
@@ -638,9 +644,20 @@ class Nav:
             hi.pin(self._page_here())
             self._home().fill()
 
+    def _player(self):
+        """The music card on this page, if it has one."""
+        return getattr(self.win.pages.get(self._page()), "music", None)
+
     def _song(self):
-        return getattr(getattr(self._home(), "music", None), "now", None)
+        return getattr(self._player(), "now", None)
 
     def _music(self):
-        if self._page() == "home" and self._song():
-            self._home().music.play.clicked()
+        if self._song():
+            self._player().play.clicked()
+
+    def _room(self, by):
+        """Home, Media, Lab and round again. From any other page: back to the first or the last one."""
+        there = [p for p, b in self.win.rooms.items() if b.get_visible()]
+        now = self._page()
+        self.last = None
+        self.win.go(there[(there.index(now) + by) % len(there)] if now in there else there[0 if by > 0 else -1])

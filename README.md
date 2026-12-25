@@ -16,9 +16,19 @@ The pages are grouped the way they are on **Home**, the first thing you see. (Yo
 
 ![Home: what's playing, what's connected, your pins, and a door to each category](docs/screenshots/home.png)
 
-Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Below that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
+Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. When it's quiet, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
 Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
+
+Two tabs sit next to it in the title bar:
+
+- **Media**: what's playing with a big cover, albums from your own shelf, and the players, drives and films you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
+- **Lab**: the gear you plug in shows up by itself (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
+
+<p align="center">
+  <img src="docs/screenshots/media.png" width="49%" alt="Media: the song with a big cover, and six albums to pick from">
+  <img src="docs/screenshots/lab.png" width="49%" alt="Lab: a Flipper Zero, a board, a headset and a Wi-Fi adapter on the bench, and pages for tinkering">
+</p>
 
 The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
@@ -29,7 +39,7 @@ The top of Home also has a kind word for the day (click it for Sun Tzu and frien
 | Page | What it does |
 |---|---|
 | **Health** | **What went wrong** lately, in plain English, from your PC's own logs: apps closed because memory ran out, drive errors, overheating, crashes, services that didn't start, times it went off without shutting down, and what to do about each. Live CPU / GPU / drive temperatures with a **graph of the last hour**: click any moment to see which apps were behind it. Says when the processor or graphics card is **being held back** (heat, power, or your own setting), and **warns you before memory runs out**. **Over time**: is cooling getting worse, and how fast are the drives wearing out. **Checkup**: a 3-minute diagnostic that tells you if the PC is stable, cool and up to speed. One switch each for **zram** (compressed RAM so low-memory PCs don't freeze) and **earlyoom** (closes the biggest app instead of locking up). |
-| **Drives** | Every drive with free space and health (SMART). **Warns you before your Linux drive is full and names what's filling it** (Timeshift snapshots, Steam, AI models, the Trash…), with what to do about each. For USB sticks: speed test, **fake-capacity check**, write an ISO, make a **Ventoy** multi-boot stick, format, **wipe with a certificate**, and **rescue a dying drive** (ddrescue, with a live map). |
+| **Drives** | Every drive with free space and health (SMART). **Warns you before your Linux drive is full and names what's filling it** (Timeshift snapshots, Steam, AI models, the Trash…), with what to do about each. A drive inside the PC can **open by itself when you log in**. For USB sticks: speed test, **fake-capacity check**, write an ISO, make a **Ventoy** multi-boot stick, format, **wipe with a certificate**, and **rescue a dying drive** (ddrescue, with a live map). |
 | **Backups** | Timeshift system snapshots, plus versioned file backups to any USB drive that run by themselves when you plug it in. |
 | **Power & restart** | Power profile, CPU turbo and speed limits, screen-off / sleep / lid, battery health. **Restart into…** tab: boot Windows **just once** (normal or Safe Mode), or go straight to BIOS/UEFI setup. Next start is Linux again. |
 | **Display & graphics** | Resolution, refresh rate, rotation, brightness, night light, color, and presets. Changes undo themselves after 15 s unless you keep them. **Graphics** tab, for laptops with NVIDIA + Intel/AMD: switch GPU mode, run an app on the NVIDIA card, live GPU stats, tearing fixes. |

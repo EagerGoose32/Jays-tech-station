@@ -494,6 +494,89 @@ class Home(Settings):
         h.music._show(None)
         self.assertTrue(until(lambda: not across()))  # by itself
 
+    @staticmethod
+    def cover(*colors):
+        """A cover with stripes in these colors."""
+        from gi.repository import GdkPixbuf
+        data = bytes(c for y in range(48) for _x in range(48) for c in colors[y * len(colors) // 48])
+        return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, False, 8, 48, 48, 48 * 3)
+
+    def test_the_cover_lights_the_room(self):
+        from pages import playerbox as pb
+        blue, pink = pb.tint(self.cover((10, 20, 200), (10, 20, 200), (220, 30, 120)))
+        self.assertTrue(blue[2] == 255 and blue[0] < 130, blue)
+        self.assertTrue(pink[0] == 255 and pink[1] < 130, pink)
+        self.assertIsNone(pb.tint(self.cover((0, 0, 0), (128, 128, 128), (255, 255, 255))))
+        h = self.home
+        h.music._show(players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {}))
+        h.music._wear(self.cover((10, 20, 200)))
+        self.assertIsNotNone(h._lit)
+        self.assertIn("radial-gradient", h.light.to_string())
+        h.music._show(None)
+        self.assertIsNone(h._lit)  # back to the time of day
+        h.music._show(players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {}))
+        h.music._wear(self.cover((10, 20, 200)))
+        self.store["home_glow"] = False
+        h.fill()
+        self.assertIsNone(h._lit)
+
+    def test_albums_when_its_quiet(self):
+        import albums as al
+        import tempfile
+        with tempfile.TemporaryDirectory() as top:
+            for i in range(8):
+                os.makedirs(f"{top}/Band/{i}")
+                for t in "12":
+                    open(f"{top}/Band/{i}/{t}.ogg", "w").close()
+            self.store["music_dir"] = top
+            h = self.home
+            song = players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {})
+            h.music.watch.start = h.music.refresh = lambda: None
+            h.music.on = h.albums.on = h.music.asked = True
+            h.music._show(song)
+            h._music_moved()
+            self.assertFalse(h.albums.widget.get_visible())
+            h.music.flip.clicked()  # over to the albums while it plays
+            self.assertTrue(until(lambda: h.albums.widget.get_visible() and len(h.albums.tiles) == 6))
+            self.assertFalse(h.music.widget.get_visible())
+            self.assertTrue(h.albums.back.get_visible())
+            h.albums.back.clicked()
+            self.assertTrue(h.music.widget.get_visible())
+            self.assertFalse(h.albums.widget.get_visible())
+            h.music._show(None)  # it stopped
+            h._music_moved()
+            self.assertTrue(h.albums.widget.get_visible())
+            self.assertFalse(h.albums.back.get_visible())
+            put_on = []
+            info = types.SimpleNamespace(get_id=lambda: "p.desktop", get_display_name=lambda: "P")
+            real = al.apps, al.play
+            al.apps, al.play = lambda: [info], lambda _i, files, _c=None: put_on.append(files) or ""
+            try:
+                h.albums.tiles[0].widget.clicked()
+                self.assertTrue(until(lambda: put_on))
+            finally:
+                al.apps, al.play = real
+            self.assertEqual([os.path.basename(f) for f in put_on[0]], ["1.ogg", "2.ogg"])
+            self.store["music_dir"] = "/media/nobody/Gone"
+            h.albums.look(True)
+            self.assertTrue(until(lambda: h.albums.slim and h.albums.drives.get_visible()))
+            self.store["home_albums"] = False
+            h.fill()
+            self.assertFalse(h.albums.widget.get_visible())
+            self.assertFalse(h.music.flip.get_visible())
+
+    def test_text_is_readable_in_every_light(self):
+        import colorsys
+
+        def bright(c):
+            r, g, b = ((x / 255 / 12.92 if x / 255 <= 0.03928 else ((x / 255 + 0.055) / 1.055) ** 2.4) for x in c)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        base, small = (0x15, 0x10, 0x12), (0xb8, 0xa7, 0xa5)
+        for k in range(72):
+            lamp = [c * 255 for c in colorsys.hsv_to_rgb(k / 72, 0.45, 1)]  # the palest we make them, right under the lamp
+            behind = [0.2 * a + 0.8 * b for a, b in zip(lamp, base)]
+            self.assertGreaterEqual((bright(small) + 0.05) / (bright(behind) + 0.05), 4.5, k)
+
     def test_the_line_of_the_day_swaps(self):
         h = self.home
         self.assertFalse(h.say.get_text().startswith("“"))

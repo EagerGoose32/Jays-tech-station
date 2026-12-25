@@ -40,7 +40,7 @@ import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 
-VERSION = "3.33.0"
+VERSION = "3.36.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -58,17 +58,19 @@ class Window(Gtk.ApplicationWindow):
         bar = Gtk.HeaderBar(show_close_button=True, title="Jay's Tech Station", subtitle=platform.node())
         # Cinnamon's own minimize/maximize/close layout, whatever it's set to
         settings = Gtk.Settings.get_default()
-        layout = settings.get_property("gtk-decoration-layout") if settings else None
-        if not layout or ":" not in layout or "maximize" not in layout:
+        deco = settings.get_property("gtk-decoration-layout") if settings else None
+        if not deco or ":" not in deco or "maximize" not in deco:
             bar.set_decoration_layout("menu:minimize,maximize,close")
         gear = Gtk.Button.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON)
         gear.set_tooltip_text("Settings")
         gear.connect("clicked", lambda *_: self.show_page("settings"))
         bar.pack_end(gear)
-        home = Gtk.Button.new_from_icon_name("go-home-symbolic", Gtk.IconSize.BUTTON)
-        home.set_tooltip_text("Home (Alt+Home)")
-        home.connect("clicked", lambda *_: self.show_page("home"))
-        bar.pack_start(home)
+        self.rooms, rooms = {}, ui.cls(Gtk.Box(valign=Gtk.Align.CENTER), "linked", "rooms")
+        for i, (pid, name) in enumerate(zip(layout.ROOMS, ("Home", "Media", "Lab")), 1):
+            b = self.rooms[pid] = ui.hideable(ui.button(name, lambda pid=pid: self.show_page(pid), tip=f"{name} (Ctrl+{i})"))
+            rooms.pack_start(b, False, False, 0)
+        self.show_rooms()
+        bar.pack_start(rooms)
         self.list_btn = ui.hideable(Gtk.Button.new_from_icon_name("view-list-symbolic", Gtk.IconSize.BUTTON))
         self.list_btn.set_tooltip_text("Show or hide the list of pages")
         self.list_btn.connect("clicked", lambda *_: self.show_list(not su.conf_get("side_shown", True)))
@@ -124,6 +126,7 @@ class Window(Gtk.ApplicationWindow):
         bottom.pack_start(self.foot, True, True, 0)
         bottom.pack_end(self.pad_hint, False, False, 0)
         main.pack_start(bottom, False, False, 0)
+        self.bottom = bottom
         self.add(main)
 
         self.pages = {}
@@ -132,6 +135,9 @@ class Window(Gtk.ApplicationWindow):
             self.pages[p.id] = p
             self.stack.add_titled(p.widget, p.id, p.title)
             self.stack.child_set_property(p.widget, "icon-name", p.icon)
+        self.dim = getattr(self.pages.get("media"), "dim", None)  # (it's a plain message if that page crashed)
+        if self.dim:
+            self.dim.attach(self)
         self._build_side()
         self.connect("delete-event", self._close)
         main.show_all()
@@ -141,8 +147,24 @@ class Window(Gtk.ApplicationWindow):
         self._fit()
 
     # ------------------------------------------------------------ search
+    def show_rooms(self):
+        """The tabs in the title bar. Home always stays."""
+        for pid, b in self.rooms.items():
+            b.set_visible(pid == "home" or su.conf_get("tab_" + pid, True))
+
     def _win_keys(self, _w, ev):
         from gi.repository import Gdk
+        if self.dim and self.dim.on:
+            self.dim.key(ev)
+            return True
+        if ev.keyval == Gdk.KEY_F11 and self.dim and self.stack.get_visible_child_name() == "media" and self.view.get_visible_child_name() == "pages":
+            self.dim.open()
+            return True
+        if ev.state & Gdk.ModifierType.CONTROL_MASK and Gdk.KEY_1 <= ev.keyval <= Gdk.KEY_3 and not self.editing:
+            pid = layout.ROOMS[ev.keyval - Gdk.KEY_1]
+            if self.rooms[pid].get_visible():
+                self.show_page(pid)
+                return True
         if ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval in (Gdk.KEY_k, Gdk.KEY_f, Gdk.KEY_K, Gdk.KEY_F):
             self.find.grab_focus()
             self.find.select_region(0, -1)
@@ -172,7 +194,7 @@ class Window(Gtk.ApplicationWindow):
         import time
         import search
         if force or time.time() - self._index_t > 8:
-            self._index = search.crawl([p for p in self.app.pages if p.id != "home"])  # Home only repeats the others
+            self._index = search.crawl([p for p in self.app.pages if p.id not in layout.ROOMS])  # they only repeat the others
             self._index_t = time.time()
         return False
 
@@ -300,9 +322,12 @@ class Window(Gtk.ApplicationWindow):
             head.set_visible(gid in shown_in)
 
     def _fit(self):
-        """The list and the pin button belong to pages, not to Home."""
+        """The list and the pin button belong to pages, not to Home, Media and Lab."""
         cur = self.stack.get_visible_child_name()
-        page = cur != "home" and not self.editing
+        page = cur not in layout.ROOMS and not self.editing
+        for pid, b in self.rooms.items():
+            ctx = b.get_style_context()
+            (ctx.add_class if pid == cur and not self.editing else ctx.remove_class)("here")
         self.side_box.set_visible(page and su.conf_get("side_shown", True))
         self.list_btn.set_visible(page)
         self.pin_btn.set_visible(page and cur in self.side_rows)
@@ -604,6 +629,8 @@ class Window(Gtk.ApplicationWindow):
         if name not in self.pages:
             want = name = "home"
         self._find_leave()
+        if self.dim:
+            self.dim.close()
         if hasattr(self.pages[name], "open_tab"):
             self.pages[name].open_tab(want)
         was_open = self.get_visible()
@@ -620,7 +647,7 @@ class Window(Gtk.ApplicationWindow):
     def _close(self, *_):
         if not self.app.tray and not self.app.may_stop():  # without the tray, closing is quitting
             return True
-        for p in self.pages.values():
+        for p in self.pages.values():  # (Media turns the lights back on first)
             p.hidden()
         if self.app.tray:
             self.hide()
@@ -918,6 +945,8 @@ class App(Gtk.Application):
         from pages.health import HealthPage
         from pages.home import HomePage
         from pages.keys import KeysPage
+        from pages.lab import LabPage
+        from pages.media import MediaPage
         from pages.mouse import MousePage
         from pages.keyboard import KeyboardPage
         from pages.power import PowerPage
@@ -951,6 +980,8 @@ class App(Gtk.Application):
         from pages.toolbox import ToolboxPage
         from pages.wallet import WalletPage
         made = {"home": lambda: HomePage(self),
+                "media": lambda: MediaPage(self),
+                "lab": lambda: LabPage(self),
                 "health": lambda: HealthPage(self),
                 "network": lambda: embed.wifi_page(self),
                 "bluetooth": lambda: BluetoothPage(self),

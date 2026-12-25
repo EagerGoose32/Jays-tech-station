@@ -10,7 +10,7 @@ PARKED="$CONF/parked-autostart"
 pkill -u "$(id -u)" -f 'jays-tech-station/app/techstation\.py' 2>/dev/null || true
 rm -rf "$HOME/.local/share/jays-tech-station/app"   # the wardriving database next to it is kept
 rm -f "$HOME/.local/bin/tech-station" "$HOME/.local/share/applications/jays-tech-station.desktop" \
-      "$HOME/.config/autostart/jays-tech-station.desktop"
+      "$HOME/.config/autostart/jays-tech-station.desktop" "$HOME/.config/autostart/jays-tech-station-drive-"*.desktop
 if [[ -f "$PARKED/ds4hub.desktop" ]]; then
   mv "$PARKED/ds4hub.desktop" "$HOME/.config/autostart/ds4hub.desktop"
   echo "DS4 Hub's own tray icon will start at login again."

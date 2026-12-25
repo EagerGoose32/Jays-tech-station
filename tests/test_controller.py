@@ -34,7 +34,7 @@ class Reading(unittest.TestCase):
     def test_buttons(self):
         p = self.pad()
         self.assertEqual(p.feed(sent(1, 0, 1) + sent(1, 0, 0) + sent(1, 1, 1)), [("open", True), ("open", False), ("back", True)])
-        self.assertEqual(p.feed(sent(1, 6, 1) + sent(1, 99, 1)), [])           # L2, and one that isn't there
+        self.assertEqual(p.feed(sent(1, 6, 1) + sent(1, 99, 1)), [])           # L2, which counts as a lever, and one that isn't there
         self.assertEqual(p.feed(sent(1 | gp.FIRST, 0, 1)), [])                 # already down when we opened it: not a press
         half = sent(1, 0, 1)
         self.assertEqual(p.feed(half[:5]) + p.feed(half[5:]), [("open", True)])  # arrives in pieces
@@ -49,7 +49,7 @@ class Reading(unittest.TestCase):
         self.assertEqual(p.feed(sent(2, 0, 12000)), [])                          # a worn stick that drifts
         self.assertEqual(p.feed(sent(2, 0, 25000) + sent(2, 0, 15000) + sent(2, 0, 21000)), [("right", True)])  # one push
         self.assertEqual(p.feed(sent(2, 0, -32767)), [("right", False), ("left", True)])  # all the way across
-        self.assertEqual(p.feed(sent(2, 2, 32767)), [])                          # a trigger
+        self.assertEqual(p.feed(sent(2, 2, 32767)), [("l2", True)])              # a trigger. (More in test_rooms.py)
 
     def test_scrolling(self):
         p = self.pad()

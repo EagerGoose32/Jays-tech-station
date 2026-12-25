@@ -2,6 +2,19 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.36.0
+- **Two new tabs next to Home: Media and Lab**
+- **Media** is the comfy one: what's playing with a big cover, six albums from your own shelf, and the players, drives and films you have to watch with. **Dim the lights** (F11) fills the whole screen with the cover, the song and a clock. Any key brings the lights back, and space and the arrows still work the music
+- **Lab** is the nerdy one. **On the bench** shows what you plug in by itself: a Flipper Zero, a USB Wi-Fi adapter, a VR headset, a phone, a controller, an ESP32, Arduino or Pico, a radio stick or a capture card, each with one button for what you'd do next. Below that: what your last drive found, your scanning and tinkering pages together, and what this PC is made of, with a **Copy** button for when you ask for help
+- Ctrl+1, Ctrl+2 and Ctrl+3 switch tabs. With a controller: L2 and R2. Settings can hide Media and Lab
+
+## 3.35.0
+- **Albums when it's quiet.** When nothing plays, a few albums from your own music folder wait on Home. Click one and it plays, start to finish, in the player you like. **Others** deals new ones. While music plays, **Albums** on the music card turns the card over. Works with covers next to the songs and covers inside FLAC, MP3 and M4A files. Nothing goes online and nothing is written down about what you play
+- **Drives can open at login.** Got a drive inside your PC that you have to click every time? Drives → **Open at login**. No password, and it can't keep your PC from starting. Drives inside the PC have a **Mount** button now too
+
+## 3.34.0
+- **The album cover lights the room.** While music plays, Home glows in the cover's two strongest colors and fades over to the next one. Black and white covers get the usual warm lamp. Don't want it? Settings → **The cover lights the room**
+
 ## 3.33.0
 - **Home is a hub for your whole PC now.** Keep your own **folders and apps** at the top, next to your pinned pages: press **＋ Add**. Right-click one to move it or take it off. You put them there yourself, and nothing is written down about what you open
 - **USB drives and sticks** show up there by themselves, with the space that's left and an **Eject** button
