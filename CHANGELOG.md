@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.39.0
+- **Home greets you differently now.** Over 30 hellos for the morning, the afternoon, the evening and the hours after midnight ("Still up, Sam"), plus a few for certain days. You get a new one when you open Tech Station or come back to Home after a while, never the same one twice in a row. They come with the app, so nothing goes online. Like it plain? Settings → **Different hellos**
+- **The lamp turns down after midnight** on Home, Media and Lab
+
 ## 3.38.0
 - **Headphones on a USB cable count too now**, and so do dongles, DACs and microphones. Plug one in and it shows up on Home, in the Lab and on the Audio page, with what it can do (say, up to 24-bit, 96 kHz) and what's playing on it right now
 - For each one: send the sound there, use it for sound, the microphone or both, and **Send sound here when I plug it in**

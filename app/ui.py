@@ -58,6 +58,9 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
   radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.08), rgba(229, 72, 77, 0.03) 55%, rgba(229, 72, 77, 0)); }
 .lamp.afternoon { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 180, 110, 0.15), rgba(255, 150, 100, 0.06) 50%, rgba(255, 130, 100, 0)),
   radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.09), rgba(229, 72, 77, 0.03) 55%, rgba(229, 72, 77, 0)); }
+/* after midnight: the first one turned down low */
+.lamp.late { background-image: radial-gradient(1000px 440px at 20% 0px, rgba(255, 130, 80, 0.09), rgba(255, 105, 80, 0.03) 50%, rgba(255, 95, 80, 0)),
+  radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.08), rgba(229, 72, 77, 0.03) 55%, rgba(229, 72, 77, 0)); }
 .lamp .card, .lamp button.door { background-color: #282023; box-shadow: inset 0 1px rgba(255, 220, 200, 0.06); }
 .lamp button.door:hover { background-color: #332a2e; }
 .lamp button.door:checked { background-color: #3a1d20; }

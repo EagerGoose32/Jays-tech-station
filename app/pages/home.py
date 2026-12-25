@@ -30,6 +30,7 @@ SONG = 56           # the music card, when it shares a row with your devices
 LEAST = 88          # and the narrowest Home goes
 WIDEST = 1400       # on a big screen everything stays together in the middle
 BUSY_EVERY = 2000   # ms between looks at what's still running
+HELLO_AGAIN = 600   # seconds away from Home before it greets you with something else
 LOOK_EVERY = 1800   # seconds between looks at the log from here (Health has its own, more often)
 
 
@@ -54,6 +55,7 @@ class HomePage(ui.Page):
         self.live = ui.label(platform.node(), "dim", "small")
         self.hello = ui.label("", "hello")
         self.hello.set_ellipsize(Pango.EllipsizeMode.END)
+        self._greeting, self._last_hello, self._left = None, None, 0  # (the hello, its part of the day), the one before, when you left
         head = ui.vbox(self.hello, self.say_btn, self.live, gap=3)
         ui.cls(self.body, "lamp").set_spacing(22)
         self.light = Gtk.CssProvider()  # the lamps in the cover's colors, while there's music. Empty: the time of day
@@ -101,6 +103,8 @@ class HomePage(ui.Page):
 
     # ------------------------------------------------------------ when it shows
     def shown(self):
+        if self._left and time.monotonic() - self._left > HELLO_AGAIN:
+            self._greeting = None  # you've been away: say something else
         super().shown()
         for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf):
             part.shown()
@@ -113,6 +117,7 @@ class HomePage(ui.Page):
 
     def hidden(self):
         super().hidden()
+        self._left = time.monotonic()
         if self._busy_src:
             GLib.source_remove(self._busy_src)
             self._busy_src = 0
@@ -154,8 +159,8 @@ class HomePage(ui.Page):
         return h if hasattr(h, "found") else None  # (it's a plain message if the page crashed)
 
     def refresh(self):
-        name, now = su.conf_get("home_name"), time.time()
-        put(self.hello, daily.hello(daily.account_name() if name is None else name))
+        now = time.time()
+        self._show_hello()
         self._show_say()  # every time: Home can stay open past midnight
         ctx, light = self.body.get_style_context(), daily.part()
         for part in daily.PARTS:
@@ -172,6 +177,16 @@ class HomePage(ui.Page):
         self._show_notices(hi.notices(now, notes, vitals.full, found or [], backed_up, space.notices(self.app.space),
                                       nag=not new and hi.nag(now), big=self.app.biggest() if vitals.full else ()))
         self.shelf.page_lines(drives=self.app.space.drives, last_backup=backed_up, found=found)
+
+    def _show_hello(self):
+        """It stays the same while you're looking, until the time of day changes."""
+        name, line = su.conf_get("home_name"), None
+        if su.conf_get("home_hellos", True):
+            if self._greeting is None or self._greeting[1] != daily.part():
+                self._greeting = daily.pick_hello(self._last_hello), daily.part()
+                self._last_hello = self._greeting[0]
+            line = self._greeting[0]
+        put(self.hello, daily.hello(daily.account_name() if name is None else name, line=line))
 
     def _show_say(self):
         sharp = bool(su.conf_get("home_sharp", False))
