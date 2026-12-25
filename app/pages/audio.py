@@ -10,7 +10,9 @@ import audiocodec as ac
 import eqapps
 import sysutil as su
 import ui
+import usbaudio as ua
 import volume
+from pages.cablebox import CableBox
 from volume import default, nice, pj, unused_port, vol_pct
 
 PICK = "pick"  # the "Another app…" line in the list
@@ -40,10 +42,13 @@ class AudioPage(ui.Page):
         self._sig = None
         self._csig = None
         self._dragging, self._filling = False, False
+        self.titles = {}  # {an output's long name: what we call it}
         self.levels = {}  # {(the pactl command, which one): (its slider, its mute button)}
 
         c, self.out_box = ui.card("Output")
         self.body.pack_start(c, False, False, 0)
+        self.cable = CableBox(app, "On a USB cable", "Headphones, dongles, DACs and microphones.")
+        self.body.pack_start(self.cable.widget, False, False, 0)
         c, self.codec_box = ui.card("Codecs", "How sound is sent to each output, and the quality it's running at.")
         self.body.pack_start(c, False, False, 0)
         c, self.app_box = ui.card("Apps playing")
@@ -58,7 +63,14 @@ class AudioPage(ui.Page):
 
     def shown(self):
         self._eq_here = eqapps.installed()  # looked up once per visit, so a new one turns up
+        self.cable.shown()
         super().shown()
+
+    def hidden(self):
+        super().hidden()
+        self.cable.hidden()
+
+    shutdown = hidden
 
     # ------------------------------------------------------------ live
     def refresh(self):
@@ -163,6 +175,7 @@ class AudioPage(ui.Page):
         self._clear(b)
         real = [s for s in sinks if s["name"] not in eqapps.SINKS]
         hidden = [s for s in real if unused_port(s, dsink)]
+        self.titles = {s["name"]: nice(s)[0] for s in real}
         group = None
         for s in real:
             if s in hidden and not self.show_all_ports:
@@ -182,7 +195,7 @@ class AudioPage(ui.Page):
 
     def set_default_sink(self, name):
         volume.send_to(name)
-        self.status(f"Sound now goes to {nice({'name': name, 'description': name})[0]}.")
+        self.status(f"Sound now goes to {self.titles.get(name, name)}.")
         self._sig = None
         self.refresh()
 
@@ -269,6 +282,8 @@ class AudioPage(ui.Page):
             others = [c for c in ac.available_codecs(card.get("profiles")) if c != codec]
         elif s["name"].startswith("alsa_"):
             codec = "Not needed (wired)"
+            if ".usb-" in s["name"]:
+                note = ua.best(ua.formats(props.get("alsa.card", props.get("api.alsa.card", "")))["play"])
         title = Gtk.Box(spacing=8)
         title.pack_start(self._icon(icon), False, False, 0)
         names = [one_line(name, "b")]

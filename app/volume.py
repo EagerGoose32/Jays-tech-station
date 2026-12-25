@@ -41,6 +41,10 @@ def nice(o):
     n = o.get("name", "")
     if n.startswith("bluez_"):
         return d, "🎧"
+    if ".usb-" in n:  # 'Sonova Consumer Hearing ACCENTUM Plus Analog Stereo': only the middle says something
+        import usbaudio  # (it needs this file too)
+        d = usbaudio.clean(re.sub(r"( (Analog|Digital))? (Stereo|Mono)( \(IEC958\))?$", "", d))
+        return d, "🎙" if "alsa_input" in n else "🎧" if usbaudio.kind_of(d) in ("headphones", "dongle") else "🔈"
     if "hdmi" in n and "pci-0000_01_00" in n:
         return "TV / monitor (HDMI)", "📺"
     if re.search(r"HDMI / DisplayPort \d", d):

@@ -124,6 +124,7 @@ class HomePage(ui.Page):
     def update(self, _state):
         """The sound changed: is there anything in the strip now, and who gets to say where the sound goes?"""
         self.strip.settle()
+        self.devices.sound_changed(self.sound.state)
         self._music_moved()
 
     def _tint(self, colors):

@@ -25,6 +25,7 @@ import layout  # noqa: E402
 import players  # noqa: E402
 import shelf  # noqa: E402
 import sysutil as su  # noqa: E402
+import usbaudio  # noqa: E402
 import volume  # noqa: E402
 from fake_accentum import Accentum  # noqa: E402
 from headphones import link as hl  # noqa: E402
@@ -80,7 +81,7 @@ class Settings(unittest.TestCase):
     """Settings kept in memory, and a pretend Bluetooth."""
 
     def setUp(self):
-        self.store, self.objs, self.did, self.usb = {}, things(), [], []
+        self.store, self.objs, self.did, self.usb, self.wired = {}, things(), [], [], []
         self.sound = {"pct": 40, "mute": False, "name": "cans", "title": "ACCENTUM Plus", "icon": "headphones",
                       "outputs": [("cans", "ACCENTUM Plus"), ("tv", "TV")]}
         PretendLine.fakes, PretendLine.fail = [], None
@@ -90,9 +91,9 @@ class Settings(unittest.TestCase):
                                (bt.Watcher, "start", lambda _s: None), (quick, "Line", PretendLine),
                                (players, "everyone", list), (players.Watcher, "start", lambda _s: None),
                                (volume, "now", lambda: self.sound and dict(self.sound)), (volume.Watcher, "start", lambda _s: None),
-                               (volume, "set_to", lambda v: self.did.append(("volume", int(v)))),
+                               (volume, "set_to", lambda v, _n="": self.did.append(("volume", int(v)))),
                                (volume, "mute", lambda on: self.did.append(("mute", on))),
-                               (volume, "send_to", lambda n: self.did.append(("to", n))),
+                               (volume, "send_to", lambda n: self.did.append(("to", n))), (usbaudio, "devices", lambda: list(self.wired)),
                                (shelf, "plugged", lambda _m=None: list(self.usb)), (shelf, "room", lambda _p: "5.0 GB free"),
                                (shelf, "starters", list), (shelf, "apps", list)):
             self.addCleanup(setattr, mod, name, getattr(mod, name))

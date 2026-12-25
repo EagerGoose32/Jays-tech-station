@@ -20,6 +20,7 @@ if [[ -f /etc/jays-tech-station/windows-safeboot.json ]]; then   # don't leave W
     echo "!! Couldn't take Windows out of Safe Mode. In Windows: msconfig > Boot > untick Safe boot."
   sudo efibootmgr --delete-bootnext >/dev/null 2>&1 || true
 fi
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pipewire/pipewire.conf.d/60-jays-tech-station-rates.conf"   # Audio: match the music's sample rate
 PIDF="$HOME/.cache/jays-tech-station/openrgb.pid"   # the OpenRGB Tech Station started (OpenRGB itself stays installed)
 [[ -f "$PIDF" ]] && kill -- -"$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"
 sudo rm -f /etc/polkit-1/rules.d/49-jays-tech-station-everyday.rules \

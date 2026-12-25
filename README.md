@@ -16,7 +16,7 @@ The pages are grouped the way they are on **Home**, the first thing you see. (Yo
 
 ![Home: what's playing, what's connected, your pins, and a door to each category](docs/screenshots/home.png)
 
-Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. When it's quiet, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
+Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. When it's quiet, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth or a USB sound cable, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
 Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
 
@@ -111,7 +111,7 @@ More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch
 
 | Page | What it does |
 |---|---|
-| **Audio** | Output/input devices, per-app volume, your **equalizer app** (presets and on/off for JamesDSP or Easy Effects, or pick any other app to open from here), and a **Codecs** view — the sound chip, each output's format, and which Bluetooth codec (SBC/AAC/aptX/LDAC) your headphones are using. The **Headphones** tab does what the phone app does: noise cancelling, transparency, equalizer, **multipoint**, touch and call settings, plus **finding them** when they're lost (Sennheiser ACCENTUM / MOMENTUM so far; [add yours](docs/headphone-drivers.md)). |
+| **Audio** | Output/input devices, per-app volume, your **equalizer app** (presets and on/off for JamesDSP or Easy Effects, or pick any other app to open from here), and a **Codecs** view — the sound chip, each output's format, and which Bluetooth codec (SBC/AAC/aptX/LDAC) your headphones are using. The **Headphones** tab does what the phone app does: noise cancelling, transparency, equalizer, **multipoint**, touch and call settings, plus **finding them** when they're lost (Sennheiser ACCENTUM / MOMENTUM so far; [add yours](docs/headphone-drivers.md)). **USB headphones, dongles and DACs** of any make: what they can do, what's playing on them, sound going there by itself when you plug them in, and playing each song at its own sample rate. |
 | **Mouse** | Pointer speed/acceleration for **any** mouse, plus DPI, buttons and lighting for mice that have a **driver** (anyone can add one, see below). |
 | **Keyboard** | RGB lighting for hundreds of keyboards (through OpenRGB, set up for you) with effects and a **paint-your-keys** editor, **shortcuts that run stuff** (open an app, type text, run a command), **change or switch off any key** (works everywhere, even in games), Caps Lock fixes, typing speed. |
 | **Controller** (add-on) | PlayStation 4 controller: speaker, lights, keybinds, mouse mode (DS4 Hub). |

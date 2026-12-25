@@ -11,6 +11,7 @@ import capture
 import hwinfo
 import longterm
 import sysutil as su
+import usbaudio
 import wardrive
 
 USB = "/sys/bus/usb/devices"
@@ -85,6 +86,12 @@ def _card(d):
     if vid in BOARDS and (port(d) or vid not in ("10c4", "1a86", "0403")):
         at = port(d)
         return {"kind": "board", "icon": "code", "name": BOARDS[vid], "line": at or "Plugged in", "say": "Copy port", "do": f"copy:{at}" if at else ""}
+    does = {su.read(p + "/bInterfaceClass").strip().lower() for p in _parts(d)}
+    if "01" in does and "0e" not in does:  # sound, and no picture: webcams and capture cards have a sound part too
+        name = usbaudio.clean(d["name"]) or "USB sound device"
+        if vid in usbaudio.SENNHEISER or usbaudio.kind_of(name) == "headphones":
+            return {"kind": "headphones", "icon": "headphones", "name": name, "line": "On a USB cable", "say": "Open", "do": "page:headphones"}
+        return {"kind": "sound", "icon": "speaker", "name": name, "line": "Plugged in", "say": "Open", "do": "page:audio"}
     return None
 
 
