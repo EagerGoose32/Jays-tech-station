@@ -110,7 +110,7 @@ class PretendKodi:
     """Answers the way Kodi does: one after the other, with nothing in between."""
 
     def __init__(self, test):
-        self.asked, self.playing, self.ears = [], False, []
+        self.asked, self.playing, self.full, self.ears = [], False, False, []
         self.s = socket.create_server(("127.0.0.1", 0))
         p = mock.patch.object(kodi, "PORT", self.s.getsockname()[1])
         p.start()
@@ -133,7 +133,9 @@ class PretendKodi:
             self.asked.append((m["method"], m["params"]))
             if m["method"] == "Player.Open":
                 self.playing = True
-            out = {"JSONRPC.Ping": "pong", "Player.GetActivePlayers": [{"playerid": 1}] if self.playing else []}.get(m["method"], "OK")
+            if m["method"] == "Input.ExecuteAction":
+                self.full = not self.full
+            out = {"JSONRPC.Ping": "pong", "XBMC.GetInfoBooleans": {"System.IsFullscreen": self.full}, "Player.GetActivePlayers": [{"playerid": 1}] if self.playing else []}.get(m["method"], "OK")
             noise = json.dumps({"jsonrpc": "2.0", "method": "Player.OnPlay", "params": {"t": "é"}}, ensure_ascii=False).encode()
             reply = noise + json.dumps({"id": 1, "jsonrpc": "2.0", **({"error": {"message": "Invalid params."}} if m["method"] == "Bad" else {"result": out})}).encode()
             cut = noise.index("é".encode()) + 1  # in the middle of a letter
@@ -170,6 +172,21 @@ class Talking(unittest.TestCase):
         self.assertEqual(opened, [{"item": {"movieid": 7}, "options": {"resume": True}}, {"item": {"episodeid": 7}, "options": {"resume": False}}])
         with self.assertRaisesRegex(kodi.Trouble, "Invalid params"):
             kodi.ask("Bad")
+
+    def test_full_screen(self):
+        def play(**how):
+            self.fake.asked.clear()
+            kodi.play(self.movie, **how)
+            return [m for m, _p in self.fake.asked if m in ("Input.ExecuteAction", "Player.Open")]
+        with mock.patch.object(kodi, "where", lambda: ("", ["kodi"], "")):
+            self.assertEqual(play(full=False), ["Player.Open"])
+            self.assertEqual(play(), ["Input.ExecuteAction", "Player.Open"])  # before the movie, so you don't see it jump
+            self.assertEqual(play(), ["Player.Open"])                         # it is already: the key would make it small again
+            with mock.patch.object(kodi, "ask", side_effect=kodi.Trouble("no")):
+                kodi.fill_screen()                                            # won't? No reason to miss the movie
+            with mock.patch.object(kodi, "awake", lambda: False), mock.patch.object(kodi, "_start") as start:
+                self.assertEqual((play(), play(full=False)), (["Player.Open"], ["Player.Open"]))
+            self.assertEqual([c.args[0] for c in start.call_args_list], [["kodi", "-fs"], ["kodi"]])
 
     def test_until_its_over(self):
         self.fake.playing = True

@@ -274,9 +274,19 @@ def _start(command):
     raise Trouble(HOW_TO)
 
 
-def play(t, over=False):
-    """Play a movie or an episode, from where you stopped or (over) from the start. Returns the Kodi we started for it, or None if it was
-    open already."""
+def fill_screen():
+    """The Kodi that's open now over the whole screen. It remembers when you last had it in a small window, and movies stay in there too.
+    Kodi only has a key that switches between the two, so look first. If it won't, you still get your movie."""
+    try:
+        if not ask("XBMC.GetInfoBooleans", booleans=["System.IsFullscreen"])["System.IsFullscreen"]:
+            ask("Input.ExecuteAction", action="togglefullscreen")
+    except (OSError, Trouble, KeyError, TypeError) as e:
+        print("kodi, full screen:", e)
+
+
+def play(t, over=False, full=True):
+    """Play a movie or an episode, from where you stopped or (over) from the start, and (full) over the whole screen. Returns the Kodi we
+    started for it, or None if it was open already."""
     f = t["file"]
     if f.startswith("/") and not os.path.exists(f):
         raise Trouble(f"{os.path.basename(outside(f))} isn't plugged in." if outside(f) and not os.path.isdir(outside(f)) else
@@ -284,7 +294,11 @@ def play(t, over=False):
     at = where()
     if at is None:
         raise Trouble("Kodi's library is gone.")
-    ours = None if awake() else _start(at[1])
+    ours = None
+    if not awake():
+        ours = _start(at[1] + ["-fs"] * full)  # full screen from the first moment, whatever it was last time
+    elif full:
+        fill_screen()
     try:
         ask("Player.Open", 25, item={"movieid" if t["kind"] == "movie" else "episodeid": t["id"]}, options={"resume": not over})
     except OSError:
