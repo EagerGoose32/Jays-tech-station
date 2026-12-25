@@ -60,6 +60,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(p.feed(sent(2 | now, 7, 0) + sent(1 | now, 0, 0)), [])  # only once
         self.assertEqual(p.feed(sent(2 | now, 7, 32767) + sent(1 | now, 0, 1)), [])  # and it never presses anything
 
+    def test_options_is_for_the_full_screen(self):
+        self.assertEqual(self.pad().feed(sent(1, KEYS.index(0x13B), 1)), [("start", True)])
+
     def test_scrolling(self):
         p = self.pad()
         p.feed(sent(2, 4, 32767))

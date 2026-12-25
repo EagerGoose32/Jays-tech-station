@@ -39,11 +39,13 @@ import shelf  # noqa: E402
 import space  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
+import weather  # noqa: E402
 
-VERSION = "3.43.0"
+VERSION = "3.44.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
+FOOT = 7  # seconds that what we say stays at the bottom of a full screen
 ORDER = [pid for g in layout.DEFAULT for pid in g["pages"]] + sorted(layout.OFF_SIDEBAR)  # the default order
 
 
@@ -51,6 +53,7 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Jay's Tech Station")
         self.app = app
+        self._full_css = None
         self.set_default_size(1180, 820)
         self.set_icon_name("applications-system")
         ui.repaint_when_still(self)
@@ -65,6 +68,9 @@ class Window(Gtk.ApplicationWindow):
         gear.set_tooltip_text("Settings")
         gear.connect("clicked", lambda *_: self.show_page("settings"))
         bar.pack_end(gear)
+        self.full_btn = Gtk.Button.new_from_icon_name("view-fullscreen-symbolic", Gtk.IconSize.BUTTON)
+        self.full_btn.connect("clicked", lambda *_: self.toggle_full())
+        bar.pack_end(self.full_btn)
         self.rooms, rooms = {}, ui.cls(Gtk.Box(valign=Gtk.Align.CENTER), "linked", "rooms")
         for i, (pid, name) in enumerate(zip(layout.ROOMS, ("Home", "Media", "Lab")), 1):
             b = self.rooms[pid] = ui.hideable(ui.button(name, lambda pid=pid: self.show_page(pid), tip=f"{name} (Ctrl+{i})"))
@@ -81,13 +87,22 @@ class Window(Gtk.ApplicationWindow):
         bar.pack_end(self.pin_btn)
         self.set_titlebar(bar)
         bar.show_all()  # a custom titlebar replaces the desktop's, so it must be shown or there's none
+        # GTK hides the title bar on a full screen, and the tabs and the search box with it. So then they move into this one
+        self.bar, self.full, self._back, self._tick = bar, False, False, 0
+        self.full_bar = ui.hideable(Gtk.HeaderBar(show_close_button=False))
+        self.now = ui.hideable(ui.label("", "now"))  # the desktop's own clock is behind us
+        self.in_bar = [("start", rooms), ("start", self.list_btn), ("start", self.upd_btn), ("end", self.now), ("end", gear),
+                       ("end", self.full_btn), ("end", self.pin_btn)]
+        self.connect("window-state-event", self._state)
+        self._was = None  # the window's own size, for when it gets back from a full screen
+        self.connect("size-allocate", self._sized)
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100)
         self.side = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.side.connect("row-activated", self._side_activated)
         nav = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         nav.add(self.side)
-        nav.set_size_request(210, -1)
+        nav.set_size_request(ui.SIDE, -1)
         ui.cls(nav, "th-side")
         ui.cls(self.side, "th-side")
         self.side_box = nav
@@ -119,14 +134,18 @@ class Window(Gtk.ApplicationWindow):
         self.view.add_named(res, "results")
         self.view.add_named(self._edit_panel(), "edit")
         self.foot = ui.label("", "foot")
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        main.pack_start(self.view, True, True, 0)
+        main = self.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        main.pack_start(self.full_bar, False, False, 0)
+        self.over = Gtk.Overlay()  # on a full screen the bar at the bottom floats, or it would cut off the room
+        self.over.add(self.view)
+        main.pack_start(self.over, True, True, 0)
         self.pad_hint = ui.hideable(ui.label("", "foot"))  # what the controller's buttons do, while you use one
         bottom = Gtk.Box()
         bottom.pack_start(self.foot, True, True, 0)
         bottom.pack_end(self.pad_hint, False, False, 0)
         main.pack_start(bottom, False, False, 0)
-        self.bottom = bottom
+        self.bottom, self._quiet = bottom, 0
+        self.foot.connect("notify::label", lambda *_: self._foot_said())
         self.add(main)
 
         self.pages = {}
@@ -145,6 +164,137 @@ class Window(Gtk.ApplicationWindow):
         self._current = "home"
         self.stack.connect("notify::visible-child-name", self._switched)  # not sooner: it would forget the page you were on last
         self._fit()
+        self._say_full()
+
+    # ------------------------------------------------------------ full screen
+    def toggle_full(self):
+        (self.unfullscreen if self.full else self.fullscreen)()
+
+    def _state(self, _w, ev):
+        """Our own button or F11, but the desktop's shortcut gets here too."""
+        full = bool(ev.new_window_state & Gdk.WindowState.FULLSCREEN)
+        if full != self.full and not (full and self.dim and self.dim.on):  # (with the lights dimmed there's nothing to move)
+            self.full, self._back = full, not full
+            self._dress()
+        return False
+
+    def _dress(self):
+        """Move what's in the title bar to where you can see it, and make everything as big as the screen allows."""
+        old, new = (self.bar, self.full_bar) if self.full else (self.full_bar, self.bar)
+        had = self.get_focus()
+        for _side, w in self.in_bar:
+            if w.get_parent() is old:
+                old.remove(w)
+        old.set_custom_title(None)
+        for side, w in self.in_bar:
+            if w is not self.now:
+                (new.pack_start if side == "start" else new.pack_end)(w)
+            elif self.full:
+                new.pack_end(w)
+        new.set_custom_title(self.find)
+        self.full_bar.set_visible(self.full)
+        self._say_full()
+        (self.main if self.full else self.over).remove(self.bottom)
+        if self.full:
+            self.bottom.set_valign(Gtk.Align.END)
+            self.over.add_overlay(self.bottom)
+            self.over.set_overlay_pass_through(self.bottom, True)
+        else:
+            self.bottom.set_valign(Gtk.Align.FILL)
+            self.main.pack_start(self.bottom, False, False, 0)
+        self.foot.set_halign(Gtk.Align.START if self.full else Gtk.Align.FILL)
+        self._foot_said()
+        ctx = self.get_style_context()
+        (ctx.add_class if self.full else ctx.remove_class)("full")
+        if self.full:
+            self._clock()
+            self._tick = self._tick or GLib.timeout_add_seconds(5, self._clock)
+        elif self._tick:
+            GLib.source_remove(self._tick)
+            self._tick = 0
+        self.fit_screen()
+        if had is not None and had.get_mapped():
+            had.grab_focus()
+
+    def fit_screen(self):
+        """As big as it can be on this screen, or the usual size in a window."""
+        k, wide = 1.0, 0
+        if self.full and self.get_window():
+            area = self.get_display().get_monitor_at_window(self.get_window()).get_geometry()
+            k, wide = ui.zoom_for(area.width, area.height) if su.conf_get("full_big", True) else 1.0, area.width
+        ui.set_zoom(k)
+        if wide:
+            if self._full_css is None:
+                self._full_css = Gtk.CssProvider()
+                Gtk.StyleContext.add_provider_for_screen(self.get_screen(), self._full_css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            self._full_css.load_from_data(ui.full_css(wide))
+        self.side_box.set_size_request(ui.px(ui.SIDE), -1)
+        self._arrange_rooms()
+        GLib.timeout_add(120, self._settle)  # and once more when GTK has measured the new letters
+
+    def _sized(self, *_):
+        at = self.get_window()
+        if at is None or self.full or at.get_state() & (Gdk.WindowState.FULLSCREEN | Gdk.WindowState.MAXIMIZED):
+            return
+        area = self.get_display().get_monitor_at_window(at).get_geometry()
+        if self.get_size() != (area.width, area.height):  # (or it's on its way to a full screen, and just doesn't say so yet)
+            self._was = self._was if self._back else self.get_size()
+
+    def _settle(self):
+        self._arrange_rooms()
+        if self._back:  # everything was still big when the window came back, so it came back too wide
+            GLib.idle_add(self._as_it_was)
+        return False
+
+    def _as_it_was(self, tries=6):
+        """Again until it worked: it can't get smaller before every page has heard that things are small again."""
+        if self.full:
+            return False
+        if not self._was or self.is_maximized() or self.get_size() == self._was or not tries:
+            self._back = False  # (not sooner: a size in between isn't one you picked)
+            return False
+        self.resize(*self._was)
+        GLib.timeout_add(150, self._as_it_was, tries - 1)
+        return False
+
+    def _arrange_rooms(self):
+        for pid in layout.ROOMS:
+            p = self.pages.get(pid)
+            for again in ("_rearrange", "rearrange"):
+                if hasattr(p, again):
+                    getattr(p, again)()
+        return False
+
+    def _foot_said(self):
+        """On a full screen, what we say goes away again after a while."""
+        if self._quiet:
+            GLib.source_remove(self._quiet)
+            self._quiet = 0
+        self.foot.set_visible(not self.full or bool(self.foot.get_text()))
+        if self.full and self.foot.get_text():
+            self._quiet = GLib.timeout_add_seconds(FOOT, self._foot_done)
+
+    def _foot_done(self):
+        self._quiet = 0
+        self.foot.hide()
+        return False
+
+    def _clock(self):
+        text = time.strftime("%-I:%M %p" if weather.fahrenheit() else "%H:%M")
+        if self.now.get_text() != text:
+            self.now.set_text(text)
+        self.now.set_visible(self.full)
+        return True
+
+    def _say_full(self):
+        self.full_btn.get_image().set_from_icon_name("view-restore-symbolic" if self.full else "view-fullscreen-symbolic", Gtk.IconSize.BUTTON)
+        self.full_btn.set_tooltip_text("Back to a window (F11 or Esc)" if self.full else "Full screen (F11)")
+
+    def _esc_leaves(self):
+        """Esc closes what's open first: a search, a list, what you're typing."""
+        at = self.get_focus()
+        return self.full and not self.editing and self.view.get_visible_child_name() == "pages" and \
+            not isinstance(at, (Gtk.Entry, Gtk.TextView)) and not (at and at.get_ancestor(Gtk.Popover))
 
     # ------------------------------------------------------------ search
     def show_rooms(self):
@@ -157,8 +307,12 @@ class Window(Gtk.ApplicationWindow):
         if self.dim and self.dim.on:
             self.dim.key(ev)
             return True
-        if ev.keyval == Gdk.KEY_F11 and self.dim and self.stack.get_visible_child_name() == "media" and self.view.get_visible_child_name() == "pages":
-            self.dim.open()
+        if ev.keyval == Gdk.KEY_F11 and ev.state & Gdk.ModifierType.SHIFT_MASK:
+            if self.dim and self.stack.get_visible_child_name() == "media" and self.view.get_visible_child_name() == "pages":
+                self.dim.open()
+            return True
+        if ev.keyval == Gdk.KEY_F11 or ev.keyval == Gdk.KEY_Escape and self._esc_leaves():
+            self.toggle_full()
             return True
         if ev.state & Gdk.ModifierType.CONTROL_MASK and Gdk.KEY_1 <= ev.keyval <= Gdk.KEY_3 and not self.editing:
             pid = layout.ROOMS[ev.keyval - Gdk.KEY_1]
@@ -634,6 +788,8 @@ class Window(Gtk.ApplicationWindow):
         if hasattr(self.pages[name], "open_tab"):
             self.pages[name].open_tab(want)
         was_open = self.get_visible()
+        if not was_open and su.conf_get("start_full", False):
+            self.fullscreen()
         if self.stack.get_visible_child_name() == name:
             self.pages[name].shown()
         else:

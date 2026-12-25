@@ -372,7 +372,8 @@ class DeviceBox:
         big = any(c.wide for c in self.cards.values())
         others = len(self.cards) - big
         if not big:
-            n = min(n, max(others, 4))
+            share = (room + gap) / max(1, others) - gap
+            n = min(n, max(others, 1 if others > 1 and share < 1.7 * least else 4))  # two or three may stretch a little to fill the row
             return self.tiles.set_columns(n, fill=n <= 2)
         want = ui.chars_wide(self.widget, HEADPHONES)
         each = (room + gap) / n

@@ -59,6 +59,7 @@ class Dimmed:
         self.on, self._before = True, self._full
         self.win.view.set_visible_child_name("dimmed")
         self.win.bottom.hide()
+        self._bar(False)
         self.win.fullscreen()
         gdk = self.win.get_window()
         if gdk:
@@ -73,15 +74,23 @@ class Dimmed:
         GLib.source_remove(self._tick)
         self._tick = 0
         self._stay_awake(False)
+        self.cover.resize(160)  # or it stays the widest thing here, and the window can't get as small as it was
+        self.bar.set_size_request(-1, -1)
         if not self._before:
             self.win.unfullscreen()
         gdk = self.win.get_window()
         if gdk:
             gdk.set_cursor(None)
         self.win.bottom.show()
+        self._bar(True)
         self.win.view.set_visible_child_name("pages")
         if self.media.dim_btn.get_mapped():
             self.media.dim_btn.grab_focus()
+
+    def _bar(self, on):
+        """The tabs and the search box, which are up there when the window was full screen already."""
+        if getattr(self.win, "full", False):
+            self.win.full_bar.set_visible(on)
 
     def key(self, ev):
         """Space and the arrows are for the music. Anything else is you coming back."""

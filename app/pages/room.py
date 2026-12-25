@@ -43,12 +43,12 @@ class Room(ui.Page):
     def _settle(self):
         self._waiting = 0
         width, high = self._size
-        edge = max(0, (width - 60 - WIDEST) // 2)
+        edge = max(0, (width - ui.px(60) - ui.px(WIDEST)) // 2)
         for ch in self.body.get_children():
             if ch.get_margin_start() != edge:
                 ch.set_margin_start(edge)
                 ch.set_margin_end(edge)
-        self.arrange(max(1, min(width - 60, WIDEST)), high)
+        self.arrange(max(1, min(width - ui.px(60), ui.px(WIDEST))), high)
         return False
 
     def arrange(self, room, high):

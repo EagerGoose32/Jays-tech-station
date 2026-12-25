@@ -20,7 +20,7 @@ COVERS = ((760, 340), (640, 270), (0, 200))  # (how high the page is, how big th
 
 
 class BigPlayer(playerbox.PlayerBox):
-    decode, always, without = 400, True, 200
+    decode, always, without = 800, True, 200
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -60,7 +60,7 @@ class MediaPage(Room):
         self.music = BigPlayer(app, self._moved, self.sound, self._tint)
         self.quiet = ui.hideable(ui.vbox(ui.label("Nothing's playing", "hello"), ui.label("Pick something below, or start any player.", "dim"), gap=3))
         self.quiet.set_valign(Gtk.Align.CENTER)
-        self.dim_btn = Gtk.Button(valign=Gtk.Align.START, tooltip_text="Only the music and a clock, on the whole screen (F11). Any key brings the "
+        self.dim_btn = Gtk.Button(valign=Gtk.Align.START, tooltip_text="Only the music and a clock, on the whole screen (Shift+F11). Any key brings the "
                                   "lights back")
         self.dim_btn.add(ui.hbox(ui.Icon("lamp", 16), ui.label("Dim the lights"), gap=7))
         self.dim_btn.connect("clicked", lambda *_: self.dim.open())
@@ -148,10 +148,10 @@ class MediaPage(Room):
 
     # ------------------------------------------------------------ fitting in
     def arrange(self, room, high):
-        big = next(size for least, size in COVERS if high >= least)
+        big = next(ui.px(size) for least, size in COVERS if high >= ui.px(least))
         self.music.cover.resize(min(big, max(140, room // 3)))
         self.music.fit(room - self.dim_btn.get_preferred_width()[0] - 20)
-        self.albums.fit(room, high >= 700)
+        self.albums.fit(room, high >= ui.px(700))
         n = len(self.tiles.tiles)
         most = max(1, int((room + 12) // (ui.chars_wide(self.tiles, 15) + 82)))
         self.tiles.set_columns(max(min(4, most), ui.even_columns(n, most)))

@@ -4,6 +4,8 @@ A warm near-black, like a room with one lamp on. DS4 Hub uses the same colors so
 """
 import math
 import os
+import re
+import weakref
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
@@ -30,6 +32,8 @@ button.group-head { background: transparent; border: none; padding: 2px 6px 2px 
 button.group-head:hover { background: #271e21; }
 button.danger { border-color: #e5484d; color: #ff9a9d; }
 .page { padding: 18px 22px 22px 22px; }
+.page-top { padding: 18px 22px 0 22px; }  /* the name and the tabs above a page */
+.now { font-size: 115%; font-weight: bold; padding: 0 6px; }
 .th-side { background: #181114; border-right: 1px solid #2a2024; }
 .th-side row { padding: 9px 14px; color: #d6c7c4; border-left: 3px solid transparent; }
 .th-side row:selected { background: #2a2024; color: #ffffff; border-left-color: #e5484d; }
@@ -209,14 +213,63 @@ SIZES = {"small": ("Small", "9pt"), "normal": ("Normal", None), "large": ("Large
          "larger": ("Larger", "13pt")}
 _providers = []
 
+# ------------------------------------------------------------------ full screen: everything a bit bigger, instead of small in the middle
+ZOOM = 1.0
+FITS = 1500, 850     # the window all of this was drawn for. A screen that's twice as big shows it twice as big
+MOST_ZOOM = 2.6
+COLUMN = 1100        # an ordinary page gets no wider than this (at zoom 1), or a switch ends up a meter from its name
+SIDE = 210           # the page list
+_zoomed = weakref.WeakSet()  # the icons
+
+
+def zoom_for(wide, high):
+    """How much bigger things can be on a screen of this size. Never smaller."""
+    return round(max(1.0, min(wide / FITS[0], high / FITS[1], MOST_ZOOM)), 2)
+
+
+def px(n):
+    """So many pixels, at the zoom we have now."""
+    return round(n * ZOOM)
+
+
+def set_zoom(k):
+    """Text, icons and what's in the style sheets. Pages ask px() for the rest when they arrange themselves. True if it changed."""
+    global ZOOM
+    if k == ZOOM:
+        return False
+    ZOOM = k
+    install_css(_bump[0])
+    for icon in list(_zoomed):
+        icon.fit()
+    return True
+
+
+def zoomed(css):
+    """The pixels in a style sheet. Lines of 1 stay thin."""
+    if ZOOM == 1:
+        return css
+    return re.sub(rb"(?<![\w.#])(\d+)px", lambda m: m[0] if int(m[1]) < 2 else b"%dpx" % px(int(m[1])), css)
+
+
+def full_css(wide):
+    """What's different on a full screen that's this wide."""
+    edge = max(px(22), (wide - px(SIDE) - px(COLUMN)) // 2)
+    return f"""
+.full headerbar {{ padding: {px(3)}px {px(14)}px; }}
+.full .foot {{ background: rgba(26, 19, 22, 0.94); border: none; border-radius: {px(12)}px; margin: 0 {px(14)}px {px(10)}px {px(14)}px; }}
+.full .page {{ padding-left: {edge}px; padding-right: {edge}px; }}
+.full .page.lamp {{ padding-left: {px(30)}px; padding-right: {px(30)}px; }}
+.full .page-top {{ padding-left: {edge}px; padding-right: {edge}px; }}
+""".encode()
+
 
 def lamps(one, two, by_cover=False):
     """Home's two lamps in other colors, a little stronger than the usual ones. by_cover: the first one is behind the big cover."""
     glow = lambda c, *much: [f"rgba({c[0]}, {c[1]}, {c[2]}, {a})" for a in much]  # noqa: E731
     a, b, c = glow(one, 0.2, 0.085, 0)
     d, e, f = glow(two, 0.15, 0.055, 0)
-    return (f".lamp {{ background-image: radial-gradient({'1300px 820px at 22% 30%' if by_cover else '1200px 600px at 20% 0px'}, {a}, {b} 50%, {c}), "
-            f"radial-gradient(1100px 640px at 86% 100%, {d}, {e} 55%, {f}); }}").encode()
+    return zoomed((f".lamp {{ background-image: radial-gradient({'1300px 820px at 22% 30%' if by_cover else '1200px 600px at 20% 0px'}, {a}, {b} 50%, {c}), "
+            f"radial-gradient(1100px 640px at 86% 100%, {d}, {e} 55%, {f}); }}").encode())
 
 
 def themed_css(css=CSS):
@@ -233,16 +286,24 @@ def themed_css(css=CSS):
     return css.encode()
 
 
+def desktop_text():
+    """How big your desktop's own letters are, in points."""
+    font = Pango.FontDescription(Gtk.Settings.get_default().get_property("gtk-font-name") or "Sans 10")
+    return (font.get_size() / Pango.SCALE) or 10
+
+
 def sized_css():
     """All of it: in your accent color and your text size."""
     import sysutil as su
     css = themed_css().decode()
     size = SIZES.get(su.conf_get("text_size", "normal"), SIZES["normal"])[1]
+    if ZOOM != 1:
+        size = f"{(float(size[:-2]) if size else desktop_text()) * ZOOM:.2f}pt"
     if size:
         css += f"\nwindow, menu, tooltip, dialog {{ font-size: {size}; }}\n"
     if su.conf_get("side_compact", False):
         css += "\n.th-side row { padding: 5px 14px; }\n.th-side row.head { padding: 9px 14px 2px 14px; }\n"
-    return css.encode()
+    return zoomed(css.encode())
 
 
 # The controller's ring. A sheet of its own, one notch above the rest: whatever a button looks like, you always see where you are
@@ -254,14 +315,18 @@ treeview.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
 """
 
 
+_bump = [1]
+
+
 def install_css(priority_bump=1):
     """Load the look (again: call it after changing the accent, text size or compact page list)."""
+    _bump[0] = priority_bump
     screen = Gdk.Screen.get_default()
     for p in _providers:
         Gtk.StyleContext.remove_provider_for_screen(screen, p)
     _providers.clear()
     # one notch above the embedded apps' own sheets so everything matches
-    for data, bump in ((sized_css(), priority_bump), (themed_css(RING), priority_bump + 1)):
+    for data, bump in ((sized_css(), priority_bump), (zoomed(themed_css(RING)), priority_bump + 1)):
         css = Gtk.CssProvider()
         css.load_from_data(data)
         Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + bump)
@@ -410,7 +475,8 @@ class Icon(Gtk.DrawingArea):
     def __init__(self, name, size=20):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
         self.name, self.size = name, size
-        self.set_size_request(size, size)
+        self.fit()
+        _zoomed.add(self)
         cls(self, "icon")
         self.connect("draw", self._draw)
 
@@ -422,18 +488,21 @@ class Icon(Gtk.DrawingArea):
     def resize(self, size):
         if size != self.size:
             self.size = size
-            self.set_size_request(size, size)
+            self.fit()
+
+    def fit(self):
+        self.set_size_request(px(self.size), px(self.size))
 
     def shape(self, k):
         """The drawing itself, for a screen where everything is k times as big."""
-        key = (self.name, self.size, k)
+        big = px(self.size) * k
+        key = (self.name, big, k)
         if key not in _shapes:
             try:
                 with open(os.path.join(ICON_DIR, self.name + ".svg"), "rb") as f:
                     svg = f.read().replace(b"currentColor", b"#ffffff")
-                px = self.size * k
                 pix = GdkPixbuf.Pixbuf.new_from_stream_at_scale(
-                    Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(svg)), px, px, True, None)
+                    Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(svg)), big, big, True, None)
                 _shapes[key] = Gdk.cairo_surface_create_from_pixbuf(pix, k, None)
             except (OSError, GLib.Error) as e:
                 print("icon", self.name, e)
@@ -446,7 +515,7 @@ class Icon(Gtk.DrawingArea):
             return
         ctx, a = self.get_style_context(), self.get_allocation()
         Gdk.cairo_set_source_rgba(cr, ctx.get_color(ctx.get_state()))
-        cr.mask_surface(shape, (a.width - self.size) / 2, (a.height - self.size) / 2)
+        cr.mask_surface(shape, (a.width - px(self.size)) / 2, (a.height - px(self.size)) / 2)
 
 
 class Tiles(Gtk.Grid):

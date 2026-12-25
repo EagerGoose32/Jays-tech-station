@@ -450,8 +450,8 @@ class WatchBox:
 
     def arrange(self, room):
         self.room = room
-        n = max(FEWEST, min(MOST, int((room + GAP) // (SMALL + 2 * PAD + GAP))))
-        self.columns, self.wide = n, max(60, min(BIGGEST, int((room - GAP * (n - 1)) // n) - 2 * PAD))
+        n = max(FEWEST, min(MOST, int((room + GAP) // (ui.px(SMALL) + 2 * ui.px(PAD) + GAP))))
+        self.columns, self.wide = n, max(60, min(ui.px(BIGGEST), int((room - GAP * (n - 1)) // n) - 2 * ui.px(PAD)))
         for s in self.sections:
             s.arrange(n, self.wide)
         self.panel.list.set_columns(max(1, int(room // (ui.chars_wide(self.widget, EPISODE) + 30))))
