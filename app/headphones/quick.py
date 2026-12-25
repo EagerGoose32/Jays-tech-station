@@ -42,23 +42,13 @@ class Quick:
         self.round += 1
         me, cls, path, pc_name = self.round, self.cls, self.path, self.pc_name
         self.line = line = Line(cls.uuid)
-        try:
-            line.register()
-        except GLib.Error as e:
-            return self._failed(e)
 
-        def work():
-            link = line.open(path)
-            try:
-                drv = cls(link)
-                drv.pc_name = pc_name
-                drv.changed = lambda s: GLib.idle_add(self._news, me, s)
-                link.on_close = lambda: GLib.idle_add(self._lost, me)
-                link.start()
-                return link, drv, drv.glance()
-            except Exception:
-                link.close()
-                raise
+        def talk(link):
+            drv = cls(link)
+            drv.pc_name = pc_name
+            drv.changed = lambda s: GLib.idle_add(self._news, me, s)
+            link.start()
+            return link, drv, drv.glance()
 
         def done(r):
             if me != self.round:  # you left meanwhile
@@ -72,7 +62,8 @@ class Quick:
             self._missed = {}
             self.show()
             self._pump()
-        su.background(work, done)
+            self.link.watch(lambda: GLib.idle_add(self._lost, me))
+        su.background(lambda: line.open(path, talk), done)
         self.show()
 
     def again(self):

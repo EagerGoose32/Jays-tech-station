@@ -2,8 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.42.4
+## 3.42.5
 - **Movies and shows you start from Home fill the screen.** Kodi remembers when you last had it in a small window, and then your movie played in that small window too. Now it goes full screen by itself, also if Kodi was open already. Rather not? Settings → **Movies fill the screen**
+
+## 3.42.4
+- Fixed: **"Something else is using the headphones' settings" and "No answer", when nothing else was.** Right after your headphones connect, the PC's Bluetooth service is busy with the sound, and Tech Station gave up at the first "busy". It connects to them by itself now, and keeps trying for a few seconds
+- Headphones like the ACCENTUM Plus have two ways in to their settings. If one is taken or stays silent, Tech Station tries the other
+- With two Bluetooth adapters, it uses the one your headphones are on
 
 ## 3.42.3
 - Fixed: **"The headphones are connected, but keep their settings to themselves", even with your phone nowhere near.** It was Tech Station itself: after Home had a look at your noise control, it never really hung up, so the headphones told the Headphones tab someone else had their settings. Now it hangs up for real. The message is clearer about what to do too

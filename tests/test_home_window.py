@@ -62,17 +62,14 @@ class PretendLine:
     def __init__(self, uuid):
         self.uuid = uuid
 
-    def register(self):
-        pass
-
-    def open(self, _path):
+    def open(self, _path, talk):
         if PretendLine.fail:
             raise hl.Trouble(PretendLine.fail)
         a, b = socket.socketpair()
         fake = Accentum(b.fileno())
         fake.end = b
         PretendLine.fakes.append(fake)
-        return hl.Link(a.detach())
+        return talk(hl.Link(a.detach()))
 
     def close(self):
         pass
@@ -160,41 +157,20 @@ class QuickSettings(Settings):
         self.assertTrue(until(lambda: q.state.get("noise") == "anc"))
         self.assertEqual(q.trouble, "")
 
+    def test_they_hang_up(self):
+        q = self.use()
+        q.open()
+        self.assertTrue(until(lambda: q.drv))
+        PretendLine.fakes[0].end.shutdown(socket.SHUT_RDWR)
+        self.assertTrue(until(lambda: q.drv is None))
+        self.assertEqual(q.state["noise"], "anc")
+
     def test_leaving_while_it_opens(self):
         q = self.use()
         q.open()
         q.close()
         until(lambda: False, 0.5)
         self.assertIsNone(q.drv)
-
-    def test_the_next_one_waits_for_the_last_ones_goodbye(self):
-        """Home → Headphones page: the first line's 'unregister' must not land after the second one's 'register'."""
-        said, slow = [], threading.Event()
-
-        def call(_path, _iface, method, *_a, **_k):
-            if method == "UnregisterProfile":
-                slow.wait(2)
-            said.append(method)
-            if method == "ConnectProfile":
-                raise GLib.Error("stop here")
-        self.addCleanup(setattr, bt, "call", bt.call)
-        bt.call = call
-        fake_bus = types.SimpleNamespace(register_object=lambda *_a: 7, unregister_object=lambda *_a: None)
-        self.addCleanup(setattr, bt, "bus", bt.bus)
-        bt.bus = lambda: fake_bus
-        one, two = hl.Line("u1"), hl.Line("u2")
-        one.register()
-        one.close()
-        two.register()
-        out = []
-        su.background(lambda: two.open(CANS), out.append)
-        until(lambda: False, 0.3)
-        self.assertEqual(said, [])
-        slow.set()
-        self.assertTrue(until(lambda: out))
-        self.assertEqual(said, ["UnregisterProfile", "RegisterProfile", "ConnectProfile"])
-        two.close()
-        self.assertTrue(until(lambda: said[-1] == "UnregisterProfile"))
 
 
 class HangingUp(unittest.TestCase):
@@ -204,7 +180,7 @@ class HangingUp(unittest.TestCase):
         for start in (True, False):
             ours, theirs = socket.socketpair()
             self.addCleanup(theirs.close)
-            copy = os.dup(ours.fileno())  # the message it came in can stay around with a copy of its own
+            copy = os.dup(ours.fileno())
             self.addCleanup(os.close, copy)
             link = hl.Link(ours.detach())
             if start:
@@ -213,79 +189,133 @@ class HangingUp(unittest.TestCase):
             theirs.settimeout(2)
             self.assertEqual(theirs.recv(1), b"")
 
-    def test_nothing_is_left_of_the_message(self):
-        from gi.repository import Gio, GLib
-        ours, theirs = socket.socketpair()
-        self.addCleanup(theirs.close)
-        fds = Gio.UnixFDList.new()
-        fds.append(ours.fileno())
-        ours.close()
-        message = types.SimpleNamespace(get_unix_fd_list=lambda: fds)
-        reply = types.SimpleNamespace(get_message=lambda: message, return_value=lambda _v: None)
-        line = hl.Line("u")
-        line._called(None, None, None, None, "NewConnection", GLib.Variant("(oha{sv})", ("/x", 0, {})), reply)
-        self.assertEqual(fds.get_length(), 0)
-        line._drop()  # it came too late for us to use
-        theirs.settimeout(2)
-        self.assertEqual(theirs.recv(1), b"")
 
-
-@unittest.skipUnless(SCREEN, "needs a screen")
-class Hidden(unittest.TestCase):
-    """Headphones that are connected but say they have no settings, which they do while someone else uses them."""
+class FindingTheWayIn(unittest.TestCase):
+    """The ACCENTUM Plus has its settings on two channels, and can refuse one, stay silent on it, or hide both for a moment."""
+    PATH, SERVICE = "/org/bluez/hci1/dev_AA_BB_CC_00_00_01", "a2129ff3-081b-4c45-8afe-469d9c4842ec"
 
     def setUp(self):
-        self.answers, self.asked = [], 0
+        self.lists, self.ways, self.went, self.fakes = [], {1: "talks", 15: "talks"}, [], []
 
-        def call(_path, _iface, method, *_a, **_k):
-            if method == "ConnectProfile":
-                self.asked += 1
-                raise GLib.Error(self.answers.pop(0) if self.answers else "GDBus.Error:org.bluez.Error.NotAvailable: br-connection-not-supported")
-        fake_bus = types.SimpleNamespace(register_object=lambda *_a: 7, unregister_object=lambda *_a: None)
-        for mod, name, new in ((bt, "call", call), (bt, "bus", lambda: fake_bus), (hl, "PAUSES", (0.01, 0.01)), (hl, "_channels", {})):
+        def channels(address, uuid, here):
+            self.went.append(("ask", address, here))
+            got = self.lists.pop(0) if self.lists else list(self.ways)
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        def dial(address, channel, here):
+            self.went.append(channel)
+            how = self.ways[channel]
+            if isinstance(how, Exception):
+                raise how
+            a, b = socket.socketpair()
+            self.addCleanup(b.close)
+            if how == "talks":
+                self.fakes.append(Accentum(b.fileno()))
+            elif how == "hangs up":
+                b.shutdown(socket.SHUT_RDWR)
+            return a.detach()
+        for mod, name, new in ((hl.sdp, "channels", channels), (hl, "dial", dial), (hl, "PAUSE", 0.01), (hl, "PATIENCE", 0.3), (hl, "_worked", {}),
+                               (bt, "call", lambda *_a, **_k: GLib.Variant("(v)", (GLib.Variant("s", "11:22:33:44:55:66"),)))):
             self.addCleanup(setattr, mod, name, getattr(mod, name))
             setattr(mod, name, new)
-        self.line = hl.Line("u")
-        self.line.register()
-        self.addCleanup(self.line.close)
+        self.line = hl.Line(self.SERVICE)
 
-    def test_asks_again_and_then_says_it_in_plain_words(self):
+    def open(self):
+        def talk(link):
+            drv = sennheiser.Sennheiser(link)
+            link.start()
+            self.addCleanup(link.close)
+            return drv.gaia.ask(0x0603, wait=0.1)[0]
+        return self.line.open(self.PATH, talk)
+
+    def test_the_first_one_that_talks(self):
+        self.assertEqual(self.open(), 80)
+        self.assertEqual(self.went, [("ask", "AA:BB:CC:00:00:01", "11:22:33:44:55:66"), 1])  # over the adapter they're on
+
+    def test_next_door(self):
+        for how in (ConnectionRefusedError(111, "Connection refused"), OSError(16, "Device or resource busy"), "silent", "hangs up"):
+            self.went.clear()
+            hl._worked.clear()
+            self.ways = {1: how, 15: "talks"}
+            self.assertEqual(self.open(), 80, how)
+            self.assertEqual(self.went[1:], [1, 15])
+            self.assertEqual(self.open(), 80)
+            self.assertEqual(self.went[4], 15)  # it knows now
+
+    def test_hidden_for_a_moment(self):
+        self.lists = [[], TimeoutError("timed out"), [15]]
+        self.assertEqual(self.open(), 80)
+        self.assertEqual(self.went[-1], 15)
+
+    def test_says_what_is_wrong(self):
+        for ways, words in (({}, hl.HIDDEN), ({1: ConnectionRefusedError(111, "x"), 15: OSError(16, "x")}, hl.TAKEN), ({1: TimeoutError()}, hl.QUIET),
+                            ({1: "silent"}, "The headphones didn't answer. Are they still on and nearby?")):
+            self.ways = ways
+            with self.assertRaises(hl.Trouble) as e:
+                self.open()
+            self.assertEqual(str(e.exception), words)
+
+    def test_stops_when_you_leave(self):
+        self.ways = {}
+        threading.Timer(0.05, self.line.close).start()
         with self.assertRaises(hl.Trouble) as e:
-            self.line.open(CANS)
-        self.assertEqual(self.asked, 3)
-        self.assertIn("phone", str(e.exception))
-        self.assertNotIn("br-connection", str(e.exception))
+            self.open()
+        self.assertIn("Closed", str(e.exception))
 
-    def test_goes_straight_to_where_it_was_last_time(self):
-        went = []
+
+class AskingWhere(unittest.TestCase):
+    """The question to the headphones, and what comes back."""
+
+    def test_two_channels_in_an_answer_in_pieces(self):
+        def lst(*x):
+            b = b"".join(x)
+            return b"\x36" + len(b).to_bytes(2, "big") + b
+
+        def service(kind, *how):
+            return lst(b"\x09\0\1", lst(kind), b"\x09\0\4", lst(lst(b"\x19\1\0"), *how))
+        ours = b"\x1c" + bytes.fromhex(FindingTheWayIn.SERVICE.replace("-", ""))
+        blob = lst(service(b"\x19\x11\x0b"), service(ours, lst(b"\x19\0\3", b"\x08\x01")),
+                   service(b"\x19\x11\x1e", lst(b"\x19\0\3", b"\x08\x0c")), service(ours, lst(b"\x19\0\3", b"\x08\x0f")))
+        pieces, asked, did = [blob[:30], blob[30:]], [], []
 
         class Socket:
             def __init__(self, *_a):
                 pass
 
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                did.append("closed")
+
             def settimeout(self, _s):
                 pass
 
+            def bind(self, at):
+                did.append(at)
+
             def connect(self, to):
-                went.append(to)
+                did.append(to)
 
-            def detach(self):
-                return os.pipe()[0]
+            def send(self, b):
+                asked.append(b)
 
-            def close(self):
-                pass
-        self.addCleanup(setattr, hl, "socket", hl.socket)
-        hl.socket = types.SimpleNamespace(socket=Socket, AF_BLUETOOTH=31, SOCK_STREAM=1, BTPROTO_RFCOMM=3)
-        path = "/org/bluez/hci0/dev_AA_BB_CC_00_00_01"
-        hl._channels[(path, "u")] = 12
-        self.assertIsInstance(self.line.open(path), hl.Link)
-        self.assertEqual(went, [("AA:BB:CC:00:00:01", 12)])
-
-    def test_other_trouble_is_not_asked_again(self):
-        self.answers = ["GDBus.Error:org.bluez.Error.Failed: br-connection-refused"]
-        with self.assertRaises(hl.Trouble):
-            self.line.open(CANS)
-        self.assertEqual(self.asked, 1)
+            def recv(self, _n):
+                p = pieces.pop(0)
+                body = len(p).to_bytes(2, "big") + p + (b"\x02ab" if pieces else b"\0")
+                return b"\x07" + asked[-1][1:3] + len(body).to_bytes(2, "big") + body
+        self.addCleanup(setattr, hl.sdp, "socket", hl.sdp.socket)
+        hl.sdp.socket = types.SimpleNamespace(socket=Socket, AF_BLUETOOTH=31, SOCK_SEQPACKET=5, BTPROTO_L2CAP=0)
+        self.assertEqual(hl.sdp.channels("them", FindingTheWayIn.SERVICE, "us"), [1, 15])
+        self.assertEqual(did, [("us", 0), ("them", 1), "closed"])
+        self.assertTrue(asked[0].endswith(b"\0") and asked[1].endswith(b"\x02ab"))
+        pieces[:] = [b"\x35\0"]  # an empty list: no such service
+        self.assertEqual(hl.sdp.channels("them", FindingTheWayIn.SERVICE, "us"), [])
+        pieces[:] = [blob[:-4]]
+        with self.assertRaises(OSError):
+            hl.sdp.channels("them", FindingTheWayIn.SERVICE, "us")
 
 
 @unittest.skipUnless(SCREEN, "needs a screen")
