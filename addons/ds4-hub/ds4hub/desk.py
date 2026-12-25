@@ -11,6 +11,7 @@ DEAD, FULL = 8000 / 32767, 32000 / 32767     # stick: ignore below this / flat o
 SCROLL_DEAD = 10000 / 32767
 SNAP = math.sin(math.radians(12.5))          # this close to straight counts as straight
 TICK = 0.008
+SETTLE = 3.0                                 # seconds Tech Station gets to pick up a pad that just came (back)
 
 
 def curve(d):
@@ -125,9 +126,10 @@ class Screen:
         return out
 
 
-def reads_pad(front, kodi=True):
+def reads_pad(front, kodi=True, settling=False):
     """Which program in front (its window names) uses the pad by itself. Tech Station leaves a note with its process number
-    while it does, so with controller support off there, the mouse keeps working."""
+    while it does, so with controller support off there, the mouse keeps working. settling: the pad just came (back), so that
+    note may still be on its way. Without the wait, ✕ in Tech Station would be a real Enter for a moment."""
     if kodi and "kodi" in front:
         return "Kodi"
     if any(n.startswith("techstation") for n in front):
@@ -137,6 +139,8 @@ def reads_pad(front, kodi=True):
                     return "Tech Station"
         except (OSError, ValueError):
             pass
+        if settling:
+            return "Tech Station"
     return ""
 
 
@@ -152,6 +156,7 @@ class Desk(threading.Thread):
         self.override = None                 # on/off set from the pad, until it reconnects
         self.amx_open, self.amx_at = False, -99.0
         self.aside, self.front_at = "", -99.0        # a window in front that reads the pad itself: "Kodi" or "Tech Station"
+        self.met, self.settle = None, 0.0    # the pad we last saw, and until when it counts as only just connected
         self.left = [0.0, 0.0]               # leftover fractions of a pixel
         self.wheel, self.wheel_at = None, 0
 
@@ -250,7 +255,10 @@ class Desk(threading.Thread):
             self.wake.clear()
 
     def look_around(self, now):
-        if not self.eng.pad:
+        pad = self.eng.pad
+        if pad is not self.met:                  # came, went, or dropped out and is back already
+            self.met, self.settle, self.front_at = pad, now + SETTLE, -99.0
+        if not pad:
             return
         if now - self.amx_at > 1:
             self.amx_at, self.amx_open = now, bool(amx.pids())
@@ -262,7 +270,7 @@ class Desk(threading.Thread):
                 self.eng.note(f"Desktop controls: {e}")
         if self.screen and now - self.front_at > 0.1:
             was, self.front_at = self.aside, now
-            self.aside = reads_pad(self.screen.front(), self.eng.cfg["desk"]["kodi_aside"])
+            self.aside = reads_pad(self.screen.front(), self.eng.cfg["desk"]["kodi_aside"], now < self.settle)
             if self.aside != was and self.wanted():
                 self.eng.note(f"{self.aside} is in front, desktop controls stand aside" if self.aside else "Desktop controls are back")
 

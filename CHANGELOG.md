@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.6
+- Fixed: **when your DualShock 4 dropped out for a moment, it started moving the mouse in Tech Station.** DS4 Hub's mouse mode jumped in before Tech Station had picked the controller up again, so for up to a second ✕ was Enter and the stick was the mouse. Now it waits
+- Fixed: **the ring could keep running in one direction by itself.** If the PC was busy just when you let go, Tech Station never heard about it
+
 ## 3.42.5
 - **Movies and shows you start from Home fill the screen.** Kodi remembers when you last had it in a small window, and then your movie played in that small window too. Now it goes full screen by itself, also if Kodi was open already. Rather not? Settings → **Movies fill the screen**
 

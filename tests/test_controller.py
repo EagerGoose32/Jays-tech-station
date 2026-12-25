@@ -51,6 +51,15 @@ class Reading(unittest.TestCase):
         self.assertEqual(p.feed(sent(2, 0, -32767)), [("right", False), ("left", True)])  # all the way across
         self.assertEqual(p.feed(sent(2, 2, 32767)), [("l2", True)])              # a trigger. (More in test_rooms.py)
 
+    def test_a_missed_release_doesnt_stick(self):
+        """Linux drops events when we're slow, and then says how everything is now, marked FIRST."""
+        p, now = self.pad(), gp.FIRST
+        p.feed(sent(2, 7, 32767) + sent(2, 2, 32767) + sent(1, 0, 1))
+        self.assertEqual(p.feed(sent(2 | now, 7, 0) + sent(2 | now, 2, -32767) + sent(1 | now, 0, 0)),
+                         [("down", False), ("l2", False), ("open", False)])
+        self.assertEqual(p.feed(sent(2 | now, 7, 0) + sent(1 | now, 0, 0)), [])  # only once
+        self.assertEqual(p.feed(sent(2 | now, 7, 32767) + sent(1 | now, 0, 1)), [])  # and it never presses anything
+
     def test_scrolling(self):
         p = self.pad()
         p.feed(sent(2, 4, 32767))

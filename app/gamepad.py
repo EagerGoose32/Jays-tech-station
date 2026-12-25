@@ -8,7 +8,7 @@ import struct
 
 AXMAP, BTNMAP, NAME = 0x80406A32, 0x84006A34, 0x80806A13  # joystick.h: which axis and button is which, and what it's called
 EVENT = struct.Struct("IhBB")                             # when, how far, what kind, which one
-BUTTON, AXIS, FIRST = 1, 2, 0x80                          # FIRST: how it was when we opened it, not something you just did
+BUTTON, AXIS, FIRST = 1, 2, 0x80  # FIRST: how it is now, not something you just did. Sent when we open it, and after Linux had to skip some
 SOUTH = 0x130
 BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "l1", 0x137: "r1",
            0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
@@ -32,6 +32,7 @@ class Pad:
         if not self.levers:
             self.buttons = [LEVERS.get(b, k) for b, k in zip(buttons, self.buttons)]
         self.at, self.pushed, self.scroll, self.rest = {}, {}, 0.0, b""
+        self.down = set()    # buttons we said were pressed
 
     def labels(self):
         """What's printed on the buttons for (open, back, west, north)."""
@@ -44,8 +45,9 @@ class Pad:
         for _t, value, kind, n in EVENT.iter_unpack(data[:whole]):
             first, kind = kind & FIRST, kind & ~FIRST
             if kind == BUTTON and n < len(self.buttons) and self.buttons[n]:
-                if not first:
+                if not first or (not value and n in self.down):  # we missed it being let go
                     out.append((self.buttons[n], bool(value)))
+                    (self.down.add if value else self.down.discard)(n)
             elif kind == AXIS and n < len(self.axes):
                 code = self.axes[n]
                 if code == self.right:
@@ -58,11 +60,12 @@ class Pad:
 
     def _lever(self, code, value, first):
         """Half way down counts as pressed."""
-        now = value > (-REST if self.pushed.get(code) else 0)
-        if now == bool(self.pushed.get(code)):
+        was = bool(self.pushed.get(code))
+        now = value > (-REST if was else 0)
+        if now == was:
             return []
         self.pushed[code] = now
-        return [] if first else [(self.levers[code], now)]
+        return [] if first and now else [(self.levers[code], now)]
 
     def _push(self, code, value, first):
         less, more = ("left", "right") if code in (0, 0x10) else ("up", "down")
@@ -71,7 +74,8 @@ class Pad:
             return []
         now = None if abs(value) < PUSH else more if value > 0 else less
         self.pushed[code] = now
-        return [] if first or now == was else [(was, False)] * bool(was) + [(now, True)] * bool(now)
+        # a missed release still counts, or the ring would keep running that way
+        return [] if now == was else [(was, False)] * bool(was) + [(now, True)] * bool(now and not first)
 
 
 def _ask(fd, what, buf):
