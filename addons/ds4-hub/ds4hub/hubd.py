@@ -5,7 +5,7 @@ It reads the pad through /dev/hidraw (the raw data the controller sends). The mo
 keyboard part lives in desk.py, closing and reopening AntiMicroX in amx.py.
 """
 import collections, fcntl, json, os, queue, random, re, select, signal, socket, struct, subprocess
-import sys, tempfile, threading, time, zlib
+import sys, tempfile, threading, time, wave, zlib
 import amx
 import desk
 import hubcore as core
@@ -16,6 +16,7 @@ BITS1 = {0x01: "l1", 0x02: "r1", 0x04: "l2", 0x08: "r2", 0x10: "share", 0x20: "o
 BITS2 = {0x01: "ps", 0x02: "touchpad"}
 DEFAULT_LIGHT = (0, 0, 64)   # what Linux sets on its own
 UNTIL_ORDER = ["button", "battery", "full", "wall", "plugged", "idle"]   # who wins if several want the light
+BYE = 15                     # seconds a goodbye sound gets before the pad goes off anyway
 GRACE = 2.0                  # seconds gone before it counts as a disconnect
 DROP_G = 0.35                # below this many g = falling
 DROP_SECS = 0.16
@@ -118,6 +119,15 @@ def wake_usb_speaker(fd, volume):
     r[19] = r[20] = 0x43
     r[22], r[23] = round(0x4D * volume / 100), 0x85
     os.write(fd, r)
+
+
+def wav_secs(path):
+    """How long a sound is. None if we can't tell."""
+    try:
+        with wave.open(path) as w:
+            return w.getnframes() / w.getframerate()
+    except (OSError, EOFError, wave.Error, ZeroDivisionError):
+        return None
 
 
 def desktop_env():
@@ -229,7 +239,12 @@ class Audio(threading.Thread):
                     return
                 self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                              stderr=subprocess.PIPE, env=desktop_env())
-            err = self.proc.communicate()[1].decode(errors="replace").strip()
+            try:
+                err = self.proc.communicate(timeout=(wav_secs(wav) or 600) + 10)[1].decode(errors="replace").strip()
+            except subprocess.TimeoutExpired:            # headphones that went away can leave the player hanging forever
+                self.proc.kill()
+                self.proc.communicate()
+                return eng.note("A sound got stuck, stopped it")
             if self.proc.returncode > 0:
                 eng.note("Sound problem: " + (err.splitlines()[-1] if err else "player failed"))
 
@@ -465,7 +480,8 @@ class Engine:
             else:
                 threading.Thread(target=self.desktop, args=(a,), daemon=True).start()
         if off:
-            threading.Thread(target=self.turn_off, daemon=True).start()
+            says = any(a.get("type") in ("sound", "say") for a in actions)
+            threading.Thread(target=self.turn_off, args=(says,), daemon=True).start()
 
     def write(self, flags, **kw):
         pad = self.pad
@@ -481,13 +497,21 @@ class Engine:
         time.sleep(min(10.0, float(a.get("seconds", 0.5))))
         self.write(1)
 
-    def turn_off(self):
+    def turn_off(self, goodbye=False):
+        """goodbye: this same event plays something, so let that finish first. Any other sound gets cut off:
+        waiting for one that's stuck meant the pad stayed on until you'd held PS for 10 seconds."""
         time.sleep(0.2)
-        self.audio.wait_quiet()
+        if goodbye:
+            self.audio.wait_quiet(BYE)
+        self.audio.stop()
         pad = self.pad
         if not pad or not pad["bt"] or not pad["mac"]:
             return self.note("Can only turn the pad off over Bluetooth")
         self.call(["bluetoothctl", "disconnect", pad["mac"]])
+        time.sleep(3)
+        if self.pad is pad:
+            self.note("The controller is still on, trying once more")
+            self.call(["bluetoothctl", "disconnect", pad["mac"]])
 
     def call(self, cmd):
         try:

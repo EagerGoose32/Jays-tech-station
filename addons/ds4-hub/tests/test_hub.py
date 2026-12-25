@@ -1,5 +1,5 @@
 """Checks that need no controller. Run with: python3 -m pytest"""
-import json, os, socket, struct, sys, time, types, zlib
+import json, os, socket, struct, sys, threading, time, types, wave, zlib
 
 import pytest
 
@@ -233,3 +233,65 @@ def test_ready_made_ones(home):
     core.set_ready(cfg, "ready-buzz", True)
     assert cfg["rules"][-1]["actions"][0]["strength"] == 100             # yours, not the ready-made one again
     assert "strength" in core.READY["ready-buzz"][3] and core.READY["ready-buzz"][3]["strength"] == 60
+
+
+@pytest.fixture
+def off(pad, monkeypatch):
+    """Turning the pad off: which commands ran, without the short waits."""
+    ran = []
+    monkeypatch.setattr(pad.eng, "call", lambda cmd: (ran.append(cmd), setattr(pad.eng, "pad", None)))
+    monkeypatch.setattr(hubd.time, "sleep", lambda _s: None)
+    return ran
+
+
+def test_a_stuck_sound_cant_keep_the_pad_on(pad, off):
+    pad.eng.audio.busy = True                                            # nothing will ever clear this
+    t = threading.Thread(target=pad.eng.turn_off, daemon=True)
+    t.start()
+    t.join(2)
+    assert off == [["bluetoothctl", "disconnect", "aa:bb"]]
+
+
+def test_a_goodbye_sound_gets_to_finish(pad, off, monkeypatch):
+    waited = []
+    monkeypatch.setattr(pad.eng.audio, "wait_quiet", lambda limit: waited.append(limit))
+    pad.eng.turn_off(goodbye=True)
+    assert waited == [hubd.BYE] and len(off) == 1
+
+
+def test_tries_again_if_the_pad_stays_on(pad, monkeypatch):
+    ran = []
+    monkeypatch.setattr(pad.eng, "call", ran.append)
+    monkeypatch.setattr(hubd.time, "sleep", lambda _s: None)
+    pad.eng.turn_off()
+    assert len(ran) == 2
+
+
+def test_holding_ps_turns_it_off(pad, monkeypatch):
+    core.save_json(core.CONFIG, {"rules": [{"id": "x", "enabled": True, "actions": [{"type": "off"}],
+                                           "trigger": {"type": "button", "buttons": ["ps"], "mode": "hold", "hold": 3}}]})
+    pad.eng.cfg, went = core.load_config(), threading.Event()
+    monkeypatch.setattr(pad.eng, "turn_off", lambda goodbye: went.set())
+    del pad.eng.fire                                                     # the real one again
+    pad.eng.on_buttons(frozenset({"ps"}), 100.0)
+    pad.eng.tick(102.9)
+    assert not went.wait(0.1)
+    pad.eng.tick(103.0)
+    assert went.wait(1)
+
+
+def test_a_player_that_hangs_gets_stopped(pad, tmp_path, monkeypatch):
+    wav = str(tmp_path / "a.wav")
+    with wave.open(wav, "wb") as w:
+        w.setparams((1, 2, 8000, 800, "NONE", None))
+        w.writeframes(bytes(1600))
+    assert hubd.wav_secs(wav) == 0.1 and hubd.wav_secs("/nope") is None
+    monkeypatch.setattr(hubd, "wav_secs", lambda _p: -9.8)               # so it gives up after 0.2 s, not 10
+    monkeypatch.setattr(core, "sound_path", lambda _s, _k="sbc": wav)
+    monkeypatch.setattr(core, "bt_headphones", lambda: None)
+    real = hubd.subprocess.Popen
+    monkeypatch.setattr(hubd.subprocess, "Popen", lambda _cmd, **kw: real(["sleep", "30"], **kw))
+    pad.eng.cfg["sounds"] = {"a": "A"}
+    began = time.monotonic()
+    pad.eng.audio.play({"type": "sound", "sound": "a", "where": "pc"}, pad.eng.audio.gen)
+    assert time.monotonic() - began < 5 and "stuck" in pad.eng.notes[-1][1]
