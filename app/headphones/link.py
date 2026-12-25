@@ -1,35 +1,27 @@
-"""The Bluetooth line to a pair of headphones' settings. BlueZ opens it for us (no root, no guessing channel numbers):
-we say which service we want, it finds the channel and hands us a file descriptor."""
+"""The Bluetooth line to a pair of headphones' settings. We ask the headphones where their settings are and connect to them
+ourselves (no root needed). Many have more than one way in, so if one is taken or stays silent we try the next."""
+import errno
 import os
 import select
 import socket
 import threading
 import time
 
-from gi.repository import Gio, GLib
+from gi.repository import GLib
 
 import btdev as bt
 import sysutil as su
+from headphones import sdp
 from headphones.base import Trouble
 
-PATH = "/io/github/eagergoose32/jaystechstation/headphones"
-XML = """<node><interface name='org.bluez.Profile1'>
-<method name='Release'/>
-<method name='NewConnection'><arg type='o' direction='in'/><arg type='h' direction='in'/><arg type='a{sv}' direction='in'/></method>
-<method name='RequestDisconnection'><arg type='o' direction='in'/></method>
-</interface></node>"""
-
-
-PAUSES = (1.0, 2.5)  # seconds before asking again, when they say they don't have the service
-_channels = {}       # where the line was last time: {(address, service): channel}. In memory only
-_order = threading.Lock()  # one of us at a time talks to BlueZ about the service
-_leaving = 0               # lines still letting go of it
-_count = threading.Lock()
+PATIENCE = 9    # seconds to go on trying. Right after someone hangs up, headphones hide their settings for a moment
+PAUSE = 1.0     # seconds between tries
+_worked = {}    # the way in that worked last time: {(headphones, service): channel}. In memory only
 
 
 def hang_up(fd):
-    """Ends the line, and not only our copy of it. A message from BlueZ comes with a copy of its own that can stay around for as
-    long as the app runs. Just closing ours leaves the line open, and the headphones tell everyone they're taken."""
+    """Ends the line itself, not only our copy of it. If there's another copy somewhere, just closing ours leaves the line open,
+    and the headphones tell everyone they're taken."""
     try:
         s = socket.socket(fileno=fd)
     except OSError:
@@ -53,6 +45,12 @@ class Link:
     def start(self):
         self._started = True
         threading.Thread(target=self._listen, name="headphones", daemon=True).start()
+
+    def watch(self, gone):
+        """gone() is called when they hang up, also if they already did."""
+        self.on_close = gone
+        if self._stop:
+            gone()
 
     def write(self, data):
         with self._lock:
@@ -104,135 +102,82 @@ class Link:
 
 
 class Line:
-    """Asks BlueZ for the line to one service. register() on the GTK thread, open() in the background."""
+    """Finds the way in to one service and has a first talk there. open() runs in the background."""
 
     def __init__(self, uuid):
-        self.uuid, self.reg, self._fd, self._got = uuid, None, None, threading.Event()
-
-    def register(self):
-        if self.reg or su.FAKE:
-            return
-        self.reg = bt.bus().register_object(PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self._called, None, None)
-
-    def _called(self, _conn, _sender, _path, _iface, method, args, reply):
-        if method == "NewConnection":
-            fds = reply.get_message().get_unix_fd_list().steal_fds()  # so the message doesn't keep them
-            self._drop()
-            self._fd = fds.pop(args.unpack()[1])
-            for fd in fds:
-                os.close(fd)
-            self._got.set()
-        reply.return_value(None)
-
-    def _drop(self):
-        if self._fd is not None:
-            hang_up(self._fd)
-            self._fd = None
-
-    def open(self, path, timeout=12):
-        if su.FAKE:
-            raise Trouble("There are no real headphones in a test run.")
-        self._got.clear()
-        opts = {"Name": GLib.Variant("s", "Tech Station headphones"), "Role": GLib.Variant("s", "client"),
-                "AutoConnect": GLib.Variant("b", False)}
-        # Home and the Headphones page both use this. Going from one to the other, the first has to be out before the
-        # second gets in, or its goodbye would throw the second one out too
-        until = time.monotonic() + 8
-        while _leaving and time.monotonic() < until:
-            time.sleep(0.03)
-        with _order:
-            if not self.reg:
-                raise Trouble("Closed again before it opened.")
-            try:
-                bt.call("/org/bluez", "org.bluez.ProfileManager1", "RegisterProfile",
-                        GLib.Variant("(osa{sv})", (PATH, self.uuid, opts)), 6)
-            except GLib.Error as e:
-                if "AlreadyExists" not in str(e):
-                    raise Trouble(why(e)) from None
-        for pause in (*PAUSES, None):
-            try:
-                bt.call(path, bt.DEV, "ConnectProfile", GLib.Variant("(s)", (self.uuid,)), timeout)
-                break
-            except GLib.Error as e:
-                if not is_hidden(e):
-                    raise Trouble(why(e)) from None
-            # They're connected, but don't list the service right now: most take it off the list while someone uses it, and
-            # for a moment after. So wait a bit and ask again, and then try where it was last time
-            if pause is None:
-                return self._straight(path)
-            time.sleep(pause)
-            if not self.reg:
-                raise Trouble("Closed again before it opened.")
-        if not self._got.wait(4) or self._fd is None:
-            raise Trouble("The headphones are connected, but didn't open their settings. Switch them off and on, then try again.")
-        fd, self._fd = self._fd, None
-        _remember(fd, path, self.uuid)
-        return Link(fd)
-
-    def _straight(self, path):
-        """Without asking which channel: the one it was on last time."""
-        channel = _channels.get((path, self.uuid))
-        if channel is None:
-            raise Trouble(HIDDEN)
-        s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
-        try:
-            s.settimeout(6)
-            s.connect((path.rsplit("/dev_", 1)[1].replace("_", ":"), channel))
-        except OSError as e:
-            s.close()
-            print("headphones, channel", channel, e)
-            raise Trouble(HIDDEN) from None
-        return Link(s.detach())
+        self.uuid, self.closed = uuid, False
 
     def close(self):
-        """Lets go of the service, so the phone app (or another program) can have it. Call it on the GTK thread."""
-        global _leaving
-        if not self.reg:
-            return
-        bt.bus().unregister_object(self.reg)
-        self.reg = None
-        self._drop()
-        with _count:
-            _leaving += 1
-        su.background(self._forget)
+        """You left: stop trying. (The Link has a close() of its own.)"""
+        self.closed = True
 
-    @staticmethod
-    def _forget():
-        global _leaving
+    def open(self, path, talk):
+        """talk(link) has the first talk and returns what you want back from here. If it raises Trouble, that wasn't the right
+        way in, and it's tried with the next one."""
+        if su.FAKE:
+            raise Trouble("There are no real headphones in a test run.")
+        if not hasattr(socket, "AF_BLUETOOTH"):
+            raise Trouble("Python on this PC can't use Bluetooth by itself, so Tech Station can't reach their settings.")
+        address, key = path.rsplit("/dev_", 1)[1].replace("_", ":"), (path, self.uuid)
         try:
-            with _order:
-                bt.call("/org/bluez", "org.bluez.ProfileManager1", "UnregisterProfile", GLib.Variant("(o)", (PATH,)), 5)
-        except GLib.Error:
-            pass  # it was never registered
-        finally:
-            with _count:
-                _leaving -= 1
+            here = bt.call(bt.adapter_of(path), "org.freedesktop.DBus.Properties", "Get",
+                           GLib.Variant("(ss)", (bt.ADAPTER, "Address")), 5).unpack()[0]
+        except GLib.Error as e:
+            raise Trouble(bt.explain(e)) from None
+        until = time.monotonic() + PATIENCE
+        while True:
+            wrong, talked = Trouble(HIDDEN), False
+            try:
+                ways = sdp.channels(address, self.uuid, here)
+            except OSError as e:
+                ways, wrong = [], Trouble(why(e))
+            for channel in sorted(ways, key=lambda c: c != _worked.get(key)):
+                if self.closed:
+                    break
+                try:
+                    link = Link(dial(address, channel, here))
+                except OSError as e:
+                    print("headphones, channel", channel, e)
+                    wrong = wrong if talked else Trouble(why(e))
+                    continue
+                try:
+                    out = talk(link)
+                except Trouble as e:
+                    link.close()
+                    print("headphones, channel", channel, e)
+                    wrong, talked = e, True
+                    continue
+                except Exception:
+                    link.close()
+                    raise
+                _worked[key] = channel
+                return out
+            if self.closed:
+                raise Trouble("Closed again before it opened.")
+            if time.monotonic() + PAUSE > until:
+                raise wrong
+            time.sleep(PAUSE)
+
+
+def dial(address, channel, here, timeout=6):
+    """Connects over the radio with address `here`: with two Bluetooth adapters, the headphones are only on one of them."""
+    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM) as s:
+        s.settimeout(timeout)
+        s.bind((here, 0))
+        s.connect((address, channel))
+        return s.detach()
 
 
 HIDDEN = ("The headphones are connected, but say their settings are taken. If their app is open on a phone, tablet or another PC, "
           "close it there and try again. If not, switch the headphones off and on: that usually frees them.")
-
-
-def is_hidden(e):
-    """BlueZ asked them which channel the settings are on, and they said they have no such thing."""
-    return any(x in str(e).lower() for x in ("not-supported", "profile-unavailable", "notavailable", "notsupported"))
-
-
-def _remember(fd, path, uuid):
-    try:
-        with socket.socket(fileno=os.dup(fd)) as s:
-            if s.family == socket.AF_BLUETOOTH:
-                _channels[(path, uuid)] = s.getpeername()[1]
-    except (OSError, AttributeError, IndexError, TypeError) as e:  # (a Python built without Bluetooth)
-        print("headphones channel:", e)
+TAKEN = ("The headphones won't let Tech Station into their settings. If their app is open on a phone, tablet or another PC, close it "
+         "there and try again. If not, switch the headphones off and on.")
+QUIET = "The headphones are connected, but don't answer. Try again, and if that doesn't help, switch them off and on."
 
 
 def why(e):
-    if is_hidden(e):
-        return HIDDEN
-    t = str(e).lower()
-    if any(x in t for x in ("refused", "busy", "in progress", "inprogress", "already connected", "alreadyconnected",
-                            "not permitted", "notpermitted")):
-        return ("Something else is using the headphones' settings. Close the headphones' app on your phone (and any other "
-                "headphone program on this PC), then try again.")
-    return bt.explain(e)
+    if isinstance(e, TimeoutError) or e.errno in (errno.ETIMEDOUT, errno.EHOSTDOWN, errno.EHOSTUNREACH):
+        return QUIET
+    if e.errno in (errno.ECONNREFUSED, errno.EBUSY, errno.EACCES, errno.ECONNRESET):
+        return TAKEN
+    return f"Couldn't reach their settings: {e.strerror or e}"

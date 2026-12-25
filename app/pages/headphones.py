@@ -495,25 +495,14 @@ class HeadphonesPage(ui.Page):
         me, cls, path = self.round, self.cls, self.path
         self.line = line = Line(cls.uuid)
         adapter = self.objs.get(bt.adapter_of(path), {}).get(bt.ADAPTER, {})
-        try:
-            line.register()
-        except GLib.Error as e:
-            self.opening, self.failed = False, path
-            return self._say(bt.explain(e))
         self._say("")
 
-        def work():
-            link = line.open(path)
-            try:
-                drv = cls(link)
-                drv.pc_name = adapter.get("Alias") or adapter.get("Name") or ""
-                drv.changed = lambda s: GLib.idle_add(self._news, me, s)
-                link.on_close = lambda: GLib.idle_add(self._lost, me)
-                link.start()
-                return link, drv, drv.read()
-            except Exception:
-                link.close()
-                raise
+        def talk(link):
+            drv = cls(link)
+            drv.pc_name = adapter.get("Alias") or adapter.get("Name") or ""
+            drv.changed = lambda s: GLib.idle_add(self._news, me, s)
+            link.start()
+            return link, drv, drv.read()
 
         def done(r):
             if me != self.round:  # you left meanwhile
@@ -529,8 +518,9 @@ class HeadphonesPage(ui.Page):
                 self.link, self.drv, self.state = r
                 self._note_firmware()
                 self._show_state()
+                self.link.watch(lambda: GLib.idle_add(self._lost, me))
             self._show_top()
-        su.background(work, done)
+        su.background(lambda: line.open(path, talk), done)
 
     def _close(self):
         self.round += 1
