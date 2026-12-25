@@ -177,6 +177,12 @@ class SettingsPage(ui.Page):
         self.sw_moods = ui.switch(su.conf_get("home_moods", True), lambda v: self._home("home_moods", v))
         x.pack_start(ui.setting_row("Screen moods", self.sw_moods, "Movie, Night, Gaming and Quiet, and your own presets from the Display "
                                     "page. Press one again and everything goes back to how it was."), False, False, 0)
+        self.sw_watch = ui.switch(su.conf_get("home_watch", True), lambda v: self._home("home_watch", v))
+        x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters from your Kodi library, under the categories. Only there if "
+                                    "you have one. They're already on this PC, so nothing goes online."), False, False, 0)
+        self.sw_back = ui.switch(su.conf_get("watch_back", True), lambda v: su.conf_set("watch_back", v))
+        x.pack_start(ui.setting_row("Come back after a movie", self.sw_back, "When it's over, or you stop it, Kodi closes and you're back "
+                                    "here. Only if Tech Station opened Kodi."), False, False, 0)
         self.sw_usb = ui.switch(su.conf_get("home_usb", True), lambda v: self._home("home_usb", v))
         x.pack_start(ui.setting_row("Plugged-in drives", self.sw_usb, "USB drives and sticks, with the space that's left and an Eject "
                                     "button. Gone again when you unplug them."), False, False, 0)

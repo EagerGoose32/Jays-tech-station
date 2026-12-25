@@ -1,0 +1,271 @@
+"""python3 -m unittest discover tests   (movies and shows from Kodi: a little library, and a pretend Kodi to talk to. The posters on
+Home need a screen; skipped without one)"""
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, "..", "app"), HERE]
+import test_home_window as T  # noqa: E402
+
+import kodi  # noqa: E402
+
+FILE = "strPath TEXT, strFileName TEXT, playCount INTEGER, lastPlayed TEXT, dateAdded TEXT, resumeTimeInSeconds REAL, totalTimeInSeconds REAL"
+
+
+def library(top, movies, episodes, art=()):
+    """The parts of Kodi's databases we read. movies: (id, title, year, tmdb, file, plays, last, at, of). episodes: (id, show, season,
+    number, title, file, plays, last, at, of)."""
+    db = os.path.join(top, "Database")
+    os.makedirs(db, exist_ok=True)
+    open(os.path.join(db, "MyVideos99.db"), "w").close()  # an older Kodi's
+    c = sqlite3.connect(os.path.join(db, "MyVideos121.db"))
+    c.executescript(f"""CREATE TABLE movie_view (idMovie, c00, premiered, uniqueid_value, uniqueid_type, {FILE});
+        CREATE TABLE episode_view (idEpisode, idShow, c00, c12, c13, {FILE}); CREATE TABLE tvshow_view (idShow, c00);
+        CREATE TABLE art (media_id, media_type, type, url);""")
+    for i, title, year, uid, f, plays, last, at, of in movies:
+        c.execute("INSERT INTO movie_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (i, title, f"{year}-01-01", uid, "tmdb", os.path.dirname(f) + "/",
+                                                                             os.path.basename(f), plays, last, f"2026-01-{i:02}", at, of))
+    shows = {}
+    for i, show, season, n, title, f, plays, last, at, of in episodes:
+        sid = shows.setdefault(show, len(shows) + 1)
+        c.execute("INSERT INTO episode_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (i, sid, title, str(season), str(n), os.path.dirname(f) + "/",
+                                                                               os.path.basename(f), plays, last, "2026-01-01", at, of))
+    c.executemany("INSERT INTO tvshow_view VALUES (?,?)", [(i, s) for s, i in shows.items()])
+    c.executemany("INSERT INTO art VALUES (?,?,?,?)", art)
+    c.commit()
+    c.close()
+    t = sqlite3.connect(os.path.join(db, "Textures13.db"))
+    t.execute("CREATE TABLE texture (url, cachedurl)")
+    t.execute("INSERT INTO texture VALUES ('https://x.example/1.jpg', 'a/abc.jpg')")
+    t.commit()
+    t.close()
+
+
+M = "/media/me/Films"
+MOVIES = [(1, "The Heat", 1995, "9", M + "/Heat.mkv", None, "2026-12-01", 600, 6000), (2, "Alien", 1979, "8", M + "/Alien.mkv", 1, "2026-12-02", None, None),
+          (3, "The Heat", 1995, "9", M + "/old/Heat.avi", None, None, None, None), (4, "Deleted Scenes", 1979, "", M + "/Alien/Featurettes/Deleted Scenes.mkv", None, None, None, None),
+          (5, "Trailer Park", 2006, "7", M + "/Trailer Park.mkv", None, None, None, None), (6, "300", 2006, "6", M + "/300.mkv", None, "2026-12-03", 5900, 6000)]
+SHOWS = [(11, "Hill", 1, 1, "One", M + "/h/1.mkv", None, "2026-12-05", 95, 100), (12, "Hill", 1, 2, "Two", M + "/h/2.mkv", None, None, None, None),
+         (13, "Hill", 2, 1, "Three", M + "/h/3.mkv", None, None, None, None), (14, "Hill", 0, 1, "Special", M + "/h/0.mkv", None, None, None, None),
+         (15, "New", 1, 1, "Pilot", M + "/n/1.mkv", None, None, None, None), (16, "Done", 1, 1, "Only", M + "/d/1.mkv", 1, "2026-12-04", None, None),
+         (17, "Half", 3, 10, "Ten", M + "/x/10.mkv", None, "2026-12-06", 1000, 3700), (18, "Half", 3, 9, "Nine", M + "/x/9.mkv", 1, "2026-12-02", None, None)]
+ART = [(1, "movie", "poster", "https://x.example/1.jpg"), (2, "movie", "poster", "https://x.example/not-saved.jpg")]
+
+
+class Library(unittest.TestCase):
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top)
+        p = mock.patch.object(kodi, "homes", lambda: [(self.top, ["kodi"])])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_nothing_without_kodi(self):
+        self.assertEqual((kodi.where(), kodi.stamp(), kodi.read()), (None, None, None))
+        library(self.top, [], [])
+        self.assertIsNone(kodi.read())  # Kodi, but nothing in it
+
+    def test_what_there_is(self):
+        library(self.top, MOVIES, SHOWS, ART)
+        self.assertTrue(kodi.where()[2].endswith("MyVideos121.db"))
+        lib = kodi.read()
+        self.assertEqual([m["title"] for m in lib["movies"]], ["300", "Alien", "The Heat", "Trailer Park"])  # The Heat under H, and once
+        self.assertEqual(next(m["id"] for m in lib["movies"] if m["title"] == "The Heat"), 1)                # the one you're in
+        self.assertEqual([m["title"] for m in lib["extras"]], ["Deleted Scenes"])
+        self.assertEqual([(t["title"], kodi.line(t)) for t in lib["keep"]], [("Half", "S3 E10 · 45 min left"), ("Hill", "S1 E2 · up next"), ("The Heat", "1 h 30 min left")])
+        heat, alien = (next(m for m in lib["movies"] if m["title"] == t) for t in ("The Heat", "Alien"))
+        self.assertEqual((heat["poster"], alien["poster"]), (os.path.join(self.top, "Thumbnails/a/abc.jpg"), ""))
+
+    def test_whats_next(self):
+        library(self.top, MOVIES, SHOWS)
+        nxt = {s["title"]: s["next"] and s["next"]["title"] for s in kodi.read()["shows"]}
+        self.assertEqual(nxt, {"Hill": "Two", "New": "Pilot", "Done": None, "Half": "Ten"})  # 95% in is seen; the specials don't count
+        done = next(s for s in kodi.read()["shows"] if s["title"] == "Done")
+        self.assertEqual(kodi.plays(done)["title"], "Only")  # from the top again
+
+    def test_never_writes(self):
+        library(self.top, MOVIES, SHOWS)
+        db = kodi.where()[2]
+        with kodi.closing(kodi._open(db)) as c, self.assertRaises(sqlite3.OperationalError):
+            c.execute("DELETE FROM movie_view")
+
+    def test_letters_and_drives(self):
+        self.assertEqual([kodi.letter(t) for t in ("The Wire", "A", "8 Mile", "Élite", "[Rec]")], ["W", "A", "#", "É", "#"])
+        self.assertEqual([kodi.outside(p) for p in (M + "/a/b.mkv", "/run/media/me/X/b.mkv", "/home/me/b.mkv", "smb://nas/x.mkv")],
+                         ["/media/me/Films", "/run/media/me/X", "", ""])
+        library(self.top, MOVIES, SHOWS)
+        self.assertEqual(kodi.unplugged(kodi.read()), {M})
+
+
+class PretendKodi:
+    """Answers the way Kodi does: one after the other, with nothing in between."""
+
+    def __init__(self, test):
+        self.asked, self.playing, self.ears = [], False, []
+        self.s = socket.create_server(("127.0.0.1", 0))
+        p = mock.patch.object(kodi, "PORT", self.s.getsockname()[1])
+        p.start()
+        test.addCleanup(p.stop)
+        test.addCleanup(self.s.close)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                c, _ = self.s.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._talk, args=(c,), daemon=True).start()
+
+    def _talk(self, c):
+        self.ears.append(c)
+        while data := c.recv(65536):
+            m = json.loads(data)
+            self.asked.append((m["method"], m["params"]))
+            if m["method"] == "Player.Open":
+                self.playing = True
+            out = {"JSONRPC.Ping": "pong", "Player.GetActivePlayers": [{"playerid": 1}] if self.playing else []}.get(m["method"], "OK")
+            noise = json.dumps({"jsonrpc": "2.0", "method": "Player.OnPlay", "params": {"t": "é"}}, ensure_ascii=False).encode()
+            reply = noise + json.dumps({"id": 1, "jsonrpc": "2.0", **({"error": {"message": "Invalid params."}} if m["method"] == "Bad" else {"result": out})}).encode()
+            cut = noise.index("é".encode()) + 1  # in the middle of a letter
+            c.sendall(reply[:cut])
+            time.sleep(0.02)
+            c.sendall(reply[cut:])
+
+    def stop(self):
+        self.playing = False
+        for c in self.ears:
+            try:
+                c.sendall(b'{"jsonrpc":"2.0","method":"Player.OnStop","params":{}}')
+            except OSError:
+                pass
+
+
+class Talking(unittest.TestCase):
+    def setUp(self):
+        self.fake = PretendKodi(self)
+        for k, v in (("QUIET", 0.05), ("LOOK", 0.3)):
+            p = mock.patch.object(kodi, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        self.movie = {"kind": "movie", "id": 7, "title": "X", "file": "smb://nas/x.mkv"}
+
+    def test_play(self):
+        self.assertTrue(kodi.awake())
+        with mock.patch.object(kodi, "where", lambda: ("", ["kodi"], "")):
+            self.assertIsNone(kodi.play(self.movie))  # it was open already, so it isn't ours to close
+            kodi.play({**self.movie, "kind": "episode"}, over=True)
+            with self.assertRaisesRegex(kodi.Trouble, "Films isn't plugged in"):
+                kodi.play({**self.movie, "file": M + "/x.mkv"})
+        opened = [p for m, p in self.fake.asked if m == "Player.Open"]
+        self.assertEqual(opened, [{"item": {"movieid": 7}, "options": {"resume": True}}, {"item": {"episodeid": 7}, "options": {"resume": False}}])
+        with self.assertRaisesRegex(kodi.Trouble, "Invalid params"):
+            kodi.ask("Bad")
+
+    def test_until_its_over(self):
+        self.fake.playing = True
+        over = threading.Event()
+        threading.Thread(target=lambda: (kodi.wait_till_over(), over.set()), daemon=True).start()
+        self.assertFalse(over.wait(0.8))
+        self.fake.stop()
+        self.assertTrue(over.wait(3))
+
+    def test_one_that_never_started(self):
+        over = threading.Event()
+        threading.Thread(target=lambda: (kodi.wait_till_over(), over.set()), daemon=True).start()
+        self.assertTrue(over.wait(3))
+
+
+@unittest.skipUnless(T.SCREEN, "needs a screen")
+class OnHome(T.Home):
+    """The posters on Home, with the library from above."""
+
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top)
+        library(self.top, MOVIES, SHOWS, ART)
+        super().setUp()
+        p = mock.patch.object(kodi, "homes", lambda: [(self.top, ["kodi"])])
+        p.start()
+        self.addCleanup(p.stop)
+        self.w = self.home.watch
+        self.w.look()
+        self.assertTrue(T.until(lambda: self.w.lib and self.w.keep.shown and self.w.keep.shown[0].get_allocated_width() > 1))
+        self.played = []
+        self.w.play = lambda t, over=False: self.played.append((t["title"], over))
+
+    def names(self, some):
+        return [p.t["title"] for p in some if p.get_visible()]
+
+    def test_rows(self):
+        w = self.w
+        self.assertEqual(self.names(w.keep.shown), ["Half", "Hill", "The Heat"])
+        self.assertEqual(self.names(w.movies.shown), ["300", "Trailer Park", "Alien", "The Heat"])  # newest first
+        self.assertTrue(all(p.away for p in w.keep.shown) and "Films isn't plugged in" in w.note.get_text())
+        w.keep.shown[1].clicked()
+        self.assertEqual(self.played, [("Two", False)])
+        self.assertEqual(w.title_at(w.keep.shown[1])["title"], "Two")  # what □ starts over
+        self.store["home_watch"] = False
+        w.look()
+        self.assertFalse(w.widget.get_visible())
+
+    def test_a_show_opens_on_the_next_episode(self):
+        w = self.w
+        p = next(p for p in w.shows.shown if p.t["title"] == "Hill")
+        p.clicked()
+        self.assertTrue(T.until(lambda: w.panel.go.has_focus()))
+        self.assertEqual(list(w.panel.tabs), [1, 2, 0])  # the specials last
+        w.panel.go.clicked()
+        self.assertEqual((self.played, w.jumps(w.panel.go), w.inside(w.panel.go)), ([("Two", False)], "Season", True))
+        self.assertIs(w.jump(w.panel.go, 1), w.panel.tabs[2])
+        w.panel.rows[0].clicked()
+        self.assertEqual(self.played[-1], ("Three", False))
+        self.assertTrue(w.back())
+        self.assertTrue(T.until(lambda: p.has_focus()))
+        self.assertFalse(w.back())
+
+    def test_all_of_them(self):
+        w = self.w
+        w.movies.last.clicked()
+        self.assertTrue(T.until(lambda: w.movies.all and w.movies.all[0].has_focus()))
+        self.assertEqual(self.names(w.movies.all), ["300", "Alien", "The Heat", "Trailer Park", "Deleted Scenes"])
+        at, seen = w.movies.all[0], []
+        for _ in range(5):
+            at = w.jump(at, 1)
+            seen.append(at.t["title"])
+        self.assertEqual(seen, ["Alien", "The Heat", "Trailer Park", "Deleted Scenes", "300"])
+        self.assertEqual(w.jump(at, -1).t["title"], "Deleted Scenes")
+        w.back()
+        self.assertTrue(T.until(lambda: w.movies.last.has_focus()))
+
+    def test_you_stay_on_a_title_when_its_place_changes(self):
+        w = self.w
+        w.keep.shown[2].grab_focus()
+        c = sqlite3.connect(os.path.join(self.top, "Database/MyVideos121.db"))
+        c.execute("UPDATE movie_view SET lastPlayed = '2026-12-24', resumeTimeInSeconds = 3000 WHERE idMovie = 1")
+        c.commit()
+        c.close()
+        w.look()
+        self.assertTrue(T.until(lambda: self.names(w.keep.shown)[0] == "The Heat" and w.keep.shown[0].has_focus()))
+        self.assertEqual(w.keep.shown[0].text.get_text(), "50 min left")
+
+    def test_asking_for_the_front_never_hangs(self):
+        from pages import watchbox
+        done = []
+        threading.Timer(5, lambda: done or os._exit(3)).start()  # it used to wait forever, and took the whole app with it
+        watchbox.now_for(self.win)
+        watchbox.bring_forward(self.win.get_window().get_xid() if hasattr(self.win.get_window(), "get_xid") else 1, self.win)
+        done.append(True)
+
+
+for name in [n for n in dir(T.Home) if n.startswith("test_") and n not in OnHome.__dict__]:
+    setattr(OnHome, name, None)  # those run in their own file

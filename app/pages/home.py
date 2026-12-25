@@ -1,5 +1,5 @@
 """Home: what's playing (or a few of your albums) beside what's connected, volume and screen, the pages, folders and apps you keep
-here, common problems, and a door to every category. A line at the top when something needs a look or is still running."""
+here, common problems, a door to every category, and your movies and shows below. A line at the top when something needs a look or is still running."""
 import os
 import platform
 import re
@@ -25,6 +25,7 @@ from pages.playerbox import BIG, COVER, PlayerBox
 from pages.shelfbox import Shelf
 from pages.soundbox import Sound
 from pages.strip import Strip
+from pages.watchbox import WatchBox
 from pages.weatherbox import WeatherBox
 
 # How wide things want to be, in letters, so bigger text means fewer side by side
@@ -67,7 +68,7 @@ class HomePage(ui.Page):
         ui.cls(self.body, "lamp").set_spacing(ROOMY[0][0])
         self.light = Gtk.CssProvider()  # the lamps in the cover's colors, while there's music. Empty: the time of day
         self.body.get_style_context().add_provider(self.light, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-        self._lit = None
+        self._lit = self._cover_colors = self._poster_colors = None
         self.weather = WeatherBox(app)
         self.shelf = Shelf(app, self._rearrange)
         edit = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Edit home: move, rename, hide or pin pages")
@@ -105,6 +106,8 @@ class HomePage(ui.Page):
         self.body.pack_start(self.doors, False, False, 0)
         self.rooms = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # what's behind each door; one shows at most
         self.body.pack_start(self.rooms, False, False, 0)
+        self.watch = WatchBox(app, self._rearrange, self._poster_tint, self._reveal)
+        self.body.pack_start(self.watch.widget, False, False, 0)
         self.columns, self._size, self._opening, self.tall = 3, (0, 0), False, 0
         self._waiting = self._busy_src = 0
         self.facts, self._asked, self._asking = {}, None, False  # for the lines on the doors, and when we last looked
@@ -118,7 +121,7 @@ class HomePage(ui.Page):
         if self._left and time.monotonic() - self._left > HELLO_AGAIN:
             self._greeting = None  # you've been away: say something else
         super().shown()
-        for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf):
+        for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf, self.watch):
             part.shown()
         self._show_busy()
         if not self._busy_src:
@@ -133,7 +136,7 @@ class HomePage(ui.Page):
         if self._busy_src:
             GLib.source_remove(self._busy_src)
             self._busy_src = 0
-        for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf):
+        for part in (self.sound, self.albums, self.music, self.devices, self.strip, self.shelf, self.watch):
             part.hidden()
 
     shutdown = hidden
@@ -145,8 +148,16 @@ class HomePage(ui.Page):
         self._music_moved()
 
     def _tint(self, colors):
-        """The room takes on the cover's colors."""
-        colors = colors if su.conf_get("home_glow", True) else None
+        """The room takes on the cover's colors, or those of the movie you're looking at."""
+        self._cover_colors = colors
+        self._light_up()
+
+    def _poster_tint(self, colors):
+        self._poster_colors = colors
+        self._light_up()
+
+    def _light_up(self):
+        colors = (self._poster_colors or self._cover_colors) if su.conf_get("home_glow", True) else None
         if colors != self._lit:
             self._lit = colors
             self.light.load_from_data(ui.lamps(*colors) if colors else b"")
@@ -179,6 +190,7 @@ class HomePage(ui.Page):
             if ctx.has_class(part) != (part == light):
                 (ctx.add_class if part == light else ctx.remove_class)(part)
         self.weather.tick()
+        self.watch.look()
         notes, vitals = list(self.app.vitals.notes), self.app.vitals
         self.facts["live"] = hi.live(notes)
         put(self.live, " · ".join(x for x in (platform.node(), "" if "system" in self.door else self.facts["live"]) if x))
@@ -378,11 +390,13 @@ class HomePage(ui.Page):
         self.doors.set_columns(ui.even_columns(n, fit(DOOR, 34)))
         for _card, tiles in self.room.values():
             tiles.set_columns(self.columns)
-        # bigger things when there's room for all of them. What's behind an open door doesn't count: you scroll to that anyway
+        self.watch.arrange(room)
+        # bigger things when there's room for all of them. What's behind an open door and your movies don't count: you scroll to those anyway
         for tall in ((2, 1, 0) if high > 700 else (0,)):
             self._grow(tall)
             self._arrange_pair(room)
-            inside = self.rooms.get_preferred_height_for_width(room)[1] + self.body.get_spacing() if self.open else 0
+            inside = sum(w.get_preferred_height_for_width(room)[1] + self.body.get_spacing()
+                         for w, there in ((self.rooms, self.open), (self.watch.widget, self.watch.widget.get_visible())) if there)
             if not tall or self.body.get_preferred_height_for_width(max(1, width))[1] - inside <= high:
                 break
 
@@ -455,6 +469,7 @@ class HomePage(ui.Page):
                 self.rooms.pack_start(self._room(win, g, pages), False, False, 0)
         self.doors.show_all()
         self._tint(self.music.colors if self.music.now else None)
+        self.watch.look()
         self.strip.refresh()
         self._music_moved()
         self._arrange()
@@ -550,6 +565,7 @@ class HomePage(ui.Page):
         for k, b in self.door.items():
             b.set_active(k == gid)
             self.room[k][0].set_visible(k == gid)
+        self.rooms.set_visible(self.open is not None)  # empty, it would still leave a gap
         self._opening = False
 
     def _toggled(self, b, gid):
@@ -577,6 +593,14 @@ class HomePage(ui.Page):
             if to > adj.get_value():
                 adj.set_value(to)
         return False
+
+    def _reveal(self, w):
+        """Scroll just far enough to see all of it, or its top if it's too big."""
+        at, adj = w.translate_coordinates(self.body, 0, 0), self.widget.get_vadjustment()
+        if at and w.get_mapped():
+            top, bottom = at[1] - 60, at[1] + w.get_allocated_height() + 30
+            if top < adj.get_value() or bottom > adj.get_value() + adj.get_page_size():
+                adj.set_value(max(0, min(top, bottom - adj.get_page_size()) if bottom - top <= adj.get_page_size() else top))
 
     # ------------------------------------------------------------ pinning
     def _pin_repair(self):
