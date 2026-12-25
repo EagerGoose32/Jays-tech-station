@@ -32,7 +32,7 @@ Two tabs sit next to it in the title bar:
 
 The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
-**On the couch?** Tech Station works with a **game controller**: press any button while its window is in front and a ring shows where you are. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. For text boxes it points you to **Phone Keys**, so you can type on your phone. It never listens while another program is in front.
+**On the couch?** **F11** (or OPTIONS on a controller) makes it full screen, with everything as big as your screen allows. And it works with a **game controller**: press any button while its window is in front and a ring shows where you are. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. For text boxes it points you to **Phone Keys**, so you can type on your phone. It never listens while another program is in front.
 
 ### System
 

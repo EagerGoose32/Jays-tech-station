@@ -236,6 +236,12 @@ class SettingsPage(ui.Page):
         self.size = ui.combo([(k, v[0]) for k, v in ui.SIZES.items()], su.conf_get("text_size", "normal"),
                              lambda v: (su.conf_set("text_size", v), ui.install_css(1)))
         x.pack_start(ui.setting_row("Text size", self.size), False, False, 0)
+        self.sw_start_full = ui.switch(su.conf_get("start_full", False), lambda v: su.conf_set("start_full", v))
+        x.pack_start(ui.setting_row("Open full screen", self.sw_start_full, "F11 or the button in the title bar switches any time, and so "
+                                    "does OPTIONS on a controller."), False, False, 0)
+        self.sw_full_big = ui.switch(su.conf_get("full_big", True), lambda v: (su.conf_set("full_big", v), self.app.win and self.app.win.fit_screen()))
+        x.pack_start(ui.setting_row("Bigger on a full screen", self.sw_full_big, "Text, buttons and covers grow with the screen. Off: the same "
+                                    "size as in a window, so more fits."), False, False, 0)
         b.pack_start(c, False, False, 0)
 
         # ---- notifications

@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.44.0
+- **Full screen, for real.** Press **F11**, the new button in the title bar, or **OPTIONS** on your controller. Everything grows with your screen: text, buttons, covers and posters, so you can read it from the couch. **Esc** or F11 brings the window back the way it was
+- Before, your desktop's own full screen took away the Home, Media and Lab tabs, the search box and Settings, and left everything small in the middle. Now they stay at the top, with a clock next to them
+- Ordinary pages stay in a column in the middle of a full screen, so a switch isn't a meter away from its name
+- What Tech Station says at the bottom goes away by itself on a full screen
+- **Settings → Look:** **Open full screen**, and **Bigger on a full screen** if you'd rather keep the usual size and fit more
+- **Dim the lights** is **Shift+F11** now, because F11 is the full screen everywhere
+- Two or three connected devices fill their row, and the covers on Media line up with their titles
+
 ## 3.43.0
 - **"Your DualShock 4 is only half paired", with a button that fixes it.** Does your controller connect, but do its buttons do nothing? Plugging one into the PC can leave it half paired, and then Linux ignores it without the cable. Home and the Bluetooth page say so now. **Fix it** shows you which buttons to hold, pairs it from the beginning, and checks that its buttons really come through
 - With two Bluetooth adapters, it picks the one your headphones aren't on

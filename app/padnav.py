@@ -299,7 +299,7 @@ class Nav:
             self._back(top)
         elif top is self.win and not self.picker and not self.held:
             {"l1": lambda: self._tab(-1), "r1": lambda: self._tab(1), "west": self._pin, "north": self._music,
-             "l2": lambda: self._room(-1), "r2": lambda: self._room(1)}[key]()
+             "l2": lambda: self._room(-1), "r2": lambda: self._room(1), "start": self.win.toggle_full}[key]()
         if self.front() is not top:  # that question is gone again
             self._show()
 
@@ -426,6 +426,7 @@ class Nav:
                 bits.append(f"L1 R1 {self._watch().jumps(w)}")
             elif self._page() in layout.ROOMS:
                 bits.append("L2 R2 Home, Media, Lab")
+                bits.append(f"{gp.START[self.pad.brand]} " + ("Window" if getattr(self.win, "full", False) else "Full screen"))
             elif self._tabs():
                 bits.append("L1 R1 Tabs")
             label.set_text("     ".join(b for b in bits if b.split()[1:]))

@@ -108,7 +108,7 @@ class HomePage(ui.Page):
         self.body.pack_start(self.rooms, False, False, 0)
         self.watch = WatchBox(app, self._rearrange, self._poster_tint, self._reveal)
         self.body.pack_start(self.watch.widget, False, False, 0)
-        self.columns, self._size, self._opening, self.tall = 3, (0, 0), False, 0
+        self.columns, self._size, self._opening, self.tall, self._zoom = 3, (0, 0), False, 0, 1.0
         self._waiting = self._busy_src = 0
         self.facts, self._asked, self._asking = {}, None, False  # for the lines on the doors, and when we last looked
         self.rows, self.jobs = {}, {}   # the notices and what's running: {which one: its row}
@@ -376,8 +376,8 @@ class HomePage(ui.Page):
         width, high = self._size
         self._show_doors()
         self._place_strip()
-        room = max(1, min(width - 60, WIDEST))
-        edge = max(0, (width - 60 - WIDEST) // 2)
+        room = max(1, min(width - ui.px(60), ui.px(WIDEST)))
+        edge = max(0, (width - ui.px(60) - ui.px(WIDEST)) // 2)
         for ch in self.body.get_children():
             if ch.get_margin_start() != edge:
                 ch.set_margin_start(edge)
@@ -392,7 +392,7 @@ class HomePage(ui.Page):
             tiles.set_columns(self.columns)
         self.watch.arrange(room)
         # bigger things when there's room for all of them. What's behind an open door and your movies don't count: you scroll to those anyway
-        for tall in ((2, 1, 0) if high > 700 else (0,)):
+        for tall in ((2, 1, 0) if high > ui.px(700) else (0,)):
             self._grow(tall)
             self._arrange_pair(room)
             inside = sum(w.get_preferred_height_for_width(room)[1] + self.body.get_spacing()
@@ -401,11 +401,12 @@ class HomePage(ui.Page):
                 break
 
     def _grow(self, tall):
-        if tall != self.tall:
-            self.tall = tall
+        if (tall, ui.ZOOM) != (self.tall, self._zoom):
+            self.tall, self._zoom = tall, ui.ZOOM
             gap, air, icon = ROOMY[tall]
+            gap, air = ui.px(gap), ui.px(air)
             self.body.set_spacing(gap)
-            self.music.cover.resize(BIG if tall else COVER)
+            self.music.cover.resize(ui.px(BIG if tall else COVER))
             for b in self.door.values():
                 b.icon.resize(icon)
                 b.inside.set_margin_top(air)
@@ -450,9 +451,9 @@ class HomePage(ui.Page):
             return
         had = win.get_focus()
         had = next((k for k, w in self.keyed.items() if w is had), None)
-        self.keyed, self.door, self.room, self.tall = {}, {}, {}, 0
-        self.body.set_spacing(ROOMY[0][0])
-        self.music.cover.resize(COVER)
+        self.keyed, self.door, self.room, self.tall, self._zoom = {}, {}, {}, 0, 0
+        self.body.set_spacing(ui.px(ROOMY[0][0]))
+        self.music.cover.resize(ui.px(COVER))
         for box in (self.ask, self.rooms):
             for ch in box.get_children():
                 ch.destroy()

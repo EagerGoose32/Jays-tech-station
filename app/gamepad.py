@@ -10,11 +10,12 @@ AXMAP, BTNMAP, NAME = 0x80406A32, 0x84006A34, 0x80806A13  # joystick.h: which ax
 EVENT = struct.Struct("IhBB")                             # when, how far, what kind, which one
 BUTTON, AXIS, FIRST = 1, 2, 0x80  # FIRST: how it is now, not something you just did. Sent when we open it, and after Linux had to skip some
 SOUTH = 0x130
-BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "l1", 0x137: "r1",
+BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "l1", 0x137: "r1", 0x13B: "start",
            0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
 LEVERS = {0x138: "l2", 0x139: "r2"}
 PUSH, REST = 20000, 13000   # a stick counts as pushed from the first and as let go below the second (of 32767)
 LABELS = {"playstation": ("✕", "○", "□", "△"), "nintendo": ("B", "A", "Y", "X"), "xbox": ("A", "B", "X", "Y")}
+START = {"playstation": "OPTIONS", "nintendo": "+", "xbox": "☰"}
 VENDORS = {"054c": "playstation", "057e": "nintendo"}
 
 

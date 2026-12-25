@@ -13,6 +13,7 @@ from pages.playerbox import Cover, picture
 FEW, MOST = 3, 6         # covers side by side
 SMALL, BIG = 118, 190    # pixels, and on a small screen:
 TIGHT = 98, 112
+ROOMY = 236              # on the Media page, which has the room
 GAP, EDGE = 14, 36       # between them, and what the card takes around them
 AGAIN = 1800             # seconds before we look through the folder again
 SETTLE = 500             # ms, when drives come and go
@@ -177,7 +178,7 @@ class AlbumBox:
         if not all_:
             return
         self._turn += 1
-        turn, size = self._turn, BIG * max(1, self.widget.get_scale_factor())
+        turn, size = self._turn, 2 * BIG * max(1, self.widget.get_scale_factor())
         self.others.set_sensitive(False)
 
         def work():
@@ -210,14 +211,14 @@ class AlbumBox:
     # ------------------------------------------------------------ fitting in
     @staticmethod
     def least():
-        return FEW * SMALL + (FEW - 1) * GAP + EDGE + FEW * 12
+        return FEW * ui.px(SMALL) + (FEW - 1) * GAP + EDGE + FEW * 12
 
     def fit(self, room, tall):
         """As many covers as fit, and then as big as they can be."""
         if not self.tiles:
             return
-        room, pad = room - (0 if self.roomy else EDGE), 12  # (what the button takes around its cover)
-        small, most = (SMALL, BIG) if tall else (SMALL, 140) if self.roomy else TIGHT
+        room, pad = room - (0 if self.roomy else EDGE), ui.px(12)  # (what the button takes around its cover)
+        small, most = map(ui.px, (SMALL, ROOMY if self.roomy else BIG) if tall else (SMALL, 140) if self.roomy else TIGHT)
         n = max(1, min(len(self.tiles), MOST, int((room + GAP) // (small + pad + GAP))))
         size = max(60, min(most, int((room - GAP * (n - 1)) // n - pad)))
         for i, t in enumerate(self.tiles):

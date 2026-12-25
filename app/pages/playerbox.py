@@ -114,7 +114,7 @@ class Cover(Gtk.DrawingArea):
     def resize(self, size):
         self.wants = size
         if self.bare and self.without:
-            size = min(size, self.without)
+            size = min(size, ui.px(self.without))
         if size != self.get_size_request()[0]:
             self.set_size_request(size, size)
             self._fit()
@@ -137,7 +137,7 @@ class Cover(Gtk.DrawingArea):
             if shape is not None:
                 ctx = w.get_style_context()
                 Gdk.cairo_set_source_rgba(cr, ctx.get_color(ctx.get_state()))
-                cr.mask_surface(shape, (a.width - NOTE) / 2, (a.height - NOTE) / 2)
+                cr.mask_surface(shape, (a.width - ui.px(NOTE)) / 2, (a.height - ui.px(NOTE)) / 2)
             return
         k = a.width / self.pix.get_width()
         cr.scale(k, k)
@@ -146,7 +146,7 @@ class Cover(Gtk.DrawingArea):
 
 
 class PlayerBox:
-    decode, always = BIG, False  # how big a cover we need, and whether the switch for Home counts here
+    decode, always = 2 * BIG, False  # how big a cover we need (a full screen shows it bigger), and whether the switch for Home counts here
     without = NONE               # how big the square is when there's no cover
 
     def __init__(self, app, moved=lambda: None, sound=None, tinted=lambda _c: None):
