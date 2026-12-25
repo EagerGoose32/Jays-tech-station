@@ -64,6 +64,7 @@ class Gate(Base):
             "app/pentest.py": 3,           # what you typed: check_host() first
             "app/pages/pentest.py": 1,     # the same
             "app/wardrive.py": 1,          # the GPS program on this PC
+            "app/kodi.py": 1,              # Kodi on this PC
             "app/keyboards/openrgb.py": 2,  # OpenRGB on this PC
             "addons/phone-keys/receiver/phonekeys.py": 1,  # waits for your phone, never calls out
         }

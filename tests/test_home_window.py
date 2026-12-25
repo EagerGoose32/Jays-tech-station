@@ -21,6 +21,7 @@ except (ValueError, ImportError):
     SCREEN = False
 import btdev as bt  # noqa: E402
 import homeinfo as hi  # noqa: E402
+import kodi  # noqa: E402
 import layout  # noqa: E402
 import players  # noqa: E402
 import shelf  # noqa: E402
@@ -95,7 +96,7 @@ class Settings(unittest.TestCase):
                                (volume, "mute", lambda on: self.did.append(("mute", on))),
                                (volume, "send_to", lambda n: self.did.append(("to", n))), (usbaudio, "devices", lambda: list(self.wired)),
                                (shelf, "plugged", lambda _m=None: list(self.usb)), (shelf, "room", lambda _p: "5.0 GB free"),
-                               (shelf, "starters", list), (shelf, "apps", list)):
+                               (kodi, "homes", list), (shelf, "starters", list), (shelf, "apps", list)):
             self.addCleanup(setattr, mod, name, getattr(mod, name))
             setattr(mod, name, new)
         self.addCleanup(lambda: [f.end.close() for f in PretendLine.fakes])

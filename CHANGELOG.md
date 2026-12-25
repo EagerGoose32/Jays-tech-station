@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.41.0
+- **Your movies and shows are on Home.** Got a library in Kodi? Keep going down, past the categories: **Keep watching**, your **TV shows** and your **Movies**, with their posters. Press one and Kodi plays it from where you left off. When it's over, or you stop it, Kodi closes and you're back here
+- **Made for a controller:** ✕ plays, □ starts over, ○ closes what you opened. A show opens on its next episode, so ✕ ✕ and you're watching. L1 and R1 go through the seasons, and through the letters when you've opened all of them. With a mouse: right-click for **Start over**
+- **Keep watching knows what's next,** also when you stopped in the credits. One poster per show
+- The room takes the colors of the poster you're on
+- Bonus clips that Kodi took for movies are under **Extras**, and a movie you have twice shows once. Nothing is changed in your library: Tech Station only reads it, and nothing goes online
+- Drive not plugged in? Its posters go dim, and it says so
+- Settings: **Movies and shows**, and **Come back after a movie**
+
 ## 3.40.0
 - **Home is calmer and says more.** Your pins are slim chips now, with what's worth knowing beside the name. The five categories got bigger and each says how things are: temperatures and memory, your Wi-Fi's signal, whether the VPN is on, how many devices are connected, and your open repair jobs
 - **Fixed: with a controller, you seemed to get stuck above the categories.** The ring did move on, but you couldn't see it there, and not on USB drives either

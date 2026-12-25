@@ -6,6 +6,7 @@ from gi.repository import Gdk, GLib, Gtk
 
 import gamepad as gp
 import homeinfo as hi
+import kodi
 import layout
 import sysutil as su
 import ui
@@ -365,6 +366,11 @@ class Nav:
             GLib.timeout_add(120, lambda: (self._show(tries - 1), False)[1])
         self.ring(top, w)
 
+    def follow(self):
+        """Something else moved the focus on purpose: the ring goes along."""
+        if self.on:
+            self._later(self._show)
+
     def ring(self, top, w):
         if self.ringed is not None and self.ringed is not w:
             self.ringed.get_style_context().remove_class("pad-here")
@@ -410,10 +416,15 @@ class Nav:
             w, home = self.ringed, self._page() == "home"
             bits = [f"{yes} " + ("Done" if self.held else "Type" if is_text(w) else
                                 "Adjust" if isinstance(w, (Gtk.Scale, Gtk.SpinButton)) else "Open")]
-            bits.append(f"{no} " + ("" if is_text(self.held) else "Let go" if self.held else "Close" if self.picker or (home and self._open_door()) else
+            bits.append(f"{no} " + ("" if is_text(self.held) else "Let go" if self.held else "Close" if self.picker or (home and (self._open_door() or self._watch() and self._watch().inside(w))) else
                                     "" if home else "Home"))
+            title = self._title_here() if home else None
+            if title and kodi.far(title):
+                bits.append(f"{west} Start over")
             bits += [f"{west} Pin"] * bool(home and self._page_here()) + [f"{north} Play / pause"] * bool(self._song())
-            if self._page() in layout.ROOMS:
+            if home and self._watch() and self._watch().jumps(w):
+                bits.append(f"L1 R1 {self._watch().jumps(w)}")
+            elif self._page() in layout.ROOMS:
                 bits.append("L2 R2 Home, Media, Lab")
             elif self._tabs():
                 bits.append("L1 R1 Tabs")
@@ -429,6 +440,9 @@ class Nav:
         reach = self._within_reach(top, spots, here)
         at = reach.pop(here)
         mine = scroller(here)
+        watch = self._watch() if self._page() == "home" else None
+        if way in ("left", "right") and watch and here.is_ancestor(watch.widget):  # a row of posters ends where it ends
+            reach = {w: r for w, r in reach.items() if w.is_ancestor(watch.widget) and min(at[1] + at[3], r[1] + r[3]) - max(at[1], r[1]) > 0.3 * min(at[3], r[3])}
         same = {w: r for w, r in reach.items() if scroller(w) is mine}
         to = way in ("up", "down") and nearest(at, same, way) or nearest(at, reach, way)
         if to is not None:
@@ -598,6 +612,8 @@ class Nav:
         elif self._page() != "home":
             self.last = None
             self.win.go("home")
+        elif self._watch() and self._watch().inside(self.ringed):
+            self._watch().back()
         elif self._open_door():
             self._open_door().set_active(False)
 
@@ -606,6 +622,10 @@ class Nav:
 
     def _home(self):
         return self.win.pages.get("home")
+
+    def _watch(self):
+        """The movies and shows on Home."""
+        return getattr(self._home(), "watch", None)
 
     def _open_door(self):
         return next((d for d in getattr(self._home(), "door", {}).values() if d.get_active()), None)
@@ -617,6 +637,9 @@ class Nav:
 
     def _tab(self, by):
         if self._page() == "home":
+            watch = self._watch()
+            if watch and watch.jumps(self.ringed):
+                return self.ring(self.win, watch.jump(self.ringed, by))
             doors = list(self._home().door.values())
             now = self._open_door()
             if doors:
@@ -636,10 +659,16 @@ class Nav:
         keyed = getattr(self._home(), "keyed", {})
         return next((k.split(":", 1)[1] for k, w in keyed.items() if w is self.ringed and k.startswith(("pin:", "page:"))), None)
 
+    def _title_here(self):
+        """The movie or episode the button you're on is about."""
+        return self._watch().title_at(self.ringed) if self._watch() and self.ringed is not None else None
+
     def _pin(self):
         if self._page() != "home":
             if self.win.pin_btn.get_visible():
                 self.win.pin_btn.clicked()
+        elif self._title_here():
+            self._watch().play(self._title_here(), over=True)
         elif self._page_here():
             hi.pin(self._page_here())
             self._home().fill()
