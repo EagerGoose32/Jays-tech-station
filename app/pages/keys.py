@@ -48,6 +48,15 @@ def where_to_type():
     return "Check your phone", "Open the Phone Keys app and tap Connect, then type there. (Older ones are called Mothership Keys.)"
 
 
+def in_short():
+    """The same for a small tile on Home."""
+    st = receiver()
+    if st is None:
+        return "Not running"
+    phones = list(dict.fromkeys((st.get("clients") or {}).values()))
+    return f"{phones[0]} connected" if phones else "Tap Connect on your phone"
+
+
 def phonekeys(*args):
     return su.run(["python3", RECEIVER, *args], timeout=20)
 

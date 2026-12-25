@@ -176,7 +176,7 @@ class DeviceBox:
             self.quick.use(wide, self.wide[3], pc.get("Alias") or pc.get("Name") or "")
             if self._look or not (self.quick.state or self.quick.trouble):
                 self._look, self._read = False, time.time()
-                self.quick.open()
+                self.quick.look()
         else:
             self.quick.use(None, None)
         self._show_noise()
@@ -340,7 +340,7 @@ class DeviceBox:
                 line.pack_start(w, False, False, 0)
             self.trouble = ui.label("", "warnc", "small", wrap=True)
             self.trouble.set_max_width_chars(70)
-            self.again = ui.button("Try again", q.open)
+            self.again = ui.button("Try again", q.again)
             self.again.set_halign(Gtk.Align.START)
             ui.hideable(self.trouble)
             ui.hideable(self.again)
@@ -357,7 +357,7 @@ class DeviceBox:
                 row.widget.set_visible(s.get(row.c.only[0]) == row.c.only[1])
         self.trouble.set_text(q.trouble)
         self.trouble.set_visible(bool(q.trouble))
-        self.again.set_visible(bool(q.trouble) and not s)
+        self.again.set_visible(bool(q.trouble) and not q.opening)
 
 
 def put(label, text):

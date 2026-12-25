@@ -212,16 +212,12 @@ class DrivesPage(ui.Page):
         self.refresh(force=True)
 
     def eject(self, d):
-        for p in d["parts"]:
-            for m in p.get("mountpoints") or []:
-                if m:
-                    rc, _o, err = su.run(["udisksctl", "unmount", "-b", p["path"]])
-                    if rc != 0:
-                        self.status(f"Couldn't unmount {m}: {err.strip()} (close any files open on it)")
-                        return
-        rc, _o, err = su.run(["udisksctl", "power-off", "-b", d["path"]])
-        self.status(f"{dv.title(d)} is safe to unplug." if rc == 0 else f"Unmounted, but: {err.strip()}")
-        GLib.timeout_add(800, lambda: (self.refresh(force=True), False)[1])
+        self.status(f"Ejecting {dv.title(d)}…")
+
+        def done(r):
+            self.status(r[1] if isinstance(r, tuple) else f"Couldn't eject it: {r}")
+            GLib.timeout_add(800, lambda: (self.refresh(force=True), False)[1])
+        su.background(lambda: dv.eject(d), done)
 
     def health(self, d):
         self.status("Reading drive health… (asks for your password once)")
@@ -599,10 +595,11 @@ class DrivesPage(ui.Page):
     def doing(self):
         if not self.job:
             return None
+        name = self.job_name + (f", {self.job_bar.get_fraction() * 100:.0f}% done" if getattr(self, "_has_pct", False) else "")
         if self.job_alone:
-            return self.job_name, ("This carries on by itself, but you won't see when it's done. Leave the stick plugged in." +
+            return name, ("This carries on by itself, but you won't see when it's done. Leave the stick plugged in." +
                                    (" You won't get its certificate." if self.job_name.startswith("Wiping") else ""))
-        return self.job_name, ("This stops. Pick the same image file later to carry on." if self.rescuing else "This stops.")
+        return name, ("This stops. Pick the same image file later to carry on." if self.rescuing else "This stops.")
 
     def shutdown(self):
         if self.job and not self.job_alone:

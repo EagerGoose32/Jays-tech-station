@@ -206,6 +206,12 @@ def _xrandr_color(name, gamma, dim):
                    "--brightness", f"{dim:.2f}"])[0] == 0
 
 
+def night_light():
+    """Its settings, or None if this desktop has no night light."""
+    cs = su.gsettings(COLOR)
+    return cs if cs and cs.props.settings_schema.has_key("night-light-enabled") else None
+
+
 def night_light_now():
     """Is night light tinting the screen right now? It uses the same knob as color tuning."""
     cs = su.gsettings(COLOR)
@@ -485,11 +491,11 @@ class DisplayPage(ui.Page):
     BUILTIN = {
         "Night": {"night_light": True, "night_temp": 3400, "brightness": 35, "profile": "balanced"},
         "Gaming": {"night_light": False, "brightness": 100, "profile": "performance", "max_refresh": True},
-        "Movie": {"night_light": False, "brightness": 80, "profile": "balanced"},
+        "Movie": {"night_light": False, "brightness": 80, "profile": "balanced", "awake": True},  # (awake: only from Home)
         "Quiet": {"profile": "power-saver", "brightness": 60},
     }
 
-    def _presets(self):
+    def presets(self):
         p = dict(self.BUILTIN)
         p.update(su.conf_get("display_presets", {}) or {})
         return p
@@ -499,7 +505,7 @@ class DisplayPage(ui.Page):
             self.preset_row.remove(ch)
         user = su.conf_get("display_presets", {}) or {}
         login = su.conf_get("login_preset")
-        for name in self._presets():
+        for name in self.presets():
             box = Gtk.Box(spacing=0)
             b = ui.button(("★ " if name == login else "") + name, lambda name=name: self.apply_preset(name))
             box.pack_start(b, False, False, 0)
@@ -550,24 +556,33 @@ class DisplayPage(ui.Page):
         d.destroy()
         if r != Gtk.ResponseType.OK or not name:
             return
-        cs = su.gsettings(COLOR)
-        if cs and not cs.props.settings_schema.has_key("night-light-enabled"):
-            cs = None
-        bl = backlight()
-        from pages.power import ppd_get
-        preset = {"screens": current_cfg(parse_xrandr()),
-                  "night_light": cs.get_boolean("night-light-enabled") if cs else None,
-                  "night_temp": cs.get_uint("night-light-temperature") if cs else None,
-                  "brightness": round(bl[1] / bl[2] * 100) if bl else None,
-                  "profile": ppd_get()}
+        preset = self.snapshot()
         user = su.conf_get("display_presets", {}) or {}
         user[name] = preset
         su.conf_set("display_presets", user)
         self._fill_presets()
         self.status(f"Saved preset '{name}'.")
 
+    def snapshot(self, of=None):
+        """How the screen is set right now, as a preset. of: only what this preset would change."""
+        cs = night_light()
+        bl = backlight()
+        from pages.power import ppd_get
+        now = {"screens": lambda: current_cfg(parse_xrandr()),
+               "night_light": lambda: cs.get_boolean("night-light-enabled") if cs else None,
+               "night_temp": lambda: cs.get_uint("night-light-temperature") if cs else None,
+               "brightness": lambda: round(bl[1] / bl[2] * 100) if bl else None,
+               "profile": ppd_get}
+        return {k: get() for k, get in now.items() if of is None or of.get(k) is not None or (k == "screens" and of.get("max_refresh"))}
+
+    def put_back(self, before):
+        """Undo a preset. These settings worked a moment ago, so no question."""
+        said = apply_preset_data(before, self, ask=False)
+        self.reload()
+        return said
+
     def apply_preset(self, name, ask=True):
-        p = self._presets().get(name)
+        p = self.presets().get(name)
         if not p:
             return
         msg = f"{name}: {apply_preset_data(p, self, ask)}"

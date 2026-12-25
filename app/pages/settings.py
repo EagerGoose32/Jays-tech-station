@@ -140,8 +140,11 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Your name", self.name, "For the hello at the top of Home. Empty is fine too. It stays on this "
                                     "PC."), False, False, 0)
         self.sw_say = ui.switch(su.conf_get("home_say", True), lambda v: su.conf_set("home_say", v))
-        x.pack_start(ui.setting_row("A kind word a day", self.sw_say, "One line at the top of Home, a new one each day. They come "
+        x.pack_start(ui.setting_row("A line a day", self.sw_say, "One at the top of Home, a new one each day. They come "
                                     "with the app, so nothing goes online."), False, False, 0)
+        self.sw_sharp = ui.switch(su.conf_get("home_sharp", False), lambda v: self._loading or su.conf_set("home_sharp", v))
+        x.pack_start(ui.setting_row("Sharp instead of kind", self.sw_sharp, "Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing "
+                                    "your ground and seeing through people. The small button next to the line on Home swaps them too."), False, False, 0)
         x.pack_start(ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "At the top of "
                                     "Home. Off until you turn it on, because it has to go online."), False, False, 0)
         self.sw_music = ui.switch(su.conf_get("home_music", True), lambda v: su.conf_set("home_music", v))
@@ -150,8 +153,24 @@ class SettingsPage(ui.Page):
         self.sw_near = ui.switch(su.conf_get("home_devices", True), lambda v: self._home("home_devices", v))
         x.pack_start(ui.setting_row("Connected devices", self.sw_near, "Your Bluetooth things at the top of Home, with noise control "
                                     "for headphones that have a driver."), False, False, 0)
+        self.sw_volume = ui.switch(su.conf_get("home_volume", True), lambda v: self._home("home_volume", v))
+        x.pack_start(ui.setting_row("Volume with the music", self.sw_volume, "A slider and where the sound goes, on the Now playing "
+                                    "card."), False, False, 0)
+        self.sw_strip = ui.switch(su.conf_get("home_strip", True), lambda v: self._home("home_strip", v))
+        x.pack_start(ui.setting_row("Volume and brightness", self.sw_strip, "One slim card with both sliders and night light. It only shows "
+                                    "what this PC has."), False, False, 0)
+        self.sw_moods = ui.switch(su.conf_get("home_moods", True), lambda v: self._home("home_moods", v))
+        x.pack_start(ui.setting_row("Screen moods", self.sw_moods, "Movie, Night, Gaming and Quiet, and your own presets from the Display "
+                                    "page. Press one again and everything goes back to how it was."), False, False, 0)
+        self.sw_usb = ui.switch(su.conf_get("home_usb", True), lambda v: self._home("home_usb", v))
+        x.pack_start(ui.setting_row("Plugged-in drives", self.sw_usb, "USB drives and sticks, with the space that's left and an Eject "
+                                    "button. Gone again when you unplug them."), False, False, 0)
+        self.sw_keys = ui.switch(su.conf_get("home_keys", True), lambda v: self._home("home_keys", v))
+        x.pack_start(ui.setting_row("Phone Keys reminder", self.sw_keys, "Your phone can be this PC's keyboard and touchpad. Says if it's "
+                                    "connected. Only if you have the add-on."), False, False, 0)
         self.sw_ask = ui.switch(su.conf_get("home_ask", True), lambda v: self._home("home_ask", v))
-        x.pack_start(ui.setting_row("“What do you need?”", self.sw_ask, "The row of common problems on Home."), False, False, 0)
+        x.pack_start(ui.setting_row("“What do you need?”", self.sw_ask, "Common problems on Home, in plain words. One line once you have pinned "
+                                    "something yourself."), False, False, 0)
         self.sw_list = ui.switch(su.conf_get("side_shown", True), lambda v: self._loading or self.app.win.show_list(v))
         x.pack_start(ui.setting_row("Page list beside pages", self.sw_list, "The rest of the category you're in, one click away. "
                                     "The list button in the title bar does the same."), False, False, 0)
@@ -276,6 +295,7 @@ class SettingsPage(ui.Page):
             cur = su.conf_get("start_page", "home")
             self._loading = True
             self.sw_list.set_active(su.conf_get("side_shown", True))
+            self.sw_sharp.set_active(su.conf_get("home_sharp", False))  # and for this one
             self.sw_ask.set_active(su.conf_get("home_ask", True))  # Home has its own button for this one
             self.start_page.remove_all()
             self.start_page.append("home", "Home")

@@ -18,16 +18,23 @@ class Quick:
         self.line = self.link = self.drv = self.busy = None
         self.opening, self.round, self._timer = False, 0, 0
         self.state, self.want, self.trouble = {}, {}, ""
+        self._missed = {}    # what you wanted when it didn't work
+        self._asked = False  # did you click something, or are we only having a look?
 
     def use(self, path, cls, pc_name=""):
         """Which headphones. path=None: none of them."""
         if path != self.path:
             self.close()
-            self.state, self.trouble = {}, ""
+            self.state, self.trouble, self._missed = {}, "", {}
         self.path, self.cls, self.pc_name = path, cls, pc_name
 
-    def open(self):
+    def look(self):
+        """Is what we show still right? Nobody asked, so if it doesn't work there's no need to say so."""
+        self.open(asked=False)
+
+    def open(self, asked=True):
         """Get in and read their settings. Nothing happens if we're already in."""
+        self._asked = asked or (self._asked and self.opening)
         self._stay()
         if self.drv or self.opening or not self.path or not self.cls:
             return
@@ -62,13 +69,23 @@ class Quick:
             if isinstance(r, Exception):
                 return self._failed(r)
             self.link, self.drv, self.state = r
+            self._missed = {}
             self.show()
             self._pump()
         su.background(work, done)
         self.show()
 
+    def again(self):
+        """Try again, also with what you clicked."""
+        self.want = {**self._missed, **self.want}
+        self.open()
+
     def _failed(self, e):
+        self._missed = dict(self.want)
         self.close()
+        if not self._asked and self.state:  # we still know how they were
+            print("headphones:", e)
+            return self.show()
         self.trouble = str(e) if isinstance(e, Trouble) else f"Couldn't read their settings: {e}"
         self.show()
 

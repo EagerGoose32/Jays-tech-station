@@ -1,6 +1,7 @@
 """What the Home page says: a line and an icon for every page, the category doors, the common jobs and what needs a look.
 No GTK in here, so tests can run it anywhere."""
 import layout
+import shelf
 import sysutil as su
 
 # One plain line per page. Write it for someone who's used Linux for a week.
@@ -60,21 +61,38 @@ DOORS = {
 ADDONS = {"scanlab", "controller", "keys"}  # not everyone has these pages
 
 # "What do you need?" on Home: (what you'd say, the page or tab it opens)
-COMMON = [("My Wi-Fi is slow", "channels"), ("Sound from the wrong place", "audio"), ("Who's on my Wi-Fi?", "netwatch"),
-          ("PC is slow or hot", "health"), ("Back up my files", "backups")]
+COMMON = [("My Wi-Fi is slow", "channels"), ("Sound from the wrong place", "audio"), ("PC is slow or hot", "health"),
+          ("Back up my files", "backups"), ("Install a program", "app:mintinstall.desktop"), ("Update my PC", "app:mintupdate.desktop"),
+          ("Who's on my Wi-Fi?", "netwatch")]  # (app: only if you have it)
 REPAIR = ["jobs", "repairkit", "transfer"]  # "Pin these to the top" behind the Repair kit door
 NO_BACKUP = ("info", "No backup yet", "Tech Station hasn't backed up your files. If this drive dies, they go with it.", "backups")
 
 HOT = 90              # °C, and it has to stay there a while
 HOT_NOTES = 3         # readings in a row (they're 10 seconds apart)
 BACKUP_LATE = 14 * 86400
+SETTLE_IN = 3 * 86400  # how long someone new is left alone about backups
 
 
 # ---------------------------------------------------------------- pins
 def pins(available=None):
     """Pinned pages, in the order you pinned them. A page whose add-on is gone is skipped, not forgotten."""
-    mine = [p for p in su.conf_get("home_pins", []) or [] if isinstance(p, str)]
-    return mine if available is None else [p for p in mine if p in available]
+    mine = su.conf_get("home_pins")
+    mine = shelf.starters() if mine is None else [p for p in mine or [] if isinstance(p, str)]
+    return mine if available is None else [p for p in mine if p in available or shelf.ours(p)]
+
+
+def chosen():
+    """Did you ever pin or unpin something yourself? Until then there are a few usual folders."""
+    return su.conf_get("home_pins") is not None
+
+
+def move(pid, by):
+    """One place to the left (-1) or right (+1)."""
+    mine = pins()
+    i = mine.index(pid)
+    j = max(0, min(len(mine) - 1, i + by))
+    mine.insert(j, mine.pop(i))
+    su.conf_set("home_pins", mine)
 
 
 def pin(pid, on=None):
@@ -90,13 +108,24 @@ def pin(pid, on=None):
 
 
 # ---------------------------------------------------------------- what needs a look
-def notices(now, notes, full=False, found=(), last_backup=None, space=(), nag=False):
+def memory(big):
+    """What to do when memory runs out, with who has the most of it. big: [(app, bytes)], biggest first."""
+    what = "Save your work and close something, or Linux will pick an app and close it for you."
+    return "Biggest: " + ", ".join(f"{n} ({su.human(b)})" for n, b in big) + ". " + what if big else what
+
+
+def nag(now):
+    """Is it time to mention that there's no backup? Not if you said no, and not in your first days."""
+    return not su.conf_get("home_no_nag") and now - (su.conf_get("home_since") or 0) > SETTLE_IN
+
+
+def notices(now, notes, full=False, found=(), last_backup=None, space=(), nag=False, big=()):
     """[(level, title, detail, page)], worst first. Empty means there's nothing to say, so Home shows nothing.
     notes: vitals' (when, readings). found: the Health page's findings you haven't cleared. space: what space.notices() says.
-    nag: mention it if there's never been a backup (until you say you don't want to hear it)."""
+    big: the apps with the most memory. nag: mention it if there's never been a backup (until you say you don't want to hear it)."""
     out = list(space)
     if full:
-        out.append(("bad", "Memory is almost full", "Save your work and close something, or Linux will close an app for you.", "health"))
+        out.append(("bad", "Memory is almost full", memory(big), "health"))
     temps = [v.get("cpu_t") for _t, v in list(notes)[-HOT_NOTES:]]
     if len(temps) == HOT_NOTES and all(t is not None and t >= HOT for t in temps):
         out.append(("warn", f"The processor is running hot ({temps[-1]:.0f}°C)", "Fine for a moment. If it stays there, check the "

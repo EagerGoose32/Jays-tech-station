@@ -5,11 +5,14 @@ import math
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 import players as pl
+import privacy
 import sysutil as su
 import ui
 from pages.devicebox import put
+from pages.soundbox import VolumeRow
 
-COVER = 176        # pixels
+COVER, BIG = 176, 240  # pixels, and when there's plenty of room
+SHORT, LONG = 56, 130  # the volume slider
 NOTE = 56          # and the drawing when there is none
 SETTLE = 200       # ms: a new song comes as several changes in a row
 GLOW = 0.42        # how strongly the cover shines through the card, at most
@@ -70,12 +73,24 @@ class Cover(Gtk.DrawingArea):
     def __init__(self):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
         self.set_size_request(COVER, COVER)
-        self.pix = None
+        self.full = self.pix = None  # (as big as it can get, and the size it has now)
         self.note = ui.Icon("music", NOTE)
         self.connect("draw", self._draw)
 
     def set(self, pix):
-        self.pix = pix
+        self.full = pix
+        self._fit()
+
+    def resize(self, size):
+        if size != self.get_size_request()[0]:
+            self.set_size_request(size, size)
+            self._fit()
+
+    def _fit(self):
+        """Made smaller once and well, instead of roughly on every draw."""
+        px = self.get_size_request()[0] * self.get_scale_factor()
+        self.pix = self.full if self.full is None or self.full.get_width() <= px else \
+            self.full.scale_simple(px, px, GdkPixbuf.InterpType.HYPER)
         self.queue_draw()
 
     def _draw(self, w, cr):
@@ -98,7 +113,7 @@ class Cover(Gtk.DrawingArea):
 
 
 class PlayerBox:
-    def __init__(self, app, moved=lambda: None):
+    def __init__(self, app, moved=lambda: None, sound=None):
         """moved() is called when the card comes or goes, so Home can share out the space again."""
         self.app, self.on, self.now, self.moved = app, False, None, moved
         self.chooser, self.watch = pl.Chooser(), pl.Watcher(self._changed)
@@ -128,9 +143,22 @@ class PlayerBox:
         self.play = self._button("pause", "Pause", lambda: self._ask(pl.toggle), 24)
         self.next = self._button("skip-forward", "Next", lambda: self._ask(pl.skip))
         keys = ui.hbox(self.back, self.play, self.next, gap=4)
+        self.volume = VolumeRow(sound, pick_here=False) if sound else None
+        if sound:
+            self.volume.set_margin_start(6)
+            keys.pack_start(self.volume, False, False, 0)
+        # Spotify and other streamers only say where the cover is on the web. That's off until you say so
+        self.online = ui.hideable(ui.button("Get its cover online", self._allow, "quiet", tip="Asks the place your player says it's at, like "
+                                            "Spotify. The Privacy page can turn it off again"))
+        self.online.set_halign(Gtk.Align.START)
+        self.online.set_margin_start(-8)
         keys.set_margin_top(4)
         ui.cls(keys, "keys")
-        text = ui.vbox(self.where, self.title, self.artist, self.album, self.time, keys, gap=2)
+        top = Gtk.Box(spacing=12)
+        top.pack_start(self.where, True, True, 0)
+        if sound:
+            top.pack_end(self.volume.pick, False, False, 0)
+        text = ui.vbox(top, self.title, self.artist, self.album, self.online, self.time, keys, gap=2)
         text.set_valign(Gtk.Align.CENTER)
         row = Gtk.Box(spacing=18)
         row.pack_start(self.open, False, False, 0)
@@ -138,6 +166,16 @@ class PlayerBox:
         self.shine = None  # (the blurry cover, how strongly)
         row.connect("draw", self._paint)
         self.widget = ui.hideable(ui.cls(row, "card", "song-card"))
+
+    def fit(self, room):
+        """The volume slider gives way first when the card gets narrow."""
+        if self.volume:
+            s = self.volume.slider
+            now = s.get_size_request()[0]
+            over = self.widget.get_preferred_width()[0] - room
+            want = max(SHORT, min(LONG, now - over))
+            if want != now:
+                s.set_size_request(want, -1)
 
     def _paint(self, w, cr):
         """The card itself, with the cover's colors shining through. The rest is drawn on top."""
@@ -266,9 +304,11 @@ class PlayerBox:
         if url == self._art:
             return
         self._art = url
+        away = url.lower().startswith("https:")
+        self.online.set_visible(away and not su.conf_get("net_covers", False) and privacy.mode() != "off")
         if not url:
             return self._wear(None)
-        size = COVER * max(1, self.cover.get_scale_factor())
+        size = BIG * max(1, self.cover.get_scale_factor())
 
         def work():
             data = pl.cover(url)
@@ -278,6 +318,13 @@ class PlayerBox:
             if url == self._art:  # not if the song changed meanwhile
                 self._wear(None if isinstance(pix, Exception) else pix)
         su.background(work, done)
+
+    def _allow(self):
+        su.conf_set("net_covers", True)
+        self._art = None
+        if self.now:
+            self._fetch(self.now["track"]["cover"])
+        self.app.say("Covers from the web are on. The Privacy page can turn them off again.")
 
     # ------------------------------------------------------------ the buttons
     def _ask(self, what):

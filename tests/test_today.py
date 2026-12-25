@@ -37,6 +37,14 @@ class Daily(unittest.TestCase):
         self.assertNotEqual(a, b)
         self.assertEqual(daily.line(day), daily.line(day))
 
+    def test_the_sharp_ones(self):
+        day = dt.date(2026, 12, 24)
+        self.assertEqual({who for who, _x in daily.SHARP}, {"Sun Tzu", "Machiavelli", "Baltasar Gracián", "La Rochefoucauld"})
+        self.assertEqual([x for _w, x in daily.SHARP if not (x[0].isupper() and x.endswith(".") and len(x) < 115)], [])
+        self.assertEqual(len({x for _w, x in daily.SHARP}), len(daily.SHARP))
+        self.assertTrue(daily.line(day, sharp=True).startswith("“"))
+        self.assertIn(daily.line(day), daily.LINES)
+
     def test_lines_are_short_and_there_are_no_doubles(self):
         self.assertEqual(len(daily.LINES), len(set(daily.LINES)))
         self.assertEqual([x for x in daily.LINES if not 10 < len(x) < 75], [])
