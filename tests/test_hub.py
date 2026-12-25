@@ -82,6 +82,8 @@ class Shelf(unittest.TestCase):
         self.assertEqual([shelf.page_line("backups", last_backup=100 * day - n * day, at=100 * day) for n in (0, 1, 9)],
                          ["Last one today", "Last one yesterday", "Last one 9 days ago"])
         self.assertEqual(shelf.page_line("backups"), "None yet")
+        self.assertEqual(shelf.page_line("pentest"), "")
+        self.assertEqual(shelf.page_line("pentest", last_scan=88 * day, at=100 * day), "Last scan 12 days ago")
         self.assertEqual(shelf.page_line("health"), "")  # hasn't looked yet, so no promises
         self.assertEqual(shelf.page_line("health", found=[{"level": "info"}]), "All good")
         self.assertEqual(shelf.page_line("health", found=[{"level": "bad"}]), "1 thing to look at")

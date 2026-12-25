@@ -203,6 +203,15 @@ def front(album):
         return None
 
 
+def cover_of(song):
+    """The picture inside a song, or else the front that lies next to it. None if there isn't one."""
+    inside = tags(song)[1]
+    try:
+        return inside if inside and pl.is_picture(inside) else front(os.path.dirname(song))
+    except OSError:  # that drive is gone
+        return None
+
+
 def about(album):
     """{path, name, by, cover: bytes or None}, or None if it can't be read any more."""
     try:

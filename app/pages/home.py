@@ -1,15 +1,18 @@
-"""Home: what's playing (or a few of your albums), what's connected, volume and screen, the pages, folders and apps you keep here, common problems, and a door
-to every category. A line at the top when something needs a look or is still running."""
+"""Home: what's playing (or a few of your albums) beside what's connected, volume and screen, the pages, folders and apps you keep
+here, common problems, and a door to every category. A line at the top when something needs a look or is still running."""
+import os
 import platform
 import re
 import time
 
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 import backup
 import daily
 import homeinfo as hi
+import jobs
 import layout
+import netcheck
 import shelf
 import space
 import sysutil as su
@@ -29,6 +32,9 @@ DOOR, PAGE = 19, 36
 SONG = 56           # the music card, when it shares a row with your devices
 LEAST = 88          # and the narrowest Home goes
 WIDEST = 1400       # on a big screen everything stays together in the middle
+# How roomy, by how much space there is: (between the parts, above and below what's on a door, its drawing)
+ROOMY = ((22, 0, 36), (22, 20, 52), (34, 48, 62))
+DOORS_EVERY = 60    # seconds between looks at the Wi-Fi, the VPN and your open jobs, for the lines on the doors
 BUSY_EVERY = 2000   # ms between looks at what's still running
 HELLO_AGAIN = 600   # seconds away from Home before it greets you with something else
 LOOK_EVERY = 1800   # seconds between looks at the log from here (Health has its own, more often)
@@ -45,6 +51,7 @@ class HomePage(ui.Page):
         self.widget.remove(self.widget.get_child())
         self.widget = ui.Shrinks(self.body, LEAST)
         self.say = ui.label("", "say", wrap=True)
+        self.say.set_max_width_chars(110)  # on one line if there's room
         self.say_btn = Gtk.Button(halign=Gtk.Align.START)  # click it to swap between the two kinds
         self.say_mark, self.say_other = ui.Icon("swords", 14), ui.label("", "small")  # what you get if you click
         other = ui.cls(ui.hbox(self.say_mark, self.say_other, gap=5), "swap")
@@ -57,15 +64,17 @@ class HomePage(ui.Page):
         self.hello.set_ellipsize(Pango.EllipsizeMode.END)
         self._greeting, self._last_hello, self._left = None, None, 0  # (the hello, its part of the day), the one before, when you left
         head = ui.vbox(self.hello, self.say_btn, self.live, gap=3)
-        ui.cls(self.body, "lamp").set_spacing(22)
+        ui.cls(self.body, "lamp").set_spacing(ROOMY[0][0])
         self.light = Gtk.CssProvider()  # the lamps in the cover's colors, while there's music. Empty: the time of day
         self.body.get_style_context().add_provider(self.light, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         self._lit = None
         self.weather = WeatherBox(app)
         self.shelf = Shelf(app, self._rearrange)
-        edit = ui.button("✎  Edit home", lambda: self.app.win.set_editing(True), tip="Move, rename, hide or pin pages")
-        edit.set_valign(Gtk.Align.CENTER)
-        tools = ui.hbox(self.shelf.add, edit, gap=6)
+        edit = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Edit home: move, rename, hide or pin pages")
+        edit.add(ui.Icon("pencil", 16))
+        edit.connect("clicked", lambda *_: self.app.win.set_editing(True))
+        ui.describe(ui.cls(edit, "quiet", "round"), "Edit home")
+        tools = ui.hbox(self.shelf.add, edit, gap=2)
         self.body.pack_start(ui.hbox(head, self.weather.widget, tools, gap=14, expand_first=True), False, False, 0)
         # what needs a look, and what's still running. Hidden when empty, or it would leave a gap
         self.hi_card, self.notes, self.busy = ui.hideable(self._welcome()), ui.hideable(ui.vbox(gap=8)), ui.hideable(ui.vbox(gap=8))
@@ -80,7 +89,9 @@ class HomePage(ui.Page):
         self.pair = ui.hideable(Gtk.Box(spacing=16))
         self.pair.pack_start(self.music.widget, True, True, 0)
         self.pair.pack_start(self.albums.widget, True, True, 0)
-        self.pair.pack_start(self.devices.widget, True, True, 0)
+        self.side = ui.vbox(self.devices.widget, gap=12)  # your devices, with the moods under them if there are no sliders
+        self.pair.pack_start(self.side, True, True, 0)
+        self.side.show()
         self.body.pack_start(self.pair, False, False, 0)
         self.strip = Strip(app, self.sound)
         self.body.pack_start(self.strip.widget, False, False, 0)
@@ -94,8 +105,9 @@ class HomePage(ui.Page):
         self.body.pack_start(self.doors, False, False, 0)
         self.rooms = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # what's behind each door; one shows at most
         self.body.pack_start(self.rooms, False, False, 0)
-        self.columns, self._size, self._opening, self.tall = 3, (0, 0), False, False
+        self.columns, self._size, self._opening, self.tall = 3, (0, 0), False, 0
         self._waiting = self._busy_src = 0
+        self.facts, self._asked, self._asking = {}, None, False  # for the lines on the doors, and when we last looked
         self.rows, self.jobs = {}, {}   # the notices and what's running: {which one: its row}
         self.keyed = {}      # everything you can Tab to that fill() makes: {name: button}
         self.door, self.room, self.open = {}, {}, None  # by category: the door, (its card, its page tiles), and which one is open
@@ -168,7 +180,10 @@ class HomePage(ui.Page):
                 (ctx.add_class if part == light else ctx.remove_class)(part)
         self.weather.tick()
         notes, vitals = list(self.app.vitals.notes), self.app.vitals
-        put(self.live, " · ".join(x for x in (platform.node(), hi.live(notes)) if x))
+        self.facts["live"] = hi.live(notes)
+        put(self.live, " · ".join(x for x in (platform.node(), "" if "system" in self.door else self.facts["live"]) if x))
+        self._ask_doors()
+        self._show_doors()
         h = self._health()
         found = trouble.fresh(h.found) if h is not None and h.looked else None
         backed_up = backup.conf().get("last_ok")
@@ -176,7 +191,39 @@ class HomePage(ui.Page):
         self.hi_card.set_visible(new)
         self._show_notices(hi.notices(now, notes, vitals.full, found or [], backed_up, space.notices(self.app.space),
                                       nag=not new and hi.nag(now), big=self.app.biggest() if vitals.full else ()))
-        self.shelf.page_lines(drives=self.app.space.drives, last_backup=backed_up, found=found)
+        self.shelf.page_lines(drives=self.app.space.drives, last_backup=backed_up, found=found, last_scan=su.conf_get("pentest_last"))
+
+    # ------------------------------------------------------------ the lines on the doors
+    def _ask_doors(self):
+        if self._asking or self._asked and time.monotonic() - self._asked < DOORS_EVERY:
+            return
+        self._asking, self._asked = True, time.monotonic()
+
+        def ask():
+            out = {}
+            for what, look in (("signal", lambda: netcheck.active_wifi().get("signal")), ("vpn", lambda: netcheck.check_vpn()["title"]),
+                               ("jobs", lambda: len(jobs.jobs("open")) if os.path.exists(jobs.db_path()) else 0)):
+                try:
+                    out[what] = look()
+                except Exception as e:  # noqa: BLE001  then that door has no line
+                    print("home doors:", what, e)
+            return out
+
+        def got(r):
+            self._asking = False
+            if not isinstance(r, Exception):
+                self.facts.update(r, online=Gio.NetworkMonitor.get_default().get_network_available())
+                self._show_doors()
+        su.background(ask, got)
+
+    def _show_doors(self):
+        self.facts["devices"] = len(self.devices.cards) if self.devices.widget.get_visible() else 0
+        for gid, b in self.door.items():
+            text = hi.door_line(gid, self.facts)
+            if text != b.live.get_text():
+                b.live.set_text(text)
+                b.live.set_visible(bool(text))
+                ui.describe(b, b.title, f"{text}. {b.about}" if text else b.about)
 
     def _show_hello(self):
         """It stays the same while you're looking, until the time of day changes."""
@@ -315,6 +362,8 @@ class HomePage(ui.Page):
     def _arrange(self):
         """Move the tiles to fit the window. Nothing is made again, so it's quick and your place is kept."""
         width, high = self._size
+        self._show_doors()
+        self._place_strip()
         room = max(1, min(width - 60, WIDEST))
         edge = max(0, (width - 60 - WIDEST) // 2)
         for ch in self.body.get_children():
@@ -329,10 +378,8 @@ class HomePage(ui.Page):
         self.doors.set_columns(ui.even_columns(n, fit(DOOR, 34)))
         for _card, tiles in self.room.values():
             tiles.set_columns(self.columns)
-        self.shelf.arrange(room)
-        self.strip.arrange(room - 34)
         # bigger things when there's room for all of them. What's behind an open door doesn't count: you scroll to that anyway
-        for tall in ((True, False) if high > 700 else (False,)):
+        for tall in ((2, 1, 0) if high > 700 else (0,)):
             self._grow(tall)
             self._arrange_pair(room)
             inside = self.rooms.get_preferred_height_for_width(room)[1] + self.body.get_spacing() if self.open else 0
@@ -342,15 +389,28 @@ class HomePage(ui.Page):
     def _grow(self, tall):
         if tall != self.tall:
             self.tall = tall
+            gap, air, icon = ROOMY[tall]
+            self.body.set_spacing(gap)
             self.music.cover.resize(BIG if tall else COVER)
             for b in self.door.values():
-                b.icon.resize(48 if tall else 36)
-                b.inside.set_margin_top(14 if tall else 0)
-                b.inside.set_margin_bottom(14 if tall else 0)
-        self.shelf.raise_up(tall)
+                b.icon.resize(icon)
+                b.inside.set_margin_top(air)
+                b.inside.set_margin_bottom(air)
+
+    def _place_strip(self):
+        """Only the moods in it? Then they go under your devices, instead of on a long and nearly empty card."""
+        box, now = self.strip.widget, self.strip.widget.get_parent()
+        want = self.side if self.strip.bare and self.devices.widget.get_visible() else self.body
+        if want is not now:
+            now.remove(box)
+            want.pack_start(box, False, False, 0)
+            if want is self.body:
+                want.reorder_child(box, self.body.get_children().index(self.pair) + 1)
+            box.set_margin_start(0)
+            box.set_margin_end(0)
 
     def _arrange_pair(self, room):
-        side = self.devices.least()
+        side, low = self.devices.least(), self.strip.widget.get_parent() is self.side
         music, albums, devices = (x.widget.get_visible() for x in (self.music, self.albums, self.devices))
         self.pair.set_visible(music or albums or devices)
         song = room - side - self.pair.get_spacing()  # what's left for the music
@@ -360,11 +420,13 @@ class HomePage(ui.Page):
         if not beside:
             self.music.fit(room)
         self.pair.set_orientation(Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL)
-        self.pair.set_child_packing(self.devices.widget, not beside, True, 0, Gtk.PackType.START)
+        self.pair.set_child_packing(self.side, not beside, True, 0, Gtk.PackType.START)
         side = max(side, min(int(room * 0.46), room - self.pair.get_spacing() - need)) if beside else 0
         self.albums.fit(room - side - self.pair.get_spacing() if beside else room, self.tall)
-        self.devices.widget.set_size_request(side or -1, -1)
+        self.side.set_visible(devices)
+        self.side.set_size_request(side or -1, -1)
         self.devices.arrange(side or room)
+        self.strip.arrange((side or room) if low else room - 34)
 
     # ------------------------------------------------------------ pins, problems and doors
     def fill(self):
@@ -374,7 +436,8 @@ class HomePage(ui.Page):
             return
         had = win.get_focus()
         had = next((k for k, w in self.keyed.items() if w is had), None)
-        self.keyed, self.door, self.room, self.tall = {}, {}, {}, False
+        self.keyed, self.door, self.room, self.tall = {}, {}, {}, 0
+        self.body.set_spacing(ROOMY[0][0])
         self.music.cover.resize(COVER)
         for box in (self.ask, self.rooms):
             for ch in box.get_children():
@@ -410,16 +473,14 @@ class HomePage(ui.Page):
     def _fill_ask(self, win):
         """Common problems, in your own words. The whole row while you're new, and one line once you have things of your own here."""
         if su.conf_get("home_ask", True):
-            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=12, column_spacing=6, row_spacing=6)
+            flow = ui.Flow(gap=6, row_gap=6)
             for say, page in hi.COMMON:
                 if page.startswith(shelf.APP):
                     info = shelf.app(page[len(shelf.APP):])
                     if info:
-                        flow.add(ui.cls(ui.button(say, lambda info=info: self.shelf.start(info), tip=f"Opens {info.get_display_name()}"), "pin"))
+                        flow.put(ui.cls(ui.button(say, lambda info=info: self.shelf.start(info), tip=f"Opens {info.get_display_name()}"), "pin"))
                 elif layout.INSIDE.get(page, page) in win.pages:
-                    flow.add(ui.cls(ui.button(say, lambda page=page: self.app.open_page(page)), "pin"))
-            for ch in flow.get_children():
-                ch.set_can_focus(False)  # the button inside is what you tab to
+                    flow.put(ui.cls(ui.button(say, lambda page=page: self.app.open_page(page)), "pin"))
             if hi.chosen() and hi.pins(win.pages):
                 more = Gtk.ToggleButton()
                 arrow = ui.Icon("chevron-down", 14)
@@ -448,8 +509,10 @@ class HomePage(ui.Page):
         about.set_justify(Gtk.Justification.CENTER)
         about.set_max_width_chars(22)
         b = Gtk.ToggleButton()
-        b.icon = ui.Icon(icon, 36)
-        b.inside = ui.vbox(b.icon, name, about, gap=6)
+        b.icon, b.live = ui.Icon(icon, 36), ui.hideable(ui.label("", "lively", wrap=True, x=0.5))
+        b.live.set_justify(Gtk.Justification.CENTER)
+        b.title, b.about = g["name"], line
+        b.inside = ui.vbox(b.icon, name, b.live, about, gap=6)
         b.add(b.inside)
         b.connect("toggled", self._toggled, g["id"])
         self.door[g["id"]] = self.keyed["door:" + g["id"]] = b

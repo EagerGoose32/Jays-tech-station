@@ -112,7 +112,7 @@ There is great ability in knowing how to conceal one's ability.""".splitlines()]
 
 def line(day=None, sharp=False):
     """Today's line: a kind word, or a sharp one. The same all day, and every line gets its turn before any comes back."""
-    lines = [f"“{x}” {who}" for who, x in SHARP] if sharp else LINES
+    lines = [f"“{x}” " + who.replace(" ", "\u00a0") for who, x in SHARP] if sharp else LINES
     n = (day or dt.date.today()).toordinal()
     turn, i = divmod(n, len(lines))
     order = list(range(len(lines)))

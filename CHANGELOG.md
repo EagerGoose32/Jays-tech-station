@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.40.0
+- **Home is calmer and says more.** Your pins are slim chips now, with what's worth knowing beside the name. The five categories got bigger and each says how things are: temperatures and memory, your Wi-Fi's signal, whether the VPN is on, how many devices are connected, and your open repair jobs
+- **Fixed: with a controller, you seemed to get stuck above the categories.** The ring did move on, but you couldn't see it there, and not on USB drives either
+- **Album covers show up more often.** If your player doesn't hand over the cover, Tech Station looks inside the song itself, and then in its folder. Still nothing? Then there's a small square instead of a big empty one
+- **Screen moods** sit under your devices if you've switched off the volume and brightness sliders, instead of on a long and nearly empty card
+- The last device fills its row, **Add** and **Edit home** are small buttons at the top right, the numbers next to sliders keep clear of the knob, and names under the line of the day stay in one piece
+- A pinned Security scan says when you last ran one
+
 ## 3.39.0
 - **Home greets you differently now.** Over 30 hellos for the morning, the afternoon, the evening and the hours after midnight ("Still up, Sam"), plus a few for certain days. You get a new one when you open Tech Station or come back to Home after a while, never the same one twice in a row. They come with the app, so nothing goes online. Like it plain? Settings → **Different hellos**
 - **The lamp turns down after midnight** on Home, Media and Lab

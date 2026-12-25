@@ -308,8 +308,8 @@ class Home(Settings):
         self.assertEqual(self.went, ["mouse"])
 
     def flow(self):
-        import gi.repository.Gtk as G
-        return next((w for w in self.home.ask.get_children() if isinstance(w, G.FlowBox)), None)
+        import ui
+        return next((w for w in self.home.ask.get_children() if isinstance(w, ui.Flow)), None)
 
     def test_questions_are_one_line_once_you_have_pins(self):
         self.assertTrue(self.flow().get_visible())  # new here: all of them
@@ -609,6 +609,97 @@ class Home(Settings):
         h._left -= 3600
         h.shown()
         self.assertNotEqual(h._greeting[0], first[0])
+
+    def test_the_controllers_ring_shows_on_everything(self):
+        """It was there on the category tiles and on USB drives, but their own look was painted over it, so it seemed stuck."""
+        import padnav
+        self.usb.append({"dev": "/dev/sdb1", "name": "Stick", "path": "/media/me/Stick"})
+        look_of = Gtk.Settings.get_default()
+        self.addCleanup(look_of.set_property, "gtk-enable-animations", look_of.get_property("gtk-enable-animations"))
+        look_of.set_property("gtk-enable-animations", False)  # or the theme fades the ring in, and we look too early
+        h = self.home
+        h.shelf.look()
+        h._open("devices")
+        until(lambda: False, 0.3)
+        whole = self.win.get_window()
+
+        def look():
+            until(lambda: False, 0.03)
+            return Gdk.pixbuf_get_from_window(whole, 0, 0, whole.get_width(), whole.get_height())
+        unseen, n = [], 0
+        for w in list(padnav.inside(h.widget)):
+            padnav.Nav._into_view(w)
+            plain = look()
+            w.get_style_context().add_class("pad-here")
+            ring = look()
+            w.get_style_context().remove_class("pad-here")
+            x, y = w.translate_coordinates(self.win, w.get_allocated_width() // 2, 0)
+            spot = [y * ring.get_rowstride() + d * ring.get_rowstride() + x * ring.get_n_channels() for d in range(-3, 4)]
+            a, b = plain.get_pixels(), ring.get_pixels()
+            n += 1
+            if not any(abs(a[i] - b[i]) > 60 for i in spot if 0 <= i < len(a)):
+                unseen.append(w.get_accessible().get_name() or type(w).__name__)
+        self.assertGreater(n, 20)
+        self.assertEqual(unseen, [])
+
+    def test_only_moods_go_under_your_devices(self):
+        h = self.home
+        h.strip.mood_box.set_visible(True)
+        for sliders, home in ((True, h.body), (False, h.side), (True, h.body)):
+            self.store["home_strip"] = sliders
+            h.strip.refresh()
+            h.strip.night.set_visible(False)
+            h.strip.mood_box.set_visible(True)
+            h.strip.settle()
+            h._arrange()
+            self.assertIs(h.strip.widget.get_parent(), home)
+            self.assertEqual(h.strip.widget.get_style_context().has_class("card"), sliders)
+        at = h.body.get_children().index
+        self.assertEqual(at(h.strip.widget), at(h.pair) + 1)  # back where it was
+
+    def test_chips_wrap(self):
+        import ui
+        f = ui.Flow(gap=10, row_gap=5)
+        f.show()
+        for wide in (100, 100, 100, 400):
+            b = Gtk.Box(visible=True)
+            b.set_size_request(wide, 20)
+            f.put(b)
+        self.assertEqual([[n for _w, n in line] for line in f._lines(330)], [[100, 100, 100], [400]])
+        self.assertEqual([len(line) for line in f._lines(250)], [2, 1, 1])
+        self.assertEqual(f.get_preferred_height_for_width(420)[0], 2 * 20 + 5)
+        f.tiles[0].hide()
+        self.assertEqual([len(line) for line in f._lines(250)], [2, 1])
+
+    def test_the_last_tile_takes_the_rest(self):
+        import ui
+        t = ui.Tiles()
+        for _ in range(4):
+            t.put(Gtk.Box())
+        spots = lambda: [tuple(t.child_get_property(w, k) for k in ("left-attach", "top-attach", "width")) for w in t.tiles]  # noqa: E731
+        t.set_columns(2, first=2, fill=True)
+        self.assertEqual(spots(), [(0, 0, 2), (0, 1, 1), (1, 1, 1), (0, 2, 2)])
+        t.set_columns(3)
+        self.assertEqual(spots(), [(0, 0, 1), (1, 0, 1), (2, 0, 1), (0, 1, 1)])
+
+    def test_doors_say_whats_going_on(self):
+        h = self.home
+        self.app.vitals.notes.append((0, {"cpu_t": 50, "ram": 40}))
+        h.refresh()
+        self.assertEqual(h.door["system"].live.get_text(), "CPU 50°C · memory 40%")
+        self.assertNotIn("CPU", h.live.get_text())  # said once
+        self.assertEqual(h.door["devices"].live.get_text(), "2 connected")
+        self.assertIn("2 connected", h.door["devices"].get_accessible().get_description())
+
+    def test_no_big_square_without_a_cover(self):
+        m = self.home.music
+        m.cover.resize(240)
+        m._wear(None)
+        self.assertEqual(m.cover.get_size_request()[0], 96)
+        m.cover.resize(176)
+        self.assertEqual(m.cover.get_size_request()[0], 96)
+        m._wear(self.cover((10, 20, 200)))
+        self.assertEqual(m.cover.get_size_request()[0], 176)
 
     def test_resizing_moves_tiles_without_making_new_ones(self):
         h = self.home

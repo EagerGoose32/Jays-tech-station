@@ -103,6 +103,14 @@ class Albums(unittest.TestCase):
         self.assertEqual(al.about(self.top + "/Band/Record"), {"path": self.top + "/Band/Record", "name": "Record", "by": "Band", "cover": PNG})
         self.assertIsNone(al.about(self.top + "/gone"))
 
+    def test_the_cover_of_one_song(self):
+        other = PNG + b"other"
+        self.put("Mix/Folder.png", PNG)
+        self.assertEqual(al.cover_of(self.put("Mix/1.flac", flac(["ALBUM=X"], other))), other)  # its own first
+        self.assertEqual(al.cover_of(self.put("Mix/2.ogg")), PNG)
+        self.assertIsNone(al.cover_of(self.put("Bare/1.ogg")))
+        self.assertIsNone(al.cover_of(self.top + "/gone/1.flac"))
+
     def test_deals_others(self):
         for i in range(8):
             for t in "12":

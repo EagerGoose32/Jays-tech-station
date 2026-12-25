@@ -5,6 +5,7 @@ import math
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
+import albums
 import players as pl
 import privacy
 import sysutil as su
@@ -13,6 +14,7 @@ from pages.devicebox import put
 from pages.soundbox import VolumeRow
 
 COVER, BIG = 176, 240  # pixels, and when there's plenty of room
+NONE = 96          # and without a cover: no need for a big empty square
 SHORT, LONG = 56, 130  # the volume slider
 NOTE = 56          # and the drawing when there is none
 SETTLE = 200       # ms: a new song comes as several changes in a row
@@ -98,15 +100,21 @@ class Cover(Gtk.DrawingArea):
     def __init__(self):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
         self.set_size_request(COVER, COVER)
+        self.wants, self.without = COVER, None  # how big it should be, and how big when there's no cover (None: the same)
         self.full = self.pix = None  # (as big as it can get, and the size it has now)
+        self.bare = False            # we looked, and there is none
         self.note = ui.Icon("music", NOTE)
         self.connect("draw", self._draw)
 
     def set(self, pix):
-        self.full = pix
+        self.full, self.bare = pix, pix is None
+        self.resize(self.wants)
         self._fit()
 
     def resize(self, size):
+        self.wants = size
+        if self.bare and self.without:
+            size = min(size, self.without)
         if size != self.get_size_request()[0]:
             self.set_size_request(size, size)
             self._fit()
@@ -139,6 +147,7 @@ class Cover(Gtk.DrawingArea):
 
 class PlayerBox:
     decode, always = BIG, False  # how big a cover we need, and whether the switch for Home counts here
+    without = NONE               # how big the square is when there's no cover
 
     def __init__(self, app, moved=lambda: None, sound=None, tinted=lambda _c: None):
         """tinted(two colors or None) is called when another cover shows, so the room can follow. moved() is called when the card comes or goes, so Home can share out the space again."""
@@ -151,6 +160,7 @@ class PlayerBox:
         self._loading = self._again = False
         self._art = None  # the cover that's showing, or on its way
         self.cover = Cover()
+        self.cover.without = self.without
         self.open = Gtk.Button()
         self.open.add(self.cover)
         self.open.set_valign(Gtk.Align.CENTER)
@@ -241,7 +251,10 @@ class PlayerBox:
         self.shine = glow(pix) if pix is not None else None
         self.colors = tint(pix) if pix is not None else None
         self.tinted(self.colors)
+        was = self.cover.get_size_request()
         self.cover.set(pix)
+        if self.cover.get_size_request() != was:
+            self.moved()
         self.widget.queue_draw()
 
     @staticmethod
@@ -335,7 +348,7 @@ class PlayerBox:
             self.open.set_tooltip_text(f"Open {p['app']}" if p["raise"] else None)
             ui.describe(self.open, f"Open {p['app']}")
             put(self.length, pl.clock(t["length"]))
-            self._fetch(t["cover"])
+            self._fetch(t)
         self._count()
         moving = p is not None and p["playing"] and pl.position(p) is not None
         if moving and not self._tick:
@@ -352,22 +365,25 @@ class PlayerBox:
             self.bar.set_value(at / self.now["track"]["length"])
         return True
 
-    def _fetch(self, url):
-        if url == self._art:
-            return
-        self._art = url
+    def _fetch(self, t):
+        """The cover your player points at, or else the one in the song's own file or folder."""
+        url, song = t["cover"], t["file"]
         away = url.lower().startswith("https:")
-        self.online.set_visible(away and not su.conf_get("net_covers", False) and privacy.mode() != "off")
-        if not url:
+        want = url if url and not away else (url, song)  # (two songs without a cover aren't the same)
+        if want == self._art:
+            return
+        self._art = want
+        self.online.set_visible(away and not song and not su.conf_get("net_covers", False) and privacy.mode() != "off")
+        if not url and not song:
             return self._wear(None)
         size = self.decode * max(1, self.cover.get_scale_factor())
 
         def work():
-            data = pl.cover(url)
+            data = (pl.cover(url) if url else None) or (albums.cover_of(song) if song else None)
             return picture(data, size) if data else None
 
         def done(pix):
-            if url == self._art:  # not if the song changed meanwhile
+            if want == self._art:  # not if the song changed meanwhile
                 self._wear(None if isinstance(pix, Exception) else pix)
         su.background(work, done)
 
@@ -375,7 +391,7 @@ class PlayerBox:
         su.conf_set("net_covers", True)
         self._art = None
         if self.now:
-            self._fetch(self.now["track"]["cover"])
+            self._fetch(self.now["track"])
         self.app.say("Covers from the web are on. The Privacy page can turn them off again.")
 
     # ------------------------------------------------------------ the buttons

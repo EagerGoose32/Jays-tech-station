@@ -1,4 +1,4 @@
-"""The row of things you keep at the top of Home: pages you pinned, your own folders and apps, and USB drives while they're
+"""The row of things you keep on Home, as slim chips: pages you pinned, your own folders and apps, and USB drives while they're
 plugged in."""
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
@@ -10,7 +10,6 @@ import ui
 from pages import keys
 
 KEYS = "keys"  # the page that turns your phone into a keyboard
-TILE = 15      # how wide a tile wants to be, in letters
 SETTLE = 400   # ms: a drive with three partitions arrives as three
 
 
@@ -40,18 +39,34 @@ class Tile:
         self.line.set_visible(bool(text))
 
 
+class Chip(Tile):
+    """The slim one, for Home: the line goes beside the name."""
+
+    def __init__(self, icon, name, tip=""):
+        super().__init__(icon, name, tip)
+        ui.cls(self.btn, "chip").get_style_context().remove_class("shelf-item")
+        text = self.name.get_parent()
+        text.set_orientation(Gtk.Orientation.HORIZONTAL)
+        text.set_spacing(8)
+        self.row.set_spacing(9)
+        self.name.set_max_width_chars(28)
+        self.line.set_max_width_chars(26)
+        self.line.set_valign(Gtk.Align.BASELINE)
+        self.name.set_valign(Gtk.Align.BASELINE)
+
+
 class Shelf:
     def __init__(self, app, moved):
         self.app, self.moved, self.on = app, moved, False
-        self.tiles = ui.hideable(ui.Tiles(gap=12, row_gap=12))
+        self.tiles = ui.hideable(ui.Flow())
         self.items, self.usb = {}, {}   # {pinned id: its tile}, {partition: its tile}
         self.phone = None               # the Phone Keys reminder, if you haven't pinned that page
         self.drives, self.busy = [], {}
-        self.monitor, self._sigs, self._due, self.high = None, [], 0, False
+        self.monitor, self._sigs, self._due = None, [], 0
         self.menu = Gtk.Menu()
-        self.add = Gtk.MenuButton(popup=self.menu, valign=Gtk.Align.CENTER, tooltip_text="Keep a folder or an app here, one click away")
-        self.add.add(ui.hbox(ui.Icon("plus", 15), ui.label("Add"), gap=6))
-        ui.describe(self.add, "Add a folder or app to Home")
+        self.add = Gtk.MenuButton(popup=self.menu, valign=Gtk.Align.CENTER, tooltip_text="Add a folder or an app to Home, one click away")
+        self.add.add(ui.Icon("plus", 18))
+        ui.describe(ui.cls(self.add, "quiet", "round"), "Add a folder or app to Home")
 
     # ------------------------------------------------------------ when it shows
     def shown(self):
@@ -142,16 +157,16 @@ class Shelf:
     def _tile(self, win, pid):
         if pid.startswith(shelf.DIR):
             path = pid[len(shelf.DIR):]
-            t = Tile(ui.Icon(shelf.folder_icon(path), 22), shelf.folder_name(path), path)
+            t = Chip(ui.Icon(shelf.folder_icon(path), 18), shelf.folder_name(path), path)
             t.btn.connect("clicked", lambda *_: self.open_folder(path))
         elif pid.startswith(shelf.APP):
             info = shelf.app(pid[len(shelf.APP):])
             if info is None:
                 return None
-            t = Tile(picture(info), info.get_display_name(), info.get_description() or "")
+            t = Chip(picture(info, 18), info.get_display_name(), info.get_description() or "")
             t.btn.connect("clicked", lambda *_: self.start(info))
         else:
-            t = Tile(ui.Icon(hi.ICONS.get(pid, hi.ANY_ICON), 22), win.pages[pid].title, hi.ABOUT.get(pid, ""))
+            t = Chip(ui.Icon(hi.ICONS.get(pid, hi.ANY_ICON), 18), win.pages[pid].title, hi.ABOUT.get(pid, ""))
             t.btn.connect("clicked", lambda *_: win.go(pid))
         return t
 
@@ -162,40 +177,25 @@ class Shelf:
             t.widget.destroy()
         self.usb = {}
         for d in self.drives:
-            t = Tile(ui.Icon("usb", 22), d["name"], f"Open {d['path']}")
+            t = Chip(ui.Icon("usb", 18), d["name"], f"Open {d['path']}")
             t.btn.connect("clicked", lambda _b, d=d: self.open_folder(d["path"]))
             t.eject = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text=f"Eject {d['name']}, so you can unplug it")
-            t.eject.add(ui.Icon("eject", 17))
+            t.eject.add(ui.Icon("eject", 15))
             t.eject.connect("clicked", lambda _b, d=d: self.eject(d))
             ui.describe(ui.cls(t.eject, "quiet", "round"), f"Eject {d['name']}")
-            t.eject.set_margin_end(6)
+            t.eject.set_margin_end(5)
             pair = Gtk.Box()
             pair.pack_start(t.btn, True, True, 0)
             pair.pack_end(t.eject, False, False, 0)
-            t.widget = ui.cls(pair, "shelf-pair")
+            t.widget = ui.cls(pair, "chip-pair")
             t.say(self.busy.get(d["dev"], "Plugged in"))
             t.eject.set_sensitive(d["dev"] not in self.busy)
             self.usb[d["dev"]] = t
             self.tiles.put(t.widget)
         for w in self.tiles.tiles:
             w.show_all()
-        self.raise_up(self.high, force=True)
         self.tiles.set_visible(bool(self.tiles.tiles))
         self.moved()
-
-    def arrange(self, room):
-        n = len(self.tiles.tiles)
-        most = max(1, int((room + 12) // (ui.chars_wide(self.tiles, TILE) + 70 + 12)))
-        self.tiles.set_columns(max(min(4, most), ui.even_columns(n, most)))
-
-    def raise_up(self, high, force=False):
-        """Taller tiles, when there's plenty of room."""
-        if high == self.high and not force:
-            return
-        self.high = high
-        for t in (*self.items.values(), *self.usb.values(), *[self.phone] * bool(self.phone)):
-            t.row.set_margin_top(5 if high else 0)
-            t.row.set_margin_bottom(5 if high else 0)
 
     def _phone_menu(self, ev):
         m = Gtk.Menu()

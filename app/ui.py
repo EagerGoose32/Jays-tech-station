@@ -76,6 +76,14 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .shelf-pair { background: #33292d; border-radius: 14px; box-shadow: inset 0 1px rgba(255, 220, 200, 0.06); }
 .shelf-pair .shelf-item { background: transparent; box-shadow: none; }
 .shelf-pair .shelf-item:hover { background: rgba(255, 220, 200, 0.06); }
+button.chip { background: rgba(255, 225, 215, 0.055); border: 1px solid transparent; border-radius: 19px; padding: 4px 15px; min-height: 28px; box-shadow: none; }
+button.chip:hover { background: rgba(255, 225, 215, 0.12); }
+button.chip:disabled { background: transparent; }
+.chip-pair { background: rgba(255, 225, 215, 0.055); border-radius: 19px; }
+.chip-pair button.chip { background: transparent; padding-right: 8px; }
+.chip-pair button.chip:hover { background: rgba(255, 225, 215, 0.07); }
+.chip-pair button.round { padding: 6px; }
+.lively { font-size: 92%; color: #f4ebe6; }
 button.outpick { padding: 3px 11px; border-color: transparent; background: rgba(0, 0, 0, 0.28); }
 button.outpick:hover { background: rgba(0, 0, 0, 0.45); }
 button.mood { padding: 5px 11px; border-color: transparent; background: rgba(0, 0, 0, 0.22); }
@@ -112,7 +120,7 @@ switch slider { background: #f4ebe6; border: none; border-radius: 12px; min-widt
 scale trough { background: #33282c; border: none; border-radius: 4px; min-height: 6px; }
 scale highlight { background: #e5484d; border: none; border-radius: 4px; }
 scale slider { background: #f4ebe6; border: none; box-shadow: none; border-radius: 50%; min-width: 18px; min-height: 18px; margin: -9px; }
-scale value { color: #b8a7a5; }
+scale value { color: #b8a7a5; margin-left: 9px; }  /* clear of the knob when it's all the way up */
 levelbar trough { background: #33282c; border: none; border-radius: 4px; min-height: 8px; }
 levelbar block.filled { background: #e5484d; border-radius: 4px; }
 levelbar block.empty { background: transparent; }
@@ -159,13 +167,9 @@ button.quiet:disabled .icon { color: #57494d; }
 button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
-button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.mood, button.outpick, button.sayer { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
-.pad-here { outline: none; box-shadow: 0 0 0 3px #ff9a9d, 0 0 18px 4px rgba(229, 72, 77, 0.55); }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.chip, button.mood, button.outpick, button.sayer { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .phone-tip-window { background: transparent; }
 .phone-tip { background: #2f2328; border: 1px solid #ff9a9d; border-radius: 14px; padding: 12px 16px; }
-.pad-held { box-shadow: 0 0 0 3px #ffffff, 0 0 18px 4px rgba(229, 72, 77, 0.8); }
-row.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
-treeview.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
 .icon { color: #ff9a9d; }
 .look-bad { border-color: #ff7b7f; }
 .look-warn { border-color: #6b5a34; }
@@ -208,16 +212,24 @@ def lamps(one, two, by_cover=False):
             f"radial-gradient(1100px 640px at 86% 100%, {d}, {e} 55%, {f}); }}").encode()
 
 
-def themed_css():
+def themed_css(css=CSS):
+    """In your accent color."""
     import sysutil as su
     acc = ACCENTS.get(su.conf_get("accent", "red"), ACCENTS["red"])
-    css = CSS.decode()
+    css = css.decode()
     _n, main, bright, hover, dbg, dbd, light = acc
     r, g, b = (int(bright[i:i + 2], 16) for i in (1, 3, 5))
     for old, new in (("#c9252d", main), ("#e5484d", bright), ("#dd333b", hover), ("#3a1d20", dbg),
                      ("#4a2529", dbd), ("#ff9a9d", light), ("#ff5a5f", bright),
                      ("rgba(229, 72, 77,", f"rgba({r}, {g}, {b},")):
         css = css.replace(old, new)
+    return css.encode()
+
+
+def sized_css():
+    """All of it: in your accent color and your text size."""
+    import sysutil as su
+    css = themed_css().decode()
     size = SIZES.get(su.conf_get("text_size", "normal"), SIZES["normal"])[1]
     if size:
         css += f"\nwindow, menu, tooltip, dialog {{ font-size: {size}; }}\n"
@@ -226,17 +238,27 @@ def themed_css():
     return css.encode()
 
 
+# The controller's ring. A sheet of its own, one notch above the rest: whatever a button looks like, you always see where you are
+RING = b"""
+.pad-here { outline: none; box-shadow: 0 0 0 3px #ff9a9d, 0 0 18px 4px rgba(229, 72, 77, 0.55); }
+.pad-held { box-shadow: 0 0 0 3px #ffffff, 0 0 18px 4px rgba(229, 72, 77, 0.8); }
+row.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
+treeview.pad-here { box-shadow: inset 0 0 0 3px #ff9a9d; }
+"""
+
+
 def install_css(priority_bump=1):
     """Load the look (again: call it after changing the accent, text size or compact page list)."""
     screen = Gdk.Screen.get_default()
     for p in _providers:
         Gtk.StyleContext.remove_provider_for_screen(screen, p)
     _providers.clear()
-    css = Gtk.CssProvider()
-    css.load_from_data(themed_css())
     # one notch above the embedded apps' own sheets so everything matches
-    Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + priority_bump)
-    _providers.append(css)
+    for data, bump in ((sized_css(), priority_bump), (themed_css(RING), priority_bump + 1)):
+        css = Gtk.CssProvider()
+        css.load_from_data(data)
+        Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + bump)
+        _providers.append(css)
     Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
 
 
@@ -434,8 +456,8 @@ class Tiles(Gtk.Grid):
         self.attach(w, 0, 0, 1, 1)
         self.set_columns(self.columns, self.first)
 
-    def set_columns(self, n, first=1):
-        """n side by side. The first tile takes `first` of those places."""
+    def set_columns(self, n, first=1, fill=False):
+        """n side by side. The first tile takes `first` of those places. fill: the last one takes what's left of its row."""
         self.columns = n = max(1, n)
         self.first = first = max(1, min(first, n))
         while len(self._hold) < n:
@@ -449,6 +471,8 @@ class Tiles(Gtk.Grid):
             wide = first if i == 0 else 1
             if x + wide > n:
                 x, y = 0, y + 1
+            if fill and i == len(self.tiles) - 1:
+                wide = n - x
             spot = (x, y, wide)
             x += wide
             for prop, v in zip(("left-attach", "top-attach", "width"), spot):
@@ -459,6 +483,71 @@ class Tiles(Gtk.Grid):
         for w in self.tiles:
             w.destroy()
         self.tiles = []
+
+
+class Flow(Gtk.Fixed):
+    """Things of any width side by side, and on to the next line when a line is full. Like words on a page. (GTK's FlowBox puts
+    them in columns, and cuts off the controller's ring.)"""
+
+    def __init__(self, gap=8, row_gap=8):
+        super().__init__()
+        self.gap, self.row_gap, self.tiles = gap, row_gap, []
+
+    def put(self, w):
+        self.tiles.append(w)
+        self.add(w)
+
+    def clear(self):
+        for w in self.tiles:
+            w.destroy()
+        self.tiles = []
+
+    def _lines(self, width):
+        """[[(widget, how wide)]], line by line."""
+        lines, left = [], 0
+        for w in self.get_children():
+            if not w.get_visible():
+                continue
+            least, wants = w.get_preferred_width()
+            wants = max(least, min(wants, width))
+            if not lines or wants > left:
+                lines.append([])
+                left = width
+            lines[-1].append((w, wants))
+            left -= wants + self.gap
+        return lines
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_get_preferred_width(self):
+        each = [w.get_preferred_width() for w in self.get_children() if w.get_visible()]
+        if not each:
+            return 0, 0
+        return max(a for a, _b in each), sum(b for _a, b in each) + self.gap * (len(each) - 1)
+
+    def do_get_preferred_height_for_width(self, width):
+        lines = self._lines(width)
+        high = sum(max(w.get_preferred_height_for_width(wide)[1] for w, wide in line) for line in lines) + self.row_gap * max(0, len(lines) - 1)
+        return high, high
+
+    def do_get_preferred_height(self):
+        return self.do_get_preferred_height_for_width(self.do_get_preferred_width()[1])
+
+    def do_size_allocate(self, a):
+        self.set_allocation(a)
+        y = a.y
+        for line in self._lines(a.width):
+            x, high = a.x, max(w.get_preferred_height_for_width(wide)[1] for w, wide in line)
+            for w, wide in line:
+                r = Gdk.Rectangle()
+                r.x, r.y, r.width, r.height = x, y, wide, high
+                w.size_allocate(r)
+                x += wide + self.gap
+            y += high + self.row_gap
+        r = Gdk.Rectangle()  # what's drawn may stick out a little: the ring does
+        r.x, r.y, r.width, r.height = a.x - 24, a.y - 24, a.width + 48, a.height + 48
+        self.set_clip(r)
 
 
 def even_columns(n, most):
