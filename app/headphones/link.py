@@ -27,16 +27,31 @@ _leaving = 0               # lines still letting go of it
 _count = threading.Lock()
 
 
+def hang_up(fd):
+    """Ends the line, and not only our copy of it. A message from BlueZ comes with a copy of its own that can stay around for as
+    long as the app runs. Just closing ours leaves the line open, and the headphones tell everyone they're taken."""
+    try:
+        s = socket.socket(fileno=fd)
+    except OSError:
+        return os.close(fd)  # not a socket
+    try:
+        s.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # the other side was first
+    s.close()
+
+
 class Link:
     """An open line. on_data(bytes) and on_close() are called from its own thread."""
 
     def __init__(self, fd):
         self.fd, self.on_data, self.on_close = fd, None, None
-        self._stop, self._lock = False, threading.Lock()
+        self._stop, self._lock, self._started = False, threading.Lock(), False
         self._r, self._w = os.pipe()
         os.set_blocking(fd, False)
 
     def start(self):
+        self._started = True
         threading.Thread(target=self._listen, name="headphones", daemon=True).start()
 
     def write(self, data):
@@ -52,11 +67,23 @@ class Link:
 
     def close(self):
         self.on_close = None
+        if not self._started:  # nobody's listening who could tidy up
+            return self._end()
         self._stop = True
         try:
             os.write(self._w, b"x")
         except OSError:
             pass  # already closed
+
+    def _end(self):
+        with self._lock:
+            self._stop = True
+            if self.fd is None:
+                return
+            hang_up(self.fd)
+            os.close(self._r)
+            os.close(self._w)
+            self.fd, self._w = None, -1  # (their numbers can belong to something else now)
 
     def _listen(self):
         try:
@@ -71,10 +98,7 @@ class Link:
                     self.on_data(data)
         except OSError:
             pass  # they were switched off or went out of range
-        with self._lock:
-            self._stop = True
-            for fd in (self.fd, self._r, self._w):
-                os.close(fd)
+        self._end()
         if self.on_close:
             self.on_close()
 
@@ -92,15 +116,17 @@ class Line:
 
     def _called(self, _conn, _sender, _path, _iface, method, args, reply):
         if method == "NewConnection":
-            fds = reply.get_message().get_unix_fd_list()
+            fds = reply.get_message().get_unix_fd_list().steal_fds()  # so the message doesn't keep them
             self._drop()
-            self._fd = fds.get(args.unpack()[1])  # our own copy
+            self._fd = fds.pop(args.unpack()[1])
+            for fd in fds:
+                os.close(fd)
             self._got.set()
         reply.return_value(None)
 
     def _drop(self):
         if self._fd is not None:
-            os.close(self._fd)
+            hang_up(self._fd)
             self._fd = None
 
     def open(self, path, timeout=12):
@@ -183,8 +209,8 @@ class Line:
                 _leaving -= 1
 
 
-HIDDEN = ("The headphones are connected, but keep their settings to themselves right now. Usually their app on a phone or "
-          "tablet has them. Close it there and try again, or switch the headphones off and on.")
+HIDDEN = ("The headphones are connected, but say their settings are taken. If their app is open on a phone, tablet or another PC, "
+          "close it there and try again. If not, switch the headphones off and on: that usually frees them.")
 
 
 def is_hidden(e):

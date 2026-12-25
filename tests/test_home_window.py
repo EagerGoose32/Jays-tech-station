@@ -197,6 +197,39 @@ class QuickSettings(Settings):
         self.assertTrue(until(lambda: said[-1] == "UnregisterProfile"))
 
 
+class HangingUp(unittest.TestCase):
+    """The line has to be really gone after closing it, or the headphones think someone still has their settings."""
+
+    def test_nobody_else_can_keep_it_open(self):
+        for start in (True, False):
+            ours, theirs = socket.socketpair()
+            self.addCleanup(theirs.close)
+            copy = os.dup(ours.fileno())  # the message it came in can stay around with a copy of its own
+            self.addCleanup(os.close, copy)
+            link = hl.Link(ours.detach())
+            if start:
+                link.start()
+            link.close()
+            theirs.settimeout(2)
+            self.assertEqual(theirs.recv(1), b"")
+
+    def test_nothing_is_left_of_the_message(self):
+        from gi.repository import Gio, GLib
+        ours, theirs = socket.socketpair()
+        self.addCleanup(theirs.close)
+        fds = Gio.UnixFDList.new()
+        fds.append(ours.fileno())
+        ours.close()
+        message = types.SimpleNamespace(get_unix_fd_list=lambda: fds)
+        reply = types.SimpleNamespace(get_message=lambda: message, return_value=lambda _v: None)
+        line = hl.Line("u")
+        line._called(None, None, None, None, "NewConnection", GLib.Variant("(oha{sv})", ("/x", 0, {})), reply)
+        self.assertEqual(fds.get_length(), 0)
+        line._drop()  # it came too late for us to use
+        theirs.settimeout(2)
+        self.assertEqual(theirs.recv(1), b"")
+
+
 @unittest.skipUnless(SCREEN, "needs a screen")
 class Hidden(unittest.TestCase):
     """Headphones that are connected but say they have no settings, which they do while someone else uses them."""

@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.42.3
+- Fixed: **"The headphones are connected, but keep their settings to themselves", even with your phone nowhere near.** It was Tech Station itself: after Home had a look at your noise control, it never really hung up, so the headphones told the Headphones tab someone else had their settings. Now it hangs up for real. The message is clearer about what to do too
+
 ## 3.42.2
 - Fixed: **Home offered to connect your headphones over Bluetooth while they were already plugged in with USB.** The button is gone while the cable does the job. If you want Bluetooth as well, for noise control, it's under ⋮ on their card
 - Fixed: **Sound settings** was missing from the ⋮ menu of headphones on a cable
