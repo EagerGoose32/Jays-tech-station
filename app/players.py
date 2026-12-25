@@ -48,8 +48,14 @@ def seconds(v):
     return s if 0 < s < LONGEST else 0
 
 
+def local(url):
+    """The file behind file://… on this PC, or ""."""
+    at = urllib.parse.urlsplit(url)
+    return urllib.parse.unquote(at.path) if at.scheme == "file" and at.netloc in ("", "localhost") else ""
+
+
 def track(meta):
-    """{title, artist, album, album_artist, year, length, cover} from what a player says about the song. "" or 0 = didn't say."""
+    """{title, artist, album, album_artist, year, length, cover, file} from what a player says about the song. "" or 0 = didn't say."""
     get = meta.get
     title, url = words(get("xesam:title")), words(get("xesam:url"))
     if not title and url:
@@ -57,7 +63,7 @@ def track(meta):
     year = words(get("xesam:contentCreated"))[:4]
     return {"title": title, "artist": words(get("xesam:artist")), "album": words(get("xesam:album")),
             "album_artist": words(get("xesam:albumArtist")), "year": year if year.isdigit() and year != "0000" else "",
-            "length": seconds(get("mpris:length")), "cover": get("mpris:artUrl") if isinstance(get("mpris:artUrl"), str) else ""}
+            "length": seconds(get("mpris:length")), "cover": get("mpris:artUrl") if isinstance(get("mpris:artUrl"), str) else "", "file": local(url)}
 
 
 def album_line(t):

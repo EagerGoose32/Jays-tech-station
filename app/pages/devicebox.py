@@ -295,13 +295,14 @@ class DeviceBox:
         big = any(c.wide for c in self.cards.values())
         others = len(self.cards) - big
         if not big:
-            return self.tiles.set_columns(min(n, max(others, 4)))
+            n = min(n, max(others, 4))
+            return self.tiles.set_columns(n, fill=n <= 2)
         want = ui.chars_wide(self.widget, HEADPHONES)
         each = (room + gap) / n
         span = min(n, math.ceil((want + gap) / each))
         if others <= n - span:
             span = n - others  # nothing else needs the space
-        self.tiles.set_columns(n, first=span)
+        self.tiles.set_columns(n, first=span, fill=True)
         one_line = span * each - gap >= want
         if one_line != self.one_line:
             self.one_line = one_line

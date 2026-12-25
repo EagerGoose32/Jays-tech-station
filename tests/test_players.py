@@ -61,6 +61,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(pl.track({"xesam:artist": "Solo"})["artist"], "Solo")
         self.assertEqual(pl.track({"xesam:artist": [1, None, ""], "xesam:album": 7, "mpris:artUrl": 3, "mpris:length": "x"}), pl.track({}))
         self.assertEqual(pl.track({"xesam:url": "file:///m/My%20Song.mp3"})["title"], "My Song.mp3")
+        self.assertEqual(pl.track({"xesam:url": "file:///m/50%25 %231 é.mp3"})["file"], "/m/50% #1 é.mp3")  # the way Fooyin writes it
+        for not_here in ("https://x.example/a.mp3", "file://nas/a.mp3", "", "spotify:track:1"):
+            self.assertEqual(pl.track({"xesam:url": not_here})["file"], "")
         for n in (-5, 0, 2**63 - 1, float("nan")):  # live streams
             self.assertEqual(pl.track({"mpris:length": n})["length"], 0)
         p = pl.player(pl.NAME + ".vlc", {}, {})

@@ -141,6 +141,15 @@ class Notices(unittest.TestCase):
         self.assertEqual(hi.live([(NOW, {"cpu_t": 54.2, "gpu_t": None, "ram": 36.4})]), "CPU 54°C · memory 36%")
         self.assertEqual(hi.live([]), "")
 
+    def test_lines_on_the_doors(self):
+        says = lambda gid, **facts: hi.door_line(gid, facts)  # noqa: E731
+        self.assertEqual([hi.door_line(g, {}) for g in (*hi.DOORS, "my own")], [""] * (len(hi.DOORS) + 1))  # nothing known, nothing said
+        self.assertEqual(says("wireless", signal="78", online=True), "Wi-Fi signal 78%")
+        self.assertEqual((says("wireless", online=True), says("wireless", online=False)), ("Online", "Offline"))
+        self.assertEqual(says("security", vpn="VPN is on, IPv6 leaks"), "VPN is on, IPv6 leaks")
+        self.assertEqual(says("security", vpn="VPN is on, can't tell where name lookups go"), "VPN is on")
+        self.assertEqual([says("work", jobs=n) for n in (0, 1, 3)], ["", "1 open job", "3 open jobs"])
+
 
 class Doors(unittest.TestCase):
     def test_the_original_categories(self):

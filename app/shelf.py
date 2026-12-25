@@ -150,7 +150,12 @@ def room(path):
 
 
 # ------------------------------------------------------------------ what a pinned page says about itself
-def page_line(pid, drives=(), last_backup=None, found=None, at=None):
+def ago(then, at=None):
+    days = int(((time.time() if at is None else at) - then) // 86400)
+    return "today" if days < 1 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def page_line(pid, drives=(), last_backup=None, found=None, last_scan=None, at=None):
     """The small line under a pinned page, only from what we already know. "" if there's nothing worth saying.
     found: the Health page's findings, or None if it hasn't looked yet."""
     if pid == "drives":
@@ -159,8 +164,9 @@ def page_line(pid, drives=(), last_backup=None, found=None, at=None):
     if pid == "backups":
         if not last_backup:
             return "None yet"
-        days = int(((time.time() if at is None else at) - last_backup) // 86400)
-        return "Last one today" if days < 1 else "Last one yesterday" if days == 1 else f"Last one {days} days ago"
+        return "Last one " + ago(last_backup, at)
+    if pid == "pentest" and last_scan:
+        return "Last scan " + ago(last_scan, at)
     if pid == "health" and found is not None:
         n = sum(f["level"] in ("bad", "warn") for f in found)
         return "All good" if not n else "1 thing to look at" if n == 1 else f"{n} things to look at"

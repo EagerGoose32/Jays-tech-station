@@ -156,6 +156,24 @@ def live(notes):
 
 
 # ---------------------------------------------------------------- the doors
+def door_line(gid, facts):
+    """What's going on behind a category right now, or "" if there's nothing to say. Only what isn't on Home anyway.
+    facts: live (the readings), online, signal (of your Wi-Fi, in %), vpn (what check_vpn() calls it), devices, jobs."""
+    get = facts.get
+    if gid == "system":
+        return get("live") or ""
+    if gid == "wireless":  # not the name of your Wi-Fi: Home ends up in screenshots
+        return f"Wi-Fi signal {get('signal')}%" if get("signal") else "" if get("online") is None else "Online" if get("online") else "Offline"
+    if gid == "security":
+        return (get("vpn") or "").replace(", can't tell where name lookups go", "")
+    if gid == "devices":
+        return f"{get('devices')} connected" if get("devices") else ""
+    if gid == "work":
+        n = get("jobs")
+        return "" if not n else "1 open job" if n == 1 else f"{n} open jobs"
+    return ""
+
+
 def door(group, pages, titles):
     """(icon, what's behind it) for a category. pages: the ones you haven't hidden. titles: {page: its name}.
     One you made or rearranged yourself is described by what's in it now."""

@@ -37,7 +37,7 @@ class Strip:
             self.cs.connect("changed::night-light-enabled", lambda *_: self._show_night())
         self.mood_box = Gtk.Box(spacing=6)
         ui.hideable(self.mood_box)
-        self.btns = {}
+        self.btns, self._sliders = {}, True
         self.left, self.right = Gtk.Box(spacing=26), Gtk.Box(spacing=6)
         self.left.pack_start(self.volume, False, False, 0)
         self.left.pack_start(self.light, False, False, 0)
@@ -47,6 +47,7 @@ class Strip:
         self.box.pack_start(self.left, False, False, 0)
         self.box.pack_end(self.right, False, False, 0)
         self.widget = ui.hideable(ui.cls(self.box, "card", "slim"))
+        self.bare = False  # only the moods: then it's a few buttons and no card, and Home puts them with your devices
 
     # ------------------------------------------------------------ when it shows
     def shown(self):
@@ -61,7 +62,7 @@ class Strip:
 
     def refresh(self):
         strip, mood = su.conf_get("home_strip", True), su.conf_get("home_moods", True)
-        self.left.set_visible(strip)
+        self._sliders = strip
         if strip:
             self._show_light()
         self._show_night(strip)
@@ -70,8 +71,17 @@ class Strip:
 
     def settle(self):
         """Nothing in it? Then no card either."""
-        some = (self.left.get_visible() and (self.sound.state is not None or self.light.get_visible())) or \
-            self.night.get_visible() or self.mood_box.get_visible()
+        sliders = self._sliders and (self.sound.state is not None or self.light.get_visible())
+        self.left.set_visible(sliders)
+        moods = self.mood_box.get_visible()
+        some = sliders or self.night.get_visible() or moods
+        bare = moods and not sliders and not self.night.get_visible()
+        if bare != self.bare:
+            self.bare = bare
+            ctx = self.box.get_style_context()
+            for c in ("card", "slim"):
+                (ctx.remove_class if bare else ctx.add_class)(c)
+            self.box.set_child_packing(self.right, False, False, 0, Gtk.PackType.START if bare else Gtk.PackType.END)
         if self.widget.get_visible() != some:
             self.widget.set_visible(some)
 

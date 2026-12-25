@@ -20,7 +20,7 @@ COVERS = ((760, 340), (640, 270), (0, 200))  # (how high the page is, how big th
 
 
 class BigPlayer(playerbox.PlayerBox):
-    decode, always = 400, True
+    decode, always, without = 400, True, 200
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
