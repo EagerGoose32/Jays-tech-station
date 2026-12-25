@@ -765,6 +765,52 @@ class Home(Settings):
         d._look_at_cables()
         self.assertTrue(until(lambda: d.cards[PAD].sub.get_text() == "Full, still on a USB charger"))
 
+    def test_a_controller_thats_only_half_paired(self):
+        """Home says so and fixes it, instead of offering a Connect that can't work."""
+        from pages.padfix import PadFix
+        for name, fake in (("ds4_on_usb", lambda: False), ("pad_power", lambda _m: None)):
+            self.addCleanup(setattr, bt, name, getattr(bt, name))
+            setattr(bt, name, fake)
+        d, sick = self.home.devices, self.objs[PAD][bt.DEV]
+        self.assertFalse(d.broken.get_visible())
+        sick.update(Name="Wireless Controller", Paired=False, Bonded=False, Trusted=True, Connected=False)
+        d.refresh()
+        self.assertTrue(until(d.broken.get_visible))
+        self.assertNotIn("Connect DualShock 4", [b.get_label() for b in d.offers.get_children()])
+        for name in ("start", "stop"):  # (no system bus here)
+            self.addCleanup(setattr, bt.Agent, name, getattr(bt.Agent, name))
+            setattr(bt.Agent, name, lambda _s: None)
+        answers = ["unseen", RuntimeError("Bluetooth is off."), "works"]
+        asked = []
+
+        def again(address, say, stop, agent):
+            asked.append(address)
+            say("Found it. Pairing…")
+            r = answers.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            sick["Bonded"] = r == "works"
+            return r
+        self.addCleanup(setattr, bt, "pair_again", bt.pair_again)
+        bt.pair_again = again
+        d.fix.clicked()
+        w = PadFix.open_one
+        d.fix.clicked()
+        self.assertIs(PadFix.open_one, w)  # not two of them
+        bt.ds4_on_usb = lambda: True
+        w.go.clicked()
+        self.assertIn("Unplug", w.now.get_text())
+        self.assertFalse(asked)
+        bt.ds4_on_usb = lambda: False
+        for words in ("Didn't see it", "Bluetooth is off", "It works"):
+            w.go.clicked()
+            self.assertTrue(until(lambda: words in w.now.get_text() and not w.busy), words)  # noqa: B023
+        self.assertEqual(asked, [sick["Address"]] * 3)
+        self.assertFalse(w.go.get_visible())
+        w.close_btn.clicked()
+        self.assertIsNone(PadFix.open_one)
+        self.assertTrue(until(lambda: not d.broken.get_visible()))
+
     def test_only_moods_go_under_your_devices(self):
         h = self.home
         h.strip.mood_box.set_visible(True)

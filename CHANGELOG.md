@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.43.0
+- **"Your DualShock 4 is only half paired", with a button that fixes it.** Does your controller connect, but do its buttons do nothing? Plugging one into the PC can leave it half paired, and then Linux ignores it without the cable. Home and the Bluetooth page say so now. **Fix it** shows you which buttons to hold, pairs it from the beginning, and checks that its buttons really come through
+- With two Bluetooth adapters, it picks the one your headphones aren't on
+
 ## 3.42.7
 - Fixed: **your DualShock 4 could stop listening after DS4 Hub played a sound through it,** for example the one for unplugging. Sound messages don't ask it to keep sending buttons, and nothing did afterwards. Now DS4 Hub asks again after every sound
 - Fixed: **DS4 Hub made the controller talk four times as much as needed.** Every light change or sound told it to report 1000 times a second instead of the usual 250. That's busy air for everything else on the same Bluetooth adapter, like headphones

@@ -52,6 +52,132 @@ class OnACable(unittest.TestCase):
         self.assertEqual(bt.power_line(d, []), "Charging · 80%")
 
 
+def pad(radio=0, n=1, **props):
+    return f"/org/bluez/hci{radio}/dev_{n}", {bt.DEV: {"Address": f"AA:BB:CC:00:00:0{n}", "Name": "Wireless Controller",
+                                                      "Trusted": True, "Bonded": False, "Connected": False, **props}}
+
+
+def radio(n, on=True):
+    return f"/org/bluez/hci{n}", {bt.ADAPTER: {"Address": f"00:00:00:00:00:0{n}", "Powered": on}}
+
+
+class HalfPaired(unittest.TestCase):
+    """What the cable leaves behind: trusted, never really paired."""
+
+    def setUp(self):
+        self.conf, self.usb = "#ClassicBondedOnly=true\n", False
+        for name, fake in (("read", lambda p, *_a: self.conf if p.endswith("input.conf") else ""),):
+            p = mock.patch.object(su, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(bt, "ds4_on_usb", lambda: self.usb)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def half(self, *devices):
+        return bt.half_paired(dict(devices))
+
+    def test_spots_it(self):
+        self.assertEqual(self.half(pad()), pad()[0])
+        self.assertEqual(self.half(pad(Connected=True)), pad()[0])
+        self.assertIsNone(self.half(pad(Bonded=True)))
+        self.assertIsNone(self.half(pad(Trusted=False, Connected=True)))   # being paired right now
+        self.assertIsNone(self.half(pad(Name="Some mouse")))
+        old = pad()
+        del old[1][bt.DEV]["Bonded"]                                       # an older BlueZ doesn't say
+        self.assertIsNone(self.half(old))
+
+    def test_a_leftover_on_the_other_radio(self):
+        self.assertIsNone(self.half(pad(0), pad(1, Bonded=True)))
+        self.assertEqual(self.half(pad(0, Connected=True), pad(1, Bonded=True)), pad(0)[0])  # but that's the one it calls
+        self.assertEqual(self.half(pad(0, 1, Bonded=True), pad(0, 2)), pad(0, 2)[0])         # someone else's is fine
+
+    def test_not_when_it_works(self):
+        self.usb = True
+        self.assertIsNone(self.half(pad()))
+        self.usb, self.conf = False, "[General]\nClassicBondedOnly=false\n"
+        self.assertIsNone(self.half(pad()))
+
+
+class PairAgain(unittest.TestCase):
+    """The whole repair, with a pretend BlueZ: hci0 is a USB adapter with headphones on it, hci1 the built-in one."""
+    ADDRESS = "AA:BB:CC:00:00:01"
+
+    def setUp(self):
+        self.objs = dict([radio(0), radio(1), pad(0), dev(2, Name="Buds", Connected=True, UUIDs=["0000110b-0000"])])
+        self.said, self.did, self.deaf, self.bonds, self.power = [], [], set(), True, (45, "Discharging")
+        self.stop, self.fail = False, None
+
+        def search(r, on, kind="auto"):
+            self.did.append(("search" if on else "quiet", r[-4:]))
+            if on:
+                self.assertEqual(kind, "bredr")
+                if r not in self.deaf:
+                    self.objs.update([pad(int(r[-1]), Trusted=False)])
+
+        def pair(path):
+            self.did.append(("pair", path.split("/")[3]))
+            if self.fail:
+                raise self.fail
+            self.objs[path][bt.DEV].update(Trusted=True, Bonded=self.bonds)
+        for name, fake in (("objects", lambda: {p: {k: dict(v) for k, v in i.items()} for p, i in self.objs.items()}), ("search", search),
+                           ("pair", pair), ("forget", lambda p: (self.did.append(("forget", p.split("/")[3])), self.objs.pop(p))),
+                           ("pad_power", lambda _m: self.power), ("radios", lambda o: {
+                               p: {"name": "USB adapter" if p.endswith("0") else "Built-in", "on": i[bt.ADAPTER]["Powered"]}
+                               for p, i in o.items() if bt.ADAPTER in i})):
+            p = mock.patch.object(bt, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        real = bt._wait
+        p = mock.patch.object(bt, "_wait", lambda ok, _secs, stop: real(ok, 0.05, stop))
+        p.start()
+        self.addCleanup(p.stop)
+        self.agent = mock.Mock(expecting=None)
+
+    def go(self):
+        return bt.pair_again(self.ADDRESS, self.said.append, lambda: self.stop, self.agent)
+
+    def test_on_the_radio_without_the_headphones(self):
+        self.assertEqual(self.go(), "works")
+        self.assertEqual(self.did, [("forget", "hci0"), ("search", "hci1"), ("quiet", "hci1"), ("pair", "hci1")])
+        self.assertEqual(self.agent.expecting, pad(1)[0])
+        self.assertIn(dev(2)[0], self.objs)                                # the headphones are still there
+
+    def test_the_other_radio_if_that_one_hears_nothing(self):
+        self.deaf = {"/org/bluez/hci1"}
+        self.assertEqual(self.go(), "works")
+        self.assertEqual(self.did[-1], ("pair", "hci0"))
+        self.assertIn("double-flashing", self.said[1])
+        self.deaf.add("/org/bluez/hci0")
+        self.assertEqual(self.go(), "unseen")
+
+    def test_never_leaves_it_half_paired(self):
+        self.bonds = False
+        with self.assertRaisesRegex(RuntimeError, "halfway"):
+            self.go()
+        self.assertFalse([p for p, i in self.objs.items() if i.get(bt.DEV, {}).get("Trusted")])
+
+    def test_says_what_went_wrong(self):
+        self.fail = bt.GLib.Error("GDBus.Error:org.bluez.Error.AuthenticationFailed: Authentication Failed")
+        with self.assertRaises(bt.GLib.Error):
+            self.go()
+        self.fail, self.power = None, None                                 # paired, but no buttons
+        self.assertEqual(self.go(), "paired")
+        self.assertIn("tap PS", self.said[-1])
+
+    def test_stops_when_you_close_it(self):
+        self.stop = True
+        self.assertEqual(self.go(), "stopped")
+        self.assertEqual(self.did[-1], ("quiet", "hci1"))                  # and doesn't keep searching
+
+    def test_bluetooth_is_off(self):
+        for p in ("/org/bluez/hci0", "/org/bluez/hci1"):
+            self.objs[p][bt.ADAPTER]["Powered"] = False
+        with self.assertRaisesRegex(RuntimeError, "off"):
+            self.go()
+        self.assertIn(pad(0)[0], self.objs)                                # nothing forgotten for nothing
+
+
 class Devices(unittest.TestCase):
     def test_yours_and_others(self):
         objs = dict([dev(1, Name="Zed", Paired=True), dev(2, Name="Buds", Paired=True, Connected=True),

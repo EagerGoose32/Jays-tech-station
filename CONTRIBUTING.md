@@ -26,6 +26,7 @@ python3 app/techstation.py
 | `app/players.py`, `app/pages/playerbox.py` | What's playing, at the top of Home (any MPRIS player) |
 | `app/kodi.py`, `app/pages/watchbox.py` | The movies and shows on Home: reading Kodi's library (never writing to it), and asking Kodi to play |
 | `app/gamepad.py`, `app/padnav.py` | Game controllers: reading them, and moving the ring. Normal GTK buttons, switches, sliders and lists work by themselves; something you draw yourself needs to be focusable |
+| `app/pages/padfix.py` | A DualShock 4 that's only half paired: the notice and the repair (`half_paired()` and `pair_again()` in `app/btdev.py`) |
 | `app/pages/devicebox.py`, `app/headphones/quick.py` | What's connected, at the top of Home, and the headphones' noise control there |
 | `app/icons/` | Home's drawings, from [Lucide](https://lucide.dev). To add one, copy its SVG in as it is; `ui.Icon` colors it |
 | `app/layout.py` | What Home and the page list show: categories, page order, and which pages share a spot as tabs (`TABS`) |
