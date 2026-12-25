@@ -151,6 +151,39 @@ def test_mouse_mode_waits_for_programs_that_read_the_pad(tmp_path, monkeypatch):
     assert desk.reads_pad(ours) == ""
 
 
+def test_mouse_mode_waits_when_the_pad_comes_back(tmp_path, monkeypatch):
+    """It drops out for a moment, and Tech Station needs a second to notice it's back."""
+    monkeypatch.setattr(core, "RUNTIME", str(tmp_path))
+    monkeypatch.setattr(desk.amx, "pids", lambda: [])
+    front, did = ["techstation.py"], []
+    screen = types.SimpleNamespace(front=lambda: front, codes=lambda w: [w], flush=lambda: None,
+                                   key=lambda c, down: did.append(c), button=lambda *_: None, move=lambda *_: None)
+    eng = types.SimpleNamespace(cfg={"desk": dict(core.DESK, on=True), "paused": False}, pad={"n": 1}, recording=None,
+                                rules=lambda _k: [], note=lambda _m: None)
+    d, note = desk.Desk(eng, dict), tmp_path / "jays-tech-station-pad"
+    d.screen = screen
+
+    def cross(now):
+        did.clear()
+        d.look_around(now)
+        d.feed(frozenset({"cross"}))
+        d.feed(frozenset())
+        d.step(now, 0.01)
+        return list(did)
+    note.write_text(str(os.getpid()))
+    assert cross(10) == []
+    note.unlink()
+    eng.pad = {"n": 2}                                  # gone and back before we looked
+    assert cross(20) == [] and cross(22) == []
+    note.write_text(str(os.getpid()))
+    assert cross(24) == []
+    note.unlink()                                       # controller support switched off in Tech Station
+    assert cross(30) == ["Return", "Return"]
+    eng.pad = {"n": 3}
+    front[:] = ["firefox"]                              # anywhere else there's nothing to wait for
+    assert cross(40) == ["Return", "Return"]
+
+
 # ---------- charging ----------
 @pytest.fixture
 def pad(home, monkeypatch):

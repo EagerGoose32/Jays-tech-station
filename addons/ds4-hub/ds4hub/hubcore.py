@@ -2,7 +2,7 @@
 import colorsys, copy, glob, json, math, os, re, shutil, socket, subprocess, tempfile, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 # your stuff lives outside the code, so updating or sharing the code can't touch it
 SETTINGS = os.path.expanduser("~/.config/ds4-hub")
 SOUNDS = os.path.expanduser("~/.local/share/ds4-hub/sounds")
