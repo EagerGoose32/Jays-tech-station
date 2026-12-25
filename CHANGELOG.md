@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.31.0
+- **A comfier look.** The whole app is a warm near-black now instead of a cold one, with rounder cards and buttons and no thin outlines. Your accent color, text size and everything you arranged stay as they were
+- **Home says hello**, with your name if you gave Linux one. Change it or empty it in Settings → **Your name**. It stays on this PC
+- **Now playing got a big cover**, and the card glows in its colors. It sits beside your connected devices when there's room, and above them when there isn't. Very bright covers are held back so the text stays easy to read
+- Buttons that belong together, like the noise control modes and the tabs on a page, look like one piece
+
 ## 3.30.0
 - **Now playing, at the top of Home.** The album cover, the song, who it's by, the album, who the album is by (when that's someone else) and the year, with how far in you are and buttons for back, pause and next. Click the cover to open the player
 - Works with anything that shows up in your desktop's own sound menu: Spotify, Strawberry, Rhythmbox, VLC, music and videos in your browser. Several open? You see the one you started last. Nothing open? Nothing there

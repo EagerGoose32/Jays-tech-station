@@ -76,8 +76,9 @@ class Card(Gtk.Box):
 
 
 class DeviceBox:
-    def __init__(self, app):
-        self.app, self.on, self.objs = app, False, {}
+    def __init__(self, app, moved=lambda: None):
+        """moved() is called when something comes, goes or changes size, so Home can share out the space again."""
+        self.app, self.on, self.objs, self.moved = app, False, {}, moved
         self.cards, self.busy, self.one_line, self.room = {}, {}, True, 1100
         self.failed = {}                      # what went wrong, until it works or you leave: {path: (why, did you want it on)}
         self._read = 0                        # when we last asked the headphones
@@ -90,7 +91,7 @@ class DeviceBox:
         self.watch = bt.Watcher(self._changed)
         self.title = ui.label("Connected", "h")
         self.offers = Gtk.Box(spacing=6)
-        head = Gtk.Box(spacing=12)
+        self.head = head = Gtk.Box(spacing=12)
         head.pack_start(self.title, True, True, 0)
         head.pack_end(self.offers, False, False, 0)
         self.note = ui.hideable(ui.label("", "warnc", "small", wrap=True))
@@ -102,7 +103,8 @@ class DeviceBox:
     def shown(self):
         self.on = True
         if not su.conf_get("home_devices", True):
-            return self.widget.set_visible(False)
+            self.widget.set_visible(False)
+            return self.moved()
         try:
             self.watch.start()
         except GLib.Error as e:
@@ -152,7 +154,10 @@ class DeviceBox:
     # ------------------------------------------------------------ drawing
     def _draw(self):
         radios = bt.radios(self.objs)
-        self.widget.set_visible(bool(radios) and su.conf_get("home_devices", True))
+        show = bool(radios) and su.conf_get("home_devices", True)
+        if show != self.widget.get_visible():
+            self.widget.set_visible(show)
+            self.moved()
         mine = bt.devices(self.objs)[0]
         on = [r for r in mine if r[1].get("Connected")]
         self.wide = next((r for r in hp.paired(self.objs) if r[1].get("Connected") and r[3]
@@ -194,6 +199,7 @@ class DeviceBox:
         for c in self.cards.values():
             c.show_all()
         self.tiles.set_visible(bool(self.tiles.tiles))
+        self.moved()
 
     @staticmethod
     def _scanning(on, radios):
@@ -226,6 +232,12 @@ class DeviceBox:
         page = self.app.page("bluetooth")
         if hasattr(page, "add_one"):
             page.add_one()
+
+    def least(self):
+        """The narrowest this can be and still look right: the headphones' buttons on one line, or two devices beside each other."""
+        two = 2 * (ui.chars_wide(self.widget, DEVICE) + 60) + 10
+        noise = self.noise.get_preferred_width()[0] + 40 if self.wide else 0
+        return math.ceil(max(two, noise, self.head.get_preferred_width()[0]))
 
     def arrange(self, room):
         """Everything on one row if it fits: headphones with their buttons, then the rest."""
@@ -322,7 +334,7 @@ class DeviceBox:
                 w = row.w
                 row.widget.remove(w)
                 if c.key != NOISE:
-                    w.set_size_request(150, -1)
+                    w.set_size_request(130, -1)
                     w = row.widget = ui.hideable(ui.hbox(ui.label(c.label, "dim", "small"), w, gap=10))
                     w.set_tooltip_text(c.hint)
                 line.pack_start(w, False, False, 0)
@@ -332,6 +344,7 @@ class DeviceBox:
             self.again.set_halign(Gtk.Align.START)
             ui.hideable(self.trouble)
             ui.hideable(self.again)
+            self.moved()
             if here:
                 self.noise.pack_start(line, False, False, 0)
             self.noise.pack_start(self.trouble, False, False, 0)

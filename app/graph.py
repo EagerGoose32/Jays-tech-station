@@ -10,7 +10,7 @@ from gi.repository import Gdk, Gtk, PangoCairo  # noqa: E402
 import ui  # noqa: E402
 
 BLUE, ORANGE = "#3987e5", "#d95926"  # told apart with any kind of colour blindness, and never the "bad" red
-INK, DIM, GRID, BACK = "#eeeaec", "#a79fab", "#2a272c", "#17151a"
+INK, DIM, GRID, BACK = "#f4ebe6", "#b8a7a5", "#2a2024", "#1f181b"
 LEFT, RIGHT, TOP, BOTTOM = 40, 52, 10, 22
 
 
@@ -92,7 +92,7 @@ class LineGraph(Gtk.DrawingArea):
             value, name = self.mark
             y = math.floor(self._y(value)) + 0.5
             cr.set_dash([4, 4])
-            cr.set_source_rgb(*rgb("#6a6470"))
+            cr.set_source_rgb(*rgb("#776866"))
             cr.move_to(LEFT, y)
             cr.line_to(right, y)
             cr.stroke()
@@ -156,7 +156,7 @@ class LineGraph(Gtk.DrawingArea):
             return
         x = self._x(hits[0][2])
         cr.set_line_width(1)
-        cr.set_source_rgb(*rgb("#6a6470"))
+        cr.set_source_rgb(*rgb("#776866"))
         cr.move_to(math.floor(x) + 0.5, TOP)
         cr.line_to(math.floor(x) + 0.5, bottom)
         cr.stroke()
@@ -170,9 +170,9 @@ class LineGraph(Gtk.DrawingArea):
         w, h = 156, 24 + 18 * len(hits)
         bx = x + 12 if x + 12 + w < right else x - 12 - w
         cr.rectangle(bx, TOP, w, h)
-        cr.set_source_rgb(*rgb("#1c1a1f"))
+        cr.set_source_rgb(*rgb("#241b1f"))
         cr.fill_preserve()
-        cr.set_source_rgb(*rgb("#3d3843"))
+        cr.set_source_rgb(*rgb("#493a40"))
         cr.stroke()
         self._text(cr, time.strftime(self.clock, time.localtime(hits[0][2])), bx + 10, TOP + 13)
         for i, (name, colour, _t, v) in enumerate(hits):

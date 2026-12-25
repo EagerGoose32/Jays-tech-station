@@ -2,6 +2,7 @@
 needs a screen; skipped without one)"""
 import base64
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -227,6 +228,23 @@ class Pictures(unittest.TestCase):
         pix = picture(bytes(png), 92)
         self.assertEqual((pix.get_width(), pix.get_height()), (92, 92))
         self.assertIsNone(picture(DOT[:30], 92))
+
+    def test_text_stays_readable_on_any_cover(self):
+        """The smallest text on the card needs 4.5 : 1, the usual rule for reading comfortably."""
+        import ui
+        from pages.playerbox import BASE, glow
+
+        def light(rgb):
+            r, g, b = ((c / 255 / 12.92) if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        dim = re.search(r"\.dim { color: #(\w{6})", ui.CSS.decode())[1]
+        text = light([int(dim[i:i + 2], 16) for i in (0, 2, 4)])
+        for color in (0xffffffff, 0xffff00ff, 0x00ff00ff, 0xff0000ff, 0x2040ffff, 0x000000ff):
+            pix = GdkPixbuf.Pixbuf.new(0, False, 8, 92, 92)
+            pix.fill(color)
+            blurry, much = glow(pix)
+            behind = light([b * (1 - much) + c * much for b, c in zip(BASE, blurry.get_pixels()[:3])])
+            self.assertGreaterEqual((text + 0.05) / (behind + 0.05), 4.5, hex(color))
 
 
 if __name__ == "__main__":

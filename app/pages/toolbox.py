@@ -84,7 +84,7 @@ class ToolboxPage(ui.Page):
             info["controls"].pack_start(ui.button(label, lambda t=t: self._install(t, reinstall=(label == "Reinstall"))),
                                         False, False, 0)
         else:
-            info["state"].set_markup("<span foreground='#a79fab'>not installed</span>")
+            info["state"].set_markup("<span foreground='#b8a7a5'>not installed</span>")
             info["controls"].pack_start(ui.button("Install", lambda t=t: self._install(t)), False, False, 0)
         info["controls"].show_all()
 

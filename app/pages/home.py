@@ -3,7 +3,7 @@ something needs a look."""
 import platform
 import time
 
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 import backup
 import daily
@@ -20,6 +20,7 @@ from pages.weatherbox import WeatherBox
 
 # How wide things want to be, in letters, so bigger text means fewer side by side
 DOOR, PAGE, PIN = 19, 36, 20
+SONG = 56           # the music card, when it shares a row with your devices
 WIDEST = 1400       # on a big screen everything stays together in the middle
 LOOK_EVERY = 1800   # seconds between looks at the log from here (Health has its own, more often)
 
@@ -34,17 +35,22 @@ class HomePage(ui.Page):
         super().__init__(app)
         self.say = ui.hideable(ui.label("", "say", wrap=True))
         self.live = ui.label(platform.node(), "dim", "small")
-        head = ui.vbox(ui.label("Jay's Tech Station", "h1"), self.say, self.live, gap=3)
+        self.hello = ui.label("", "hello")
+        self.hello.set_ellipsize(Pango.EllipsizeMode.END)
+        head = ui.vbox(self.hello, self.say, self.live, gap=3)
+        ui.cls(self.body, "lamp").set_spacing(20)
         self.weather = WeatherBox(app)
         edit = ui.button("✎  Edit home", lambda: self.app.win.set_editing(True), tip="Move, rename, hide or pin pages")
         edit.set_valign(Gtk.Align.CENTER)
         self.body.pack_start(ui.hbox(head, self.weather.widget, edit, gap=14, expand_first=True), False, False, 0)
         self.notes = ui.vbox(gap=8)
         self.body.pack_start(self.notes, False, False, 0)
-        self.music = PlayerBox(app)
-        self.body.pack_start(self.music.widget, False, False, 0)
-        self.devices = DeviceBox(app)
-        self.body.pack_start(self.devices.widget, False, False, 0)
+        # the music and your devices: side by side if both are there and fit, or else one above the other
+        self.music, self.devices = PlayerBox(app, self._rearrange), DeviceBox(app, self._rearrange)
+        self.pair = Gtk.Box(spacing=16)
+        self.pair.pack_start(self.music.widget, True, True, 0)
+        self.pair.pack_start(self.devices.widget, True, True, 0)
+        self.body.pack_start(self.pair, False, False, 0)
         self.quick = ui.vbox(gap=8)
         self.body.pack_start(self.quick, False, False, 0)
         self.doors = ui.Tiles(gap=12, row_gap=12)
@@ -52,6 +58,7 @@ class HomePage(ui.Page):
         self.rooms = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # what's behind each door; one shows at most
         self.body.pack_start(self.rooms, False, False, 0)
         self.columns, self._said, self._width, self._opening = 3, None, 0, False
+        self._waiting = 0
         self.keyed = {}      # everything you can Tab to that fill() makes: {name: button}
         self.door, self.room, self.pins = {}, {}, None  # by category: the door, (its card, its page tiles)
         self.widget.connect("size-allocate", self._resized)
@@ -77,6 +84,8 @@ class HomePage(ui.Page):
         return h if hasattr(h, "found") else None  # (it's a plain message if the page crashed)
 
     def refresh(self):
+        name = su.conf_get("home_name")
+        put(self.hello, daily.hello(daily.account_name() if name is None else name))
         put(self.say, daily.line())  # every time: Home can stay open past midnight
         self.say.set_visible(su.conf_get("home_say", True))
         self.weather.tick()
@@ -120,7 +129,16 @@ class HomePage(ui.Page):
     def _resized(self, _w, a):
         if a.width != self._width:
             self._width = a.width
-            GLib.idle_add(lambda: (self._arrange(), False)[1])  # not while GTK is still handing out sizes
+            self._rearrange()
+
+    def _rearrange(self):
+        if not self._waiting:
+            self._waiting = GLib.idle_add(self._settle)  # not while GTK is still handing out sizes
+
+    def _settle(self):
+        self._waiting = 0
+        self._arrange()
+        return False
 
     def _arrange(self):
         """Move the tiles to fit the window. Nothing is made again, so it's quick and your place is kept."""
@@ -141,7 +159,17 @@ class HomePage(ui.Page):
         if self.pins is not None:
             n = len(self.pins.tiles)
             self.pins.set_columns(max(min(4, fit(PIN, 40)), ui.even_columns(n, fit(PIN, 40))))
-        self.devices.arrange(room)
+        self._arrange_pair(room)
+
+    def _arrange_pair(self, room):
+        side = self.devices.least()
+        beside = (self.music.widget.get_visible() and self.devices.widget.get_visible() and
+                  room - side - self.pair.get_spacing() >= ui.chars_wide(self.widget, SONG))
+        self.pair.set_orientation(Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL)
+        self.pair.set_child_packing(self.devices.widget, not beside, True, 0, Gtk.PackType.START)
+        side = max(side, int(room * 0.46)) if beside else 0
+        self.devices.widget.set_size_request(side or -1, -1)
+        self.devices.arrange(side or room)
 
     # ------------------------------------------------------------ pins, problems and doors
     def fill(self):
@@ -175,7 +203,6 @@ class HomePage(ui.Page):
     def _fill_quick(self, win):
         mine = [p for p in hi.pins(win.pages) if p != self.id]
         if mine:
-            self.quick.pack_start(ui.label("Pinned", "h"), False, False, 0)
             self.pins = ui.Tiles()
             for pid in mine:
                 b = Gtk.Button()

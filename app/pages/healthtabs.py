@@ -17,7 +17,7 @@ import ui
 KIT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kit")
 RESULTS = os.path.join(su.HOME, ".local", "share", "jays-tech-station", "checkups")
 MARKS = {"bad": ("✖", "bad"), "warn": ("⚠", "warnc"), "info": ("ℹ", "dim"), "ok": ("✔", "ok")}
-COLOURS = {"ok": "#7ee0a1", "info": "#a79fab", "warn": "#ffcf6e", "bad": "#ff7b7f"}
+COLOURS = {"ok": "#7ee0a1", "info": "#b8a7a5", "warn": "#ffcf6e", "bad": "#ff7b7f"}
 DAY = 86400
 TIMER = "jays-tech-station-drivelog.timer"
 

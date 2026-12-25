@@ -1,6 +1,8 @@
 """One kind line a day for the top of Home. All of them live in this file, so nothing goes online. Adding one? Keep it short,
 plain, and something you'd actually say to a friend. No GTK in here."""
 import datetime as dt
+import getpass
+import pwd
 import random
 
 LINES = """You've figured out harder things than today.
@@ -72,3 +74,19 @@ def line(day=None):
     order = list(range(len(LINES)))
     random.Random(turn).shuffle(order)  # a new order each time round
     return LINES[order[i]]
+
+
+def account_name():
+    """Your first name, if you gave Linux one when you made your account. Otherwise "": a login like jay4257 isn't a name."""
+    try:
+        full = pwd.getpwnam(getpass.getuser()).pw_gecos.split(",")[0].strip()
+    except (KeyError, OSError):
+        return ""
+    first = full.split()[0] if full else ""
+    return first[:1].upper() + first[1:] if first.isalpha() and first.lower() != "root" else ""
+
+
+def hello(name, now=None):
+    h = (now or dt.datetime.now()).hour
+    when = "morning" if 5 <= h < 12 else "afternoon" if 12 <= h < 18 else "evening"
+    return f"Good {when}, {name}" if name else f"Good {when}"
