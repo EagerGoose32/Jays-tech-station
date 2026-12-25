@@ -10,7 +10,6 @@ import time
 import capture
 import hwinfo
 import longterm
-import shelf
 import sysutil as su
 import wardrive
 
@@ -25,7 +24,6 @@ RADIOS = {("0bda", "2832"): "RTL-SDR radio stick", ("0bda", "2838"): "RTL-SDR ra
 BOARDS = {"2341": "Arduino", "2a03": "Arduino", "303a": "ESP32 board", "2e8a": "Raspberry Pi Pico", "239a": "Adafruit board",
           "10c4": "Serial board (CP210x)", "1a86": "Serial board (CH340)", "0403": "Serial board (FTDI)"}
 KEYS = {"1050": "YubiKey"}
-QFLIPPER = "https://flipperzero.one/update"
 
 
 # ------------------------------------------------------------------ on the bench
@@ -65,27 +63,28 @@ def _android(d):
 
 
 def _card(d):
-    """{icon, name, line, say, do} for one thing, or None if it's nothing for the Lab (a mouse, a hub, a stick)."""
+    """{kind, icon, name, line, say, do} for one thing, or None if it's nothing for the Lab (a mouse, a hub, a stick)."""
     who, vid = (d["vid"], d["pid"]), d["vid"]
     if "flipper" in d["maker"].lower():  # (its number is shared with other boards, its maker's name isn't)
-        return {"icon": "radio-tower", "name": "Flipper Zero", "line": "Plugged in" + (f" · {port(d)}" if port(d) else ""), "do": "flipper"}
+        return {"kind": "flipper", "icon": "nfc", "name": "Flipper Zero", "line": "Plugged in" + (f" · {port(d)}" if port(d) else ""), "say": "Open",
+                "do": "page:flipper"}
     if vid == "2833":
-        return {"icon": "rectangle-goggles", "name": d["name"] or "VR headset", "line": "Ready for apps" if _android(d)[1] else
+        return {"kind": "headset", "icon": "rectangle-goggles", "name": d["name"] or "VR headset", "line": "Ready for apps" if _android(d)[1] else
                 "Plugged in", "say": "Open", "do": "page:quest"}
     if who in PADS:
-        return {"icon": "gamepad-2", "name": PADS[who], "line": "On a cable", "say": "Open", "do": "page:controller"}
+        return {"kind": "controller", "icon": "gamepad-2", "name": PADS[who], "line": "On a cable", "say": "Open", "do": "page:controller"}
     if who in RADIOS:
-        return {"icon": "radar", "name": RADIOS[who], "line": "Plugged in", "say": "Tools", "do": "page:toolbox"}
+        return {"kind": "sdr", "icon": "radar", "name": RADIOS[who], "line": "Plugged in", "say": "Tools", "do": "page:toolbox"}
     if vid in PHONES:
         files, debug = _android(d)
         if files or debug:
-            return {"icon": "smartphone", "name": f"{PHONES[vid]} phone", "line": "Ready to debug" if debug else "Charging, files only",
+            return {"kind": "phone", "icon": "smartphone", "name": f"{PHONES[vid]} phone", "line": "Ready to debug" if debug else "Charging, files only",
                     "say": "Open", "do": "page:phone"}
     if vid in KEYS:
-        return {"icon": "lock", "name": KEYS[vid], "line": "Plugged in", "do": ""}
+        return {"kind": "key", "icon": "lock", "name": KEYS[vid], "line": "Plugged in", "do": ""}
     if vid in BOARDS and (port(d) or vid not in ("10c4", "1a86", "0403")):
         at = port(d)
-        return {"icon": "code", "name": BOARDS[vid], "line": at or "Plugged in", "say": "Copy port", "do": f"copy:{at}" if at else ""}
+        return {"kind": "board", "icon": "code", "name": BOARDS[vid], "line": at or "Plugged in", "say": "Copy port", "do": f"copy:{at}" if at else ""}
     return None
 
 
@@ -100,15 +99,11 @@ def gear():
         if nice.startswith("USB"):
             ear = su.read(f"/sys/class/net/{iface}/type").strip() == "803"
             line = "Listening to everything (monitor mode)" if ear else "Kept for listening" if wardrive.listen_only(iface) else "Ready to scan"
-            out.append({"id": "net:" + iface, "icon": "wifi", "name": nice, "line": f"{line} · {iface}", "say": "Start a drive", "do": "page:wardrive"})
+            out.append({"id": "net:" + iface, "kind": "wifi", "icon": "wifi", "name": nice, "line": f"{line} · {iface}", "say": "Start a drive", "do": "page:wardrive"})
     for d in capture.devices():
         if d["vid"] and not d["webcam"]:
-            out.append({"id": "cap:" + d["node"], "icon": "video", "name": capture.nice_name(d), "line": f"Plugged in · {d['node']}", "say": "Watch",
+            out.append({"id": "cap:" + d["node"], "kind": "capture", "icon": "video", "name": capture.nice_name(d), "line": f"Plugged in · {d['node']}", "say": "Watch",
                         "do": "page:capture"})
-    q = next((a for a in shelf.apps() if "flipper" in a.get_id().lower()), None)
-    for c in out:
-        if c["do"] == "flipper":
-            c.update({"say": "Open qFlipper", "do": "app:" + q.get_id()} if q else {"say": "Get qFlipper", "do": "web:" + QFLIPPER})
     return out
 
 

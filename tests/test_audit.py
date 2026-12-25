@@ -157,7 +157,7 @@ class Switches(unittest.TestCase):
 
 class NoPassword(unittest.TestCase):
     NEVER = ("write-iso", "ventoy", "format", "wipe", "rescue", "f3probe", "net-sniff", "net-read", "net-capture", "net-watch", "net-set",
-             "wifi-monitor", "key-scan", "key-remap", "mouse-access", "hid-access", "tool-install", "timeshift-create", "boot-windows",
+             "wifi-monitor", "key-scan", "key-remap", "mouse-access", "flipper-access", "hid-access", "tool-install", "timeshift-create", "boot-windows",
              "windows-safeboot-clear", "restore", "everyday", "wifi-listen-only")
 
     def test_the_app_and_the_door_agree(self):

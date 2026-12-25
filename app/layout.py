@@ -11,7 +11,7 @@ DEFAULT = [
     {"id": "security", "name": "Security", "pages": ["netwatch", "sniffer", "pentest", "safety", "crypto",
                                                      "toolbox", "wallet", "privacy"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
-                                                   "keys", "watch", "quest", "androiddev"]},
+                                                   "keys", "watch", "quest", "androiddev", "flipper"]},
     {"id": "work", "name": "Repair kit", "pages": ["jobs", "repairkit", "transfer"]},
 ]
 # Pages that share one spot in the sidebar: {the spot: (its title, [(page, tab label)])}. The spot goes by its

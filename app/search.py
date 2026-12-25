@@ -9,7 +9,7 @@ import plainwords
 
 WORDS = {
     "media": "media music song album albums cover now playing player lounge couch movie movies films shows watch listen kodi dim lights clock full screen fullscreen",
-    "lab": "lab nerd bench gear gadgets plugged in usb flipper zero alfa board arduino esp32 serial port sdr specs specifications neofetch what pc do i have machine copy specs",
+    "lab": "lab nerd bench gear gadgets my gear add plugged in usb alfa board arduino esp32 serial port sdr specs specifications neofetch what pc do i have machine copy specs",
     "health": "ram memory cpu temperature temps zram swap earlyoom freeze crash crashed error errors log logs journal what went wrong failed service history graph overheating hot throttle shut down power cut segfault system uptime",
     "watch": "galaxy watch pixel watch smartwatch wear os wearos files music ringtones watch face faces tiles always on display aod brightness battery saver debloat apps sideload wireless debugging pair theater",
     "settings": "settings preferences options home page list sidebar customize pin reorder rename category categories hide accent color theme text size font compact tray startup login autostart notifications export import backup reset about version tools update updates upgrade check github new version changelog",
@@ -54,6 +54,7 @@ WORDS = {
     "devtools": "developer options show taps pointer location layout bounds overdraw gpu rendering animation scale "
                 "dark mode font size text size screen size density dpi demo mode status bar screenshots battery "
                 "doze port forward reverse localhost screenshot screen record mirror scrcpy stay awake android dev",
+    "flipper": "flipper zero qflipper dolphin nfc rfid infrared remote sub-ghz subghz badusb bad usb gpio uart u2f ibutton firmware microsd key card tag",
     "quest": "vr virtual reality meta oculus quest pico sideload headset refresh",
     "repairkit": "toolkit stick ventoy iso library update download checksum sha256 mint ubuntu systemrescue diagnostics diag checkup client pc bitlocker kit",
     "jobs": "jobs job board ticket repair check in check-in claim ticket drop off photos condition quote estimate invoice receipt report bill price list house call fee waived paid unpaid zelle venmo cash guarantee warranty comeback bitlocker recovery key before after business terms",

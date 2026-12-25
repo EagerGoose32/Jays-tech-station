@@ -23,11 +23,11 @@ Home is also a small hub for the rest of your PC: volume and brightness, night l
 Two tabs sit next to it in the title bar:
 
 - **Media**: what's playing with a big cover, albums from your own shelf, and the players, drives and films you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
-- **Lab**: the gear you plug in shows up by itself (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
+- **Lab**: all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
 
 <p align="center">
   <img src="docs/screenshots/media.png" width="49%" alt="Media: the song with a big cover, and six albums to pick from">
-  <img src="docs/screenshots/lab.png" width="49%" alt="Lab: a Flipper Zero, a board, a headset and a Wi-Fi adapter on the bench, and pages for tinkering">
+  <img src="docs/screenshots/lab.png" width="49%" alt="Lab: all your gear in one place, what your last drive found, and pages for tinkering">
 </p>
 
 The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
@@ -120,6 +120,7 @@ More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch
 | **Phone Keys** (add-on) | Your phone as a keyboard + touchpad for the PC. |
 | **Watch** | Wear OS watch (Galaxy Watch, Pixel Watch…) over Wi-Fi: file manager, screen & battery settings, apps, faces & tiles. |
 | **VR Headset** | Meta Quest, Pico and other standalone headsets: sideload apps, mirror, grab clips. |
+| **Flipper Zero** | Battery, firmware and microSD card at a glance, first steps with a new one, and what it's good for. Fixes the Linux permissions that qFlipper needs too. |
 | **Android dev** | For people who make Android apps: build, logs, app inspector and device tools. [More below](#android-dev). |
 
 <p>

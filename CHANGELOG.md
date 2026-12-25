@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.37.0
+- **Your gear has a place of its own.** The Lab shows everything you own, plugged in or not, each with a button to its page. Click what you have under **What else do you have?** Things you plug in or pair are added by themselves, and **Something else…** is for anything that isn't in the list, with room for notes
+- **New page: Flipper Zero.** Its battery, firmware and microSD card at a glance, the first steps with a new one, and what it's good for in plain words. If Linux won't let you talk to it, one button fixes that (qFlipper needs it too)
+
 ## 3.36.1
 - Fixed **Update now** going round in circles: if you once installed a test version, it kept installing that same one and kept saying there's an update. Updating always gets the newest release now, and still never touches changes of your own
 
