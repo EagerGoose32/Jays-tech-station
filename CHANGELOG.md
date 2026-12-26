@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.2
+- Fixed: **"Sync to stick" could delete every ISO on your toolkit stick.** With "Also delete ISOs from the stick that aren't in the library" ticked and your ISO folder missing (its drive unplugged, say), everything looked like it wasn't in the library. If the folder is missing or empty, nothing is changed now, and it says why
+- **It asks before it deletes**, with the names. New ISOs are copied first, so if a copy fails, nothing is deleted
+- Fixed: one ISO that couldn't be read hid the ones after it, and those could be deleted from the stick too
+- The Toolkit stick page also opens when your ISO folder is on a drive that's unplugged
+
 ## 3.56.1
 - Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
 - Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one

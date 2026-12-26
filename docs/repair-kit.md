@@ -50,6 +50,10 @@ Toolkit stick → *Check for newer versions*. For Linux Mint, Ubuntu (LTS) and S
 the new version from the official site and only keeps it if its SHA-256 matches the published checksum.
 Then press *Sync to stick*. Other tools: *Where to download tools*.
 
+Syncing only adds to the stick, unless you tick *Also delete ISOs from the stick that aren't in the
+library*. Then it shows which ones and asks first. If your ISO folder is empty or can't be found (its drive
+is unplugged), nothing on the stick is touched.
+
 ## Data transfer
 
 Plug the old drive in by USB, pick its `Users/Name` folder (Tech Station offers to remount it
