@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.53.1
+- **No shockumentaries on the TV channels any more.** Movies in a folder called that (or shock docs, Mondo, snuff, however you spell it) and the well-known series stay off Late Night, Movies and every other channel. Nothing happens to the files, and they're still with your movies in Tech Station and in Kodi
+
 ## 3.53.0
 - **Subtitles on the TV, on from the start.** Hold △ to switch them off or on, or press S, or the new **Subtitles** button on the set. It remembers. If something has none, it says so when you switch them on
 - It finds more of them, and the right ones: also those that don't say their language, and `Movie.English.srt` next to the movie. The full ones go before "forced" ones, which only have the foreign bits
