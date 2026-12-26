@@ -115,6 +115,7 @@ def wifi_page(app):
             return missing_page("Wi-Fi", "The Wi-Fi Hub add-on", "In the Tech Station folder:  bash install.sh --with wifi-hub")
         win = mod.HubWindow()
         app.embeds["wifi_win"] = win
+        win.tell = app.say  # its own line for messages is at the very bottom of the page, where you'd miss it
         child = win.get_child()
         win.remove(child)
         return child

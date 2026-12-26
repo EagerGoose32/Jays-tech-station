@@ -46,6 +46,9 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .side-head { font-size: 78%; font-weight: bold; color: #9d8c8b; letter-spacing: 1px; }
 .th-side row.head:hover .side-head { color: #e5484d; }
 .card { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 14px 16px; }
+frame.card { padding: 0; }  /* Wi-Fi Hub's cards are frames, with a border of their own inside: one is enough */
+frame.card > border { border: none; }
+frame.card.active { border-color: #e5484d; }
 .h1 { font-weight: bold; font-size: 150%; }
 .hello { font-weight: bold; font-size: 190%; }
 .song { font-weight: bold; font-size: 150%; }
@@ -129,7 +132,13 @@ scale slider { background: #f4ebe6; border: none; box-shadow: none; border-radiu
 scale value { color: #b8a7a5; margin-left: 9px; }  /* clear of the knob when it's all the way up */
 levelbar trough { background: #33282c; border: none; border-radius: 4px; min-height: 8px; }
 levelbar block.filled { background: #e5484d; border-radius: 4px; }
+levelbar block { border-color: transparent; }  /* the theme draws a green or orange edge around it */
 levelbar block.empty { background: transparent; }
+levelbar.q-excellent block.filled { background: #3fb950; }  /* how good the Wi-Fi is */
+levelbar.q-good block.filled { background: #56d364; }
+levelbar.q-okay block.filled { background: #d29922; }
+levelbar.q-weak block.filled { background: #db6d28; }
+levelbar.q-rough block.filled { background: #f85149; }
 levelbar.thin trough { min-height: 4px; padding: 0; }
 levelbar.thin block { min-height: 4px; border: none; }
 levelbar.cool block.filled { background: #4fb6c9; }
@@ -142,6 +151,11 @@ expander combobox arrow { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic");
 dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #151012; color: #f4ebe6; }
 checkbutton check, radiobutton radio { background: #181114; border: 1px solid #675860; color: #ffffff; }
 checkbutton check:checked, radiobutton radio:checked { background: #c9252d; border-color: #e5484d; }
+/* our own tick and dot: the theme's are little pictures in its own color, and square boxes around round buttons look broken */
+checkbutton check { border-radius: 4px; -gtk-icon-source: none; }
+checkbutton check:checked { -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
+radiobutton radio { border-radius: 50%; -gtk-icon-source: none; }
+radiobutton radio:checked { background: #ffffff; box-shadow: inset 0 0 0 5px #c9252d; }
 scrollbar, scrollbar trough { background: transparent; border: none; }
 scrollbar slider { background: #574850; }
 tooltip, tooltip.background { background: #241b1f; color: #f4ebe6; }
