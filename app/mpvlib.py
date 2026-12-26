@@ -14,7 +14,51 @@ SIZE, FORMAT, STRIDE, PIXELS = 17, 18, 19, 20
 ENGLISH = re.compile(r"(?<![a-z])(en|eng|english)(?![a-z])", re.I)
 PARTS = re.compile(r"forced|\bsigns?\b|\bsongs?\b|commentary|karaoke", re.I)  # only a few lines of it, or somebody talking about the movie
 DEAF = re.compile(r"(?<![a-z])(sdh|cc|hi)(?![a-z])|hearing", re.I)              # [DOOR CREAKS]
+ASIDE = re.compile(r"commentary|audio descri|descriptive|\bAD\b|visually|karaoke|isolated", re.I)  # not the movie's own sound
+# What you can pick: {code: (its name, the codes files use, what a track with no code may be called)}
+LANGUAGES = {k: (name, {k, *codes.split()}, re.compile(rf"(?<![a-z])({'|'.join([*codes.split(), *names.split()])})(?![a-z])", re.I)) for k, name, codes, names in (
+    ("en", "English", "eng", "en english"), ("es", "Spanish", "spa esp", "spanish español castellano latino"), ("fr", "French", "fre fra", "french français"),
+    ("de", "German", "ger deu", "german deutsch"), ("it", "Italian", "ita", "italian italiano"), ("pt", "Portuguese", "por", "portuguese português"),
+    ("nl", "Dutch", "dut nld", "dutch nederlands"), ("pl", "Polish", "pol", "polish polski"), ("sv", "Swedish", "swe", "swedish svenska"),
+    ("ru", "Russian", "rus", "russian русский"), ("hi", "Hindi", "hin", "hindi"), ("ja", "Japanese", "jpn jap", "japanese 日本語"),
+    ("ko", "Korean", "kor", "korean 한국어"), ("zh", "Chinese", "chi zho cmn yue", "chinese mandarin cantonese 中文"))}
 _lib = None
+
+
+def _tongue(t):
+    """The language a track says it is in, or "" if it doesn't."""
+    lang = (t.get("lang") or "").lower().replace("_", "-").split("-")[0]
+    return "" if lang in ("", "und", "unk", "mis", "mul", "zxx") else lang
+
+
+def _speaks(t, want):
+    _name, codes, called = LANGUAGES[want]
+    return _tongue(t) in codes if _tongue(t) else bool(called.search(t.get("title") or ""))
+
+
+def audio(tracks, want):
+    """(the number of the track to hear, is that another language than you want?). want: one of LANGUAGES, or "" for what the file says.
+    mpv goes by what the file calls its default, and that can be any language."""
+    some = [t for t in tracks if t.get("type") == "audio"]
+    if not some or want not in LANGUAGES:
+        return None, False
+
+    def worse(i):
+        t = some[i]
+        aside = bool(t.get("visual-impaired") or ASIDE.search(t.get("title") or ""))
+        return aside, 0 if _speaks(t, want) else 2 if _tongue(t) else 1, not t.get("default"), i  # (one that doesn't say may still be it)
+    t = some[min(range(len(some)), key=worse)]
+    return t["id"], bool(_tongue(t)) and not _speaks(t, want)
+
+
+def heard_as(tracks):
+    """[(number, what to call it)] of the sound tracks, for a list to pick from."""
+    out = []
+    for k, t in enumerate((t for t in tracks if t.get("type") == "audio"), 1):
+        lang = _tongue(t)
+        name = next((n for n, codes, _c in LANGUAGES.values() if lang in codes), lang.upper())
+        out.append((t["id"], " · ".join(dict.fromkeys(x for x in (name or f"Track {k}", (t.get("title") or "").strip()) if x))))
+    return out
 
 
 def subtitles(tracks, path):
@@ -84,13 +128,15 @@ class Player:
     nth thing you asked play() for. Both come from threads of their own.
     Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
 
-    def __init__(self, width, height, picture, told, subs=False, **options):
+    def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, **options):
         self.m = lib()
         if self.m is None:
             raise OSError("libmpv isn't installed")
         locale.setlocale(locale.LC_NUMERIC, "C")  # mpv won't start without it: it reads and writes numbers with a point
         self.picture, self.told, self.closed, self.asked = picture, told, False, 0
         self.subs, self.sub, self._choice = subs, None, threading.Lock()  # do you want subtitles, and which ones does this file have
+        self.speak, self.mine = speak, dict(mine or {})  # the language you want to hear, and {file: track} where you picked one yourself
+        self.tracks, self.path, self.track, self.foreign = [], "", None, False  # foreign: this one isn't in your language, so it gets subtitles
         self.h = C.c_void_p(self.m.mpv_create())
         if not self.h:
             raise OSError("mpv didn't start")
@@ -163,25 +209,53 @@ class Player:
             self.m.mpv_free(at)
 
     def _choose(self):
-        """Before its first picture: which subtitles."""
+        """Before its first picture: which sound, and which subtitles."""
+        path = self._get("path")
         try:
-            which = subtitles(json.loads(self._get("track-list") or "[]"), self._get("path"))
+            tracks = json.loads(self._get("track-list") or "[]")
+            which = subtitles(tracks, path)
         except (ValueError, KeyError, TypeError) as e:  # (it plays without them)
-            print("tv: subtitles:", e)
-            which = None
+            print("tv: tracks:", e)
+            tracks, which = [], None
         with self._choice:
-            self.sub = which
+            self.tracks, self.path, self.sub = tracks, path, which
+            self.track = next((t["id"] for t in tracks if t.get("type") == "audio" and t.get("selected")), None)
+            self._pick_audio()
             self._show_subs()
 
+    def _pick_audio(self):
+        which, self.foreign = audio(self.tracks, self.speak)
+        if self.mine.get(self.path) in [n for n, _name in heard_as(self.tracks)]:
+            which, self.foreign = self.mine[self.path], False
+        self.foreign = self.foreign and self.speak == "en"  # (the subtitles we look for are English)
+        if which is not None and which != self.track:
+            self.track = which
+            self.put("aid", which)
+
     def _show_subs(self):
-        self.put("sid", self.sub if self.subs and self.sub is not None else "no")
+        self.put("sid", self.sub if (self.subs or self.foreign) and self.sub is not None else "no")
 
     # ------------------------------------------------------------ what you can ask
     def want_subs(self, on):
         """Now, and for whatever comes next."""
         with self._choice:
-            self.subs = on
+            self.subs, self.foreign = on, False
             self._show_subs()
+
+    def want_audio(self, speak):
+        """Another language, now and for whatever comes next."""
+        with self._choice:
+            self.speak = speak
+            self._pick_audio()
+            self._show_subs()
+
+    def hear(self, track):
+        """This track of what's on now, because you say so. Returns its file."""
+        with self._choice:
+            self.mine[self.path], self.track, self.foreign = track, track, False
+            self.put("aid", track)
+            self._show_subs()
+            return self.path
 
     def take(self, into):
         """The newest picture, into a buffer of ours."""
@@ -200,6 +274,7 @@ class Player:
         """at: how far in, 0 to 1. Returns its number, for told()."""
         self.put("start", f"{at * 100:.3f}%" if at > 0 else "none")
         self.put("pause", "no")
+        self.put("aid", "auto")  # (or it looks for the number the last one had)
         self.do("loadfile", path)
         self.asked += 1
         return self.asked
