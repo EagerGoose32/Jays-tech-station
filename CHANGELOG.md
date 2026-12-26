@@ -7,6 +7,12 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - Every channel can be switched off, also Cartoons, Comedy, Movies, Late Night and the ones your biggest shows get by themselves. What's on the other channels doesn't change
 - Dramas are on the channels you add. On the ones that are there by themselves they still aren't. Shockumentaries aren't on any
 
+## 3.54.1
+- Fixed: **a backup could say "Backed up" when the drive had filled up halfway.** Same when the drive switched to read-only or dropped out. Now it says what went wrong, and "Last backup" stays at the last one that really finished
+- **A backup that didn't finish cleans up after itself.** What it had copied stayed behind on the drive, hidden, and could leave too little room for the next one
+- One file that can't be read still doesn't stop the rest. But if your own drive has read errors, it says so, and keeps all your old versions
+- Removing old versions no longer freezes the window
+
 ## 3.54.0
 - **The TV speaks English now, also when a file starts with another language.** It took whatever the file calls its default. It skips commentary, and it's the same for channels you watch in Kodi. If there's no English in it you get the original, and on the TV tab the English subtitles that come with it, also if you have them off
 - **TV setup**: pick another language, or whatever the file says. If a file has its tracks mixed up, pick the right one there while it's on, and it's kept for that file. It's the new **Setup** button on the set, holding □ in the guide, O on a keyboard, or **Settings → TV setup**
