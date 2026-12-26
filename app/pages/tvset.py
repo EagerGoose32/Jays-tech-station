@@ -17,7 +17,10 @@ import weather
 from pages.watchbox import quiet_music
 
 NOISE = "av://lavfi:anoisesrc=color=white:amplitude=0.022"  # what an empty channel sounds like
-LOUD = "lavfi=[dynaudnorm=f=300:g=9:p=0.7:m=6]"             # one show isn't twice as loud as the next
+LOUD = "lavfi=[aformat=channel_layouts=stereo,dynaudnorm=f=300:g=9:p=0.7:m=6]"  # one show isn't twice as loud as the next. (Stereo first, or it could clip)
+# Everything leaves as the same plain stereo, through PulseAudio's door (PipeWire has one too). Straight into PipeWire, stereo was silent on a PC with
+# JamesDSP and Bluetooth headphones, and only mono came through. The comma: or else whatever mpv finds
+SOUND = {"ao": "pulse,", "audio_channels": "stereo", "audio_format": "float", "audio_samplerate": 48000}
 CC = {"sub_font": "DejaVu Sans Mono", "sub_font_size": 40, "sub_ass_override": "force", "sub_color": "#FFFFFF", "sub_back_color": "#FF000000",
       "sub_border_size": 0, "sub_shadow_offset": 3, "sub_margin_y": 40}
 SNOW, STEP = 55, 25          # ms between two pictures of snow, and of the picture opening
@@ -111,7 +114,7 @@ class TvPage(ui.Page):
         self._stay_awake(True)
         threading.Thread(target=quiet_music, daemon=True).start()
         try:
-            self.player = mpvlib.Player(tube.W, tube.H, self._picture, self._told, volume=self.level, sid="auto" if self.cc else "no", slang="en,eng", **CC)
+            self.player = mpvlib.Player(tube.W, tube.H, self._picture, self._told, volume=self.level, sid="auto" if self.cc else "no", slang="en,eng", **SOUND, **CC)
         except OSError as e:
             print("tv:", e)
             return self._nothing("One thing is missing. In a terminal: sudo apt install libmpv2")

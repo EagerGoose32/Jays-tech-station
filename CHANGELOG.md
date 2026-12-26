@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.52.1
+- Fixed: **on some PCs the TV only had sound on channels in mono,** and the static. Stereo and surround were silent there. Everything goes out as plain stereo now, by another way that does work
+
 ## 3.52.0
 - **A TV tab, with a TV from around 2003 in it.** It plays your channels in its own tube, without Kodi: static when you flip, big green letters, a cable box with the channel on it. Shows from back then fill the screen, movies get their black bars. It's next to Media, and shows up by itself if you have a Kodi library
 - **The controller is the remote.** Up and down (or L1 and R1) flip channels, left and right are the volume, △ goes back to the last channel. □ says what this is, and holding it starts it from the beginning. ○ twice switches it off

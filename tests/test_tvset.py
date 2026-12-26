@@ -25,7 +25,8 @@ if T.SCREEN:
 class Fake:
     """mpv that says what you tell it to."""
 
-    def __init__(self, _w, _h, _picture, told, **_options):
+    def __init__(self, _w, _h, _picture, told, **options):
+        self.options = options
         self.told, self.asked, self.did, self.files = told, 0, [], []
 
     def play(self, path, at=0.0):
@@ -85,6 +86,7 @@ class Set(V.Home):
         self.assertFalse(p.remote("up") or p.remote("back"))  # off: those are for getting around
         mpv = self.on()
         self.assertEqual((p.n, p._awake, len(mpv.files)), (4, 7, 1))
+        self.assertEqual((mpv.options["ao"], mpv.options["audio_channels"], mpv.options["audio_format"]), ("pulse,", "stereo", "float"))  # see SOUND
         self.assertAlmostEqual(mpv.files[0][1], tv.far(tv.guide(self.lib)[0]), delta=0.01)
         p.remote("back")
         self.assertTrue(p.on and p.words.startswith("PRESS"))
