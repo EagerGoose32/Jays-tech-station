@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -100,7 +101,14 @@ frame.card.active > border { border: 2px solid #e5484d; }
 .q-rough     { color: #f85149; font-weight: 700; }
 .q-none      { font-weight: 700; opacity: 0.6; }
 .mono { font-family: monospace; }
+frame.card levelbar block { border-color: transparent; }
+frame.card levelbar.q-excellent block.filled { background: #3fb950; }
+frame.card levelbar.q-good block.filled { background: #56d364; }
+frame.card levelbar.q-okay block.filled { background: #d29922; }
+frame.card levelbar.q-weak block.filled { background: #db6d28; }
+frame.card levelbar.q-rough block.filled { background: #f85149; }
 """
+OLD_SCAN = 120  # seconds. Open the page after that, and it scans again
 Q_CLASSES = ("q-excellent", "q-good", "q-okay", "q-weak", "q-rough", "q-none")
 
 
@@ -163,10 +171,10 @@ class AdapterCard(Gtk.Frame):
         box.pack_end(self.btn, False, False, 0)
 
     def _set_quality(self, text, css):
-        ctx = self.qual.get_style_context()
-        for c in Q_CLASSES:
-            ctx.remove_class(c)
-        ctx.add_class(css)
+        for ctx in (self.qual.get_style_context(), self.bar.get_style_context()):
+            for c in Q_CLASSES:
+                ctx.remove_class(c)
+            ctx.add_class(css)
         self.qual.set_text(text)
 
     def _clear(self):
@@ -236,9 +244,14 @@ class HubWindow(Gtk.Window):
         self.set_default_size(860, 720)
         self.set_icon_name("network-wireless")
         self.busy = False
+        self.tell = None          # Tech Station sets this: its own line for messages, which is always in view
         self.aps = []
-        self.active_iface = None
-        self.active_ssid = None
+        self.active_iface = self.active_ssid = self.active_bssid = None
+        self.scan_iface = None    # what to scan with
+        self.scanning = self.scan_again = False
+        self.scan_net = None      # the (card, network) the list below belongs to
+        self.scanned_at = None    # never
+        self.looking = False
         self.lock_warned = False
 
         provider = Gtk.CssProvider()
@@ -256,6 +269,7 @@ class HubWindow(Gtk.Window):
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(outer)
+        self.content = outer  # Tech Station takes this out of the window and puts it on a page of its own
 
         self.infobar = Gtk.InfoBar(message_type=Gtk.MessageType.WARNING)
         self.info_label = Gtk.Label(xalign=0)
@@ -311,7 +325,7 @@ class HubWindow(Gtk.Window):
                                 "won't connect through the other until you re-pair them there."),
                       False, False, 0)
         root.pack_start(bt_frame, False, False, 0)
-        self._bt_reverting = False
+        self._bt_reverting = self._bt_asking = False
         self.bt_devices = []
         self.bt_state = {}
 
@@ -333,13 +347,16 @@ class HubWindow(Gtk.Window):
         top.pack_end(self.scan_btn, False, False, 0)
         top.pack_end(self.only_mine, False, False, 0)
         nb.pack_start(top, False, False, 0)
+        self.scan_note = dim_label()  # how the scan went, right where you're looking
+        self.scan_note.set_line_wrap(True)
+        nb.pack_start(self.scan_note, False, False, 0)
         self.ap_list = Gtk.ListBox()
         self.ap_list.set_selection_mode(Gtk.SelectionMode.NONE)
         sw = Gtk.ScrolledWindow()
         sw.set_min_content_height(160)
         sw.add(self.ap_list)
         nb.pack_start(sw, True, True, 0)
-        nb.pack_start(dim_label("● = the access point you're on. Move the USB adapter around and watch "
+        nb.pack_start(dim_label("● = the access point you're on. Move around (or just the USB adapter) and watch "
                                 "the dBm number above update live — closer to 0 is better."),
                       False, False, 0)
         root.pack_start(nb_frame, False, False, 0)
@@ -381,9 +398,8 @@ class HubWindow(Gtk.Window):
         root.pack_start(self.status, False, False, 0)
 
         self.connect("destroy", Gtk.main_quit)
-        self.refresh()
-        GLib.timeout_add(1500, self.refresh)
-        GLib.timeout_add(800, self._first_scan)
+        outer.connect("map", lambda *_: self._opened())
+        GLib.timeout_add(1500, self._tick)
 
     # ---------------------------------------------------------- bits
     @staticmethod
@@ -401,7 +417,14 @@ class HubWindow(Gtk.Window):
 
     def set_status(self, msg):
         self.status.set_text(msg)
+        if self.tell:
+            self.tell(msg)
         return False
+
+    def top_window(self):
+        """The window you're really looking at: Tech Station's, if that's where this is."""
+        top = self.content.get_toplevel()
+        return top if isinstance(top, Gtk.Window) else self
 
     def show_warning(self, msg):
         self.info_label.set_text(msg)
@@ -409,25 +432,67 @@ class HubWindow(Gtk.Window):
         self.infobar.show()
 
     # ---------------------------------------------------------- live refresh
+    def _opened(self):
+        if self.scanned_at is not None and time.monotonic() - self.scanned_at > OLD_SCAN:
+            self.scan_net = None  # what the list says is from a while ago
+        self.refresh()
+
+    def _tick(self):
+        if self.content.get_mapped():  # nobody's looking? Then leave the radios and the PC alone
+            self.refresh()
+        return True
+
     def refresh(self):
+        """Asks around in the background: a slow answer shouldn't freeze the window."""
+        if self.looking:
+            return
+        self.looking = True
+
+        def work():
+            try:
+                seen = self.look()
+            except Exception as e:  # noqa: BLE001
+                print("wifi-hub:", e)
+                seen = None
+            GLib.idle_add(self._looked, seen)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def look():
         cfg = core.load_config()
         dev = core.detect(cfg)
-        states = core.device_states()
+        return {"dev": dev, "states": core.device_states(), "bt": core.bt_detect(cfg), "bluez": core.bluez_info(),
+                "links": {r: core.link_info(dev[r]) if dev.get(r) else {"connected": False} for r in core.ROLES}}
+
+    def _looked(self, seen):
+        self.looking = False
+        if seen:
+            self.show_seen(seen)
+        return False
+
+    def show_seen(self, seen):
+        cfg, dev, states = core.load_config(), seen["dev"], seen["states"]
         on = []
-        self.active_iface, self.active_ssid = None, None
+        was = self.active_iface, self.active_ssid, self.active_bssid
+        self.active_iface = self.active_ssid = self.active_bssid = None
         for role in core.ROLES:
             iface = dev.get(role)
             st = states.get(iface, {}) if iface else {}
-            link = core.link_info(iface) if iface else {"connected": False}
+            link = seen["links"][role]
             connected = self.cards[role].update(iface, st, link, cfg["preferred"] == role,
                                                 self.busy, bool(states))
             if connected:
                 on.append(f"{core.ROLE_LABEL[role]} ({link.get('signal')} dBm)")
                 if self.active_iface is None:
-                    self.active_iface, self.active_ssid = iface, link.get("ssid")
+                    self.active_iface, self.active_ssid, self.active_bssid = iface, link.get("ssid"), link.get("bssid")
         self.hb.props.subtitle = ("On " + " + ".join(on)) if on else "Not connected"
+        self.scan_iface = core.scan_iface(dev, states, self.active_iface)
 
-        self.refresh_bt(cfg)
+        self.show_bt(cfg, seen["bt"], *seen["bluez"])
+        self.follow_network()
+        if was != (self.active_iface, self.active_ssid, self.active_bssid):
+            self.populate_aps()  # the ● moves along when you do
 
         running = core.watcher_running()
         self.watch_label.set_text("Watcher: running ✓" if running else "Watcher: not running")
@@ -443,35 +508,47 @@ class HubWindow(Gtk.Window):
         return True
 
     # ---------------------------------------------------------- bluetooth
-    def refresh_bt(self, cfg):
-        b = core.bt_detect(cfg)
-        adapters, devices = core.bluez_info()
+    def show_bt(self, cfg, b, adapters, devices):
+        """adapters is None if the Bluetooth service didn't answer. Then we say so, instead of "off" and "nothing"."""
         self.bt_state, self.bt_devices = b, devices
         for role in core.ROLES:
             c = b[role]
-            lbl = self.bt_rows[role]
             name = f"<b>{core.ROLE_SHORT[role]} Bluetooth</b>"
             if not c:
-                lbl.set_markup(f"{name}  ·  <i>not found</i>")
+                self.bt_row(role, f"{name}  ·  <i>not found</i>")
                 continue
-            addr = adapters.get(c["hci"], {}).get("address") or "?"
+            a = (adapters or {}).get(c["hci"])
             if c["hard"]:
                 state = "<span foreground='#f85149'>hard-blocked</span>"
             elif c["soft"]:
                 state = "<span foreground='#db6d28'>off</span>"
-            elif adapters.get(c["hci"], {}).get("powered"):
+            elif adapters is None:
+                state = "<span foreground='#d29922'>can't tell: the Bluetooth service isn't answering</span>"
+            elif a is None:
+                state = "starting up…"
+            elif a["powered"]:
                 state = "<span foreground='#3fb950'>on</span>"
             else:
-                state = "unblocked, powered off"
-            paired = core.paired_on(c["hci"], devices)
-            if paired:
-                names = ", ".join(GLib.markup_escape_text(d["name"]) + (" 🔗" if d["connected"] else "")
-                                  for d in paired)
-                plist = f"\n    paired: {names}"
-            else:
-                plist = "\n    paired: <i>nothing</i>"
-            lbl.set_markup(f"{name}  ·  {c['hci']}  ·  {addr}  ·  {state}{plist}")
+                state = "<span foreground='#db6d28'>switched off</span>"
+            line = "  ·  ".join([name, c["hci"]] + ([a["address"]] if a and a["address"] else []) + [state])
+            if adapters is not None:
+                names = ", ".join(GLib.markup_escape_text(d["name"]) + (" <span foreground='#3fb950'>(connected)</span>"
+                                                                        if d["connected"] else "")
+                                  for d in core.paired_on(c["hci"], devices))
+                line += f"\n    paired: {names or '<i>nothing</i>'}"
+            self.bt_row(role, line)
+        # the same setting is on the Bluetooth page, and `wifi-hub --bt` changes it too
+        mode = self.bt_radios.get(cfg.get("bt_mode", "both"))
+        if mode and not mode.get_active() and not self._bt_asking:
+            self._bt_reverting = True
+            mode.set_active(True)
+            self._bt_reverting = False
         self.bt_radios_sensitive(b)
+
+    def bt_row(self, role, markup):
+        """Only if it's different, or you could never select the text to copy it."""
+        if self.bt_rows[role].get_label() != markup:
+            self.bt_rows[role].set_markup(markup)
 
     def bt_radios_sensitive(self, b):
         self.bt_radios["usb"].set_sensitive(b["usb"] is not None or self.bt_radios["usb"].get_active())
@@ -488,7 +565,8 @@ class HubWindow(Gtk.Window):
             if c and mode != "both" and role != mode:
                 losing += [d["name"] for d in core.paired_on(c["hci"], self.bt_devices)]
         if losing:
-            dlg = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
+            self._bt_asking = True
+            dlg = Gtk.MessageDialog(transient_for=self.top_window(), modal=True, message_type=Gtk.MessageType.WARNING,
                                     buttons=Gtk.ButtonsType.OK_CANCEL,
                                     text=f"Switch to {core.BT_MODE_LABEL[mode]}?")
             dlg.format_secondary_text(
@@ -496,6 +574,7 @@ class HubWindow(Gtk.Window):
                 "you re-pair them on the other one:\n\n• " + "\n• ".join(losing))
             resp = dlg.run()
             dlg.destroy()
+            self._bt_asking = False
             if resp != Gtk.ResponseType.OK:
                 self._bt_reverting = True
                 self.bt_radios[prev].set_active(True)
@@ -523,9 +602,10 @@ class HubWindow(Gtk.Window):
             return
         self.busy = True
         self.spinner.start()
-        self.set_status(f"Switching to {core.ROLE_LABEL[role]}… (Proton's kill switch may block "
+        self.set_status(f"Switching to {core.ROLE_LABEL[role]}… (a VPN's kill switch may block "
                         f"traffic for a few seconds while the VPN reconnects)")
-        self.refresh()
+        for card in self.cards.values():
+            card.btn.set_sensitive(False)
 
         def work():
             ok, msg = core.swap_to(role, remember=True,
@@ -540,55 +620,83 @@ class HubWindow(Gtk.Window):
         self.set_status(("✅ " if ok else "❌ ") + msg)
         if not ok and "locked off" in msg:
             self.show_warning(msg)
-        self.refresh()
-        if ok:
-            GLib.timeout_add(2500, lambda: (self.on_scan(), False)[1])
+        self.refresh()  # it sees that you're on another card now, and scans with that one
         return False
 
     # ---------------------------------------------------------- scanning
-    def _first_scan(self):
-        self.on_scan(rescan=False)
-        return False
+    def follow_network(self):
+        """Fills the list when you open the page, and again when you're on another network: the old list says nothing then."""
+        now = (self.active_iface, self.active_ssid)
+        if not self.scan_iface or self.busy:
+            return
+        if now != self.scan_net:
+            self.aps, self.scan_net = [], now
+            self.on_scan()
 
     def on_scan(self, rescan=True):
-        iface = self.active_iface or core.detect().get("usb")
-        if not iface:
-            self.set_status("Nothing to scan with — no adapter is connected.")
+        if self.scanning:
+            self.scan_again = True
             return
+        iface = self.scan_iface
+        if not iface:
+            self.scan_note.set_text("Nothing to scan with: no Wi-Fi card is awake.")
+            return
+        self.scanning = True
         self.scan_btn.set_sensitive(False)
         self.scan_btn.set_label("Scanning…")
+        if rescan:
+            self.scan_note.set_text("Going round all the channels. This can take 15 seconds.")
 
         def work():
-            aps, err = core.scan(iface, rescan=rescan)
+            try:
+                aps, err = core.scan(iface, rescan=rescan)
+            except Exception as e:  # noqa: BLE001  (or the button would say "Scanning…" forever)
+                aps, err = [], str(e)
             GLib.idle_add(self._scan_done, aps, err, iface)
 
         threading.Thread(target=work, daemon=True).start()
 
     def _scan_done(self, aps, err, iface):
+        self.scanning, self.scanned_at = False, time.monotonic()
         self.scan_btn.set_sensitive(True)
         self.scan_btn.set_label("Scan")
-        if err:
-            self.set_status(f"Scan on {iface} failed: {err}")
+        if self.scan_again:  # you moved to another network meanwhile
+            self.scan_again = False
+            self.on_scan()
             return False
-        self.aps = aps
+        if not err:
+            self.aps = aps
         self.populate_aps()
+        if err:
+            self.scan_note.set_text(f"The scan with {iface} didn't work: {err}")
+        elif not aps:
+            self.scan_note.set_text(f"{iface} didn't hear anything this time. Give it a few seconds and scan again.")
         return False
+
+    def on_mine(self, a):
+        """Is this the access point you're on? The live answer, if there is one, not the one from when it was scanned."""
+        return a["bssid"] == self.active_bssid if self.active_bssid else a["in_use"]
 
     def populate_aps(self):
         for child in self.ap_list.get_children():
             self.ap_list.remove(child)
         aps = self.aps
         if self.only_mine.get_active() and self.active_ssid:
-            aps = [a for a in aps if a["ssid"] == self.active_ssid]
+            aps = [a for a in aps if a["ssid"] == self.active_ssid or self.on_mine(a)]
+        if not self.scanning:
+            hidden = len(self.aps) - len(aps)
+            self.scan_note.set_text(
+                f"Found {len(self.aps)}" + (f", {hidden} of them not yours. Untick “Only my network” to see them" if hidden else "")
+                if self.aps else "")
         if not aps:
-            self.ap_list.add(dim_label("  Nothing yet — hit Scan."))
+            self.ap_list.add(dim_label("  Scanning…" if self.scanning else "  Nothing yet — hit Scan."))
         for a in aps:
-            mark = "●" if a["in_use"] else " "
+            here = self.on_mine(a)
+            mark = "●" if here else " "
             text = (f"{mark} {core.signal_bars(a['signal'])} {a['signal']:>3}%   "
                     f"ch {a['chan']:<4} {a['band']:<8} {a['bssid']}   {a['ssid']}")
             lbl = Gtk.Label(xalign=0)
-            lbl.set_markup(("<b>" if a["in_use"] else "") + GLib.markup_escape_text(text)
-                           + ("</b>" if a["in_use"] else ""))
+            lbl.set_markup(("<b>" if here else "") + GLib.markup_escape_text(text) + ("</b>" if here else ""))
             lbl.get_style_context().add_class("mono")
             lbl.set_margin_start(6)
             lbl.set_margin_top(2)
