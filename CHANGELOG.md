@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.48.0
+- **The Lab shows the Wi-Fi around you.** At the top: the network you're on, with its strength going up and down live, its band and channel. Under it the other networks in range, strongest first, with a bar in the color of the signal, and a note if one has no password. It scans by itself when you open the Lab and every minute while you're there, or press **Scan**
+
 ## 3.47.1
 - **If a USB adapter's Bluetooth goes off by itself, it comes back.** On some adapters that happens the moment a controller switches off, and nothing in Linux switched it on again. Wi-Fi Hub's watcher does now, within about 10 seconds. If it keeps happening it stops trying and tells you. A radio you switched off yourself stays off. What makes the adapter do this isn't known yet: each time goes in `~/.cache/wifi-hub/watch.log`, with what was connected
 - Fixed: **"Both on" said it worked while one of the radios was still off.** It only looked if the radio was blocked, not if it was on. Now it switches it on, checks, and says so if it doesn't work. Then the other radio stays on too, so you're not left without Bluetooth

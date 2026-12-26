@@ -23,7 +23,7 @@ Home is also a small hub for the rest of your PC: volume and brightness, night l
 Two tabs sit next to it in the title bar:
 
 - **Media**: what's playing with a big cover, albums from your own shelf, the posters of your movies and shows (from Kodi), and the players and drives you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
-- **Lab**: all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
+- **Lab**: the Wi-Fi around you with how strong each network is, and all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
 
 <p align="center">
   <img src="docs/screenshots/media.png" width="49%" alt="Media: the song with a big cover, and six albums to pick from">
