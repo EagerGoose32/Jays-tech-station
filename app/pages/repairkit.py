@@ -261,10 +261,8 @@ class RepairKitPage(ui.Page):
             j["device"] = diag.pc_name(r.get("machine", {}))
         jobs.save_job(j)
         jobs.log(j["id"], f"Diagnostics attached ({which})")
-        note = ""
-        if any(diag.bitlocker(r)[1:]) and not j.get("encryption"):
-            note = f" BitLocker {diag.bitlocker_text(r)}, before you touch drives or the BIOS."
-        self.status(f"Attached to {jobs.number(j['id'])} as the '{which}' run.{note}")
+        note = " " + diag.bitlocker_warning(r) if not j.get("encryption") else ""
+        self.status(f"Attached to {jobs.number(j['id'])} as the '{which}' run.{note}".strip())
 
     # ------------------------------------------------------------ ISO updates
     def check_updates(self):

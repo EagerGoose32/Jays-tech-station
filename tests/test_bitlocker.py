@@ -199,7 +199,7 @@ class Pages(unittest.TestCase):
 
     def test_the_job_says_check_by_hand(self):
         page = self.attach(win())
-        self.assertIn("check by hand", self.said[0])
+        self.assertIn("Check by hand", self.said[0])
         self.assertIn("couldn't tell", page.banner.get_text())
         page.e["encryption"].set_active_id("none")  # you looked yourself
         self.assertEqual(page.banner.get_text(), "")

@@ -111,6 +111,15 @@ def bitlocker_text(r):
     return "; ".join(bits) or "off"
 
 
+def bitlocker_warning(r):
+    """What to check by hand, as a sentence. Empty when the report is clear."""
+    _on, paused, unsure = bitlocker(r)
+    bits = [f"BitLocker is paused or not finished on {', '.join(paused)}, and can lock again by itself."] if paused else []
+    if unsure:
+        bits.append(f"The diagnostics couldn't tell if BitLocker is on for {', '.join(unsure)}.")
+    return " ".join(bits + ["Check by hand before you touch drives or the BIOS."]) if bits else ""
+
+
 # ------------------------------------------------------------------ report sections
 def section_html(r):
     """The 'Hardware check' section of a job report."""
