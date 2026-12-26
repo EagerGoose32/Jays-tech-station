@@ -218,6 +218,19 @@ def save_job(j):
         return jid
 
 
+def change_job(jid, changes):
+    """Write only these fields and leave the rest as it is now (a job read earlier may be out of date).
+    Returns the job, or None if it's gone."""
+    with _lock:
+        j = job(jid)
+        if not j:
+            return None
+        if "items" not in changes:
+            del j["items"]  # not touched, so not written again
+        save_job(dict(j, **changes))
+        return job(jid)
+
+
 def log(jid, what):
     with _lock, connect() as c:
         c.execute("INSERT INTO events(job_id, at, what) VALUES(?,?,?)", (jid, now(), what))
