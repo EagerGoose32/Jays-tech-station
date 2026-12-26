@@ -23,7 +23,7 @@ Home is also a small hub for the rest of your PC: volume and brightness, night l
 A few tabs sit next to it in the title bar:
 
 - **Media**: what's playing with a big cover, albums from your own shelf, the posters of your movies and shows (from Kodi), and the players and drives you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
-- **TV**: a TV from around 2003, with channels made of your own shows and movies (from Kodi). Something is always on, so you land in the middle of it. With static, a guide, a sleep timer, and your controller as the remote.
+- **TV**: a TV from around 2003, with channels made of your own shows and movies (from Kodi). Something is always on, so you land in the middle of it. With static, a guide, subtitles, a sleep timer, and your controller as the remote.
 - **Lab**: the Wi-Fi around you with how strong each network is, and all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
 - **Ask** (only if you want it): ask Claude about your PC or an error. It runs [Claude Code](https://code.claude.com/docs/en/setup), Anthropic's program, which you install and sign in to yourself. It can answer and search the web, but not open your files or run anything. It only gets what you type and attach, and you can look at that first. Tech Station isn't made or endorsed by Anthropic.
 

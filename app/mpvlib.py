@@ -1,14 +1,39 @@
 """mpv inside our own window: it plays the file and the sound, and hands us each picture as pixels. Talks to libmpv, which comes with a
 package of its own (libmpv2). No GTK in here."""
 import ctypes as C
+import json
 import locale
+import os
+import re
 import threading
 
 LIBS = ("libmpv.so.2", "libmpv.so.1")
-STRING, SHUTDOWN, START_FILE, END_FILE, PLAYING = 1, 1, 6, 7, 21  # what mpv calls these numbers
+STRING, SHUTDOWN, START_FILE, END_FILE, LOADED, PLAYING = 1, 1, 6, 7, 8, 21  # what mpv calls these numbers
 EOF, ERROR = 0, 4
 SIZE, FORMAT, STRIDE, PIXELS = 17, 18, 19, 20
+ENGLISH = re.compile(r"(?<![a-z])(en|eng|english)(?![a-z])", re.I)
+PARTS = re.compile(r"forced|\bsigns?\b|\bsongs?\b|commentary|karaoke", re.I)  # only a few lines of it, or somebody talking about the movie
+DEAF = re.compile(r"(?<![a-z])(sdh|cc|hi)(?![a-z])|hearing", re.I)              # [DOOR CREAKS]
 _lib = None
+
+
+def subtitles(tracks, path):
+    """The number of the subtitles to show, or None. mpv's own choice skips those that don't say their language, and takes "forced" ones (only
+    the lines in Klingon) over all of it. tracks: mpv's track-list."""
+    stem, best = os.path.splitext(os.path.basename(path))[0], []
+    for i, t in enumerate(t for t in tracks if t.get("type") == "sub"):
+        name, lang = t.get("title") or "", (t.get("lang") or "").lower()
+        if t.get("external"):  # a file next to it. Not the one of episode 10 for episode 1
+            file = os.path.basename(t.get("external-filename") or "")
+            if not file.startswith(stem + "."):
+                continue
+            name = file[len(stem):]
+        known = lang not in ("", "und", "unk", "mis", "zxx")
+        english = lang.split("-")[0] in ("en", "eng") or bool(ENGLISH.search(name))
+        if known and not english:
+            continue
+        best.append((bool(t.get("forced") or PARTS.search(name)), not english, bool(t.get("hearing-impaired") or DEAF.search(name)), not t.get("default"), i, t["id"]))
+    return min(best)[-1] if best else None
 
 
 class _Param(C.Structure):
@@ -40,6 +65,7 @@ def lib():
             m.mpv_wait_event.argtypes = [C.c_void_p, C.c_double]
             for f, args in (("mpv_initialize", [C.c_void_p]), ("mpv_set_option_string", [C.c_void_p, C.c_char_p, C.c_char_p]),
                             ("mpv_command_async", [C.c_void_p, C.c_uint64, C.POINTER(C.c_char_p)]), ("mpv_wakeup", [C.c_void_p]),
+                            ("mpv_get_property_string", [C.c_void_p, C.c_char_p]), ("mpv_free", [C.c_void_p]),
                             ("mpv_set_property_async", [C.c_void_p, C.c_uint64, C.c_char_p, C.c_int, C.c_void_p]), ("mpv_terminate_destroy", [C.c_void_p]),
                             ("mpv_render_context_create", [C.POINTER(C.c_void_p), C.c_void_p, C.POINTER(_Param)]), ("mpv_render_context_free", [C.c_void_p]),
                             ("mpv_render_context_set_update_callback", [C.c_void_p, _Update, C.c_void_p]), ("mpv_render_context_update", [C.c_void_p]),
@@ -47,6 +73,7 @@ def lib():
                 getattr(m, f).argtypes = args
             m.mpv_render_context_set_update_callback.restype = m.mpv_render_context_free.restype = m.mpv_terminate_destroy.restype = m.mpv_wakeup.restype = None
             m.mpv_render_context_update.restype = C.c_uint64
+            m.mpv_get_property_string.restype, m.mpv_free.restype = C.c_void_p, None
             _lib = m
             break
     return _lib
@@ -57,17 +84,19 @@ class Player:
     nth thing you asked play() for. Both come from threads of their own.
     Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
 
-    def __init__(self, width, height, picture, told, **options):
+    def __init__(self, width, height, picture, told, subs=False, **options):
         self.m = lib()
         if self.m is None:
             raise OSError("libmpv isn't installed")
         locale.setlocale(locale.LC_NUMERIC, "C")  # mpv won't start without it: it reads and writes numbers with a point
         self.picture, self.told, self.closed, self.asked = picture, told, False, 0
+        self.subs, self.sub, self._choice = subs, None, threading.Lock()  # do you want subtitles, and which ones does this file have
         self.h = C.c_void_p(self.m.mpv_create())
         if not self.h:
             raise OSError("mpv didn't start")
         for k, v in {"vo": "libmpv", "config": "no", "terminal": "no", "input-default-bindings": "no", "osc": "no", "osd-level": "0", "idle": "yes",
-                     "ytdl": "no", "load-scripts": "no", "hwdec": "auto-copy-safe", "audio-client-name": "Tech Station TV", **options}.items():
+                     "ytdl": "no", "load-scripts": "no", "hwdec": "auto-copy-safe", "sid": "no", "sub-auto": "fuzzy",
+                     "audio-client-name": "Tech Station TV", **options}.items():
             self.m.mpv_set_option_string(self.h, k.replace("_", "-").encode(), str(v).encode())
         if self.m.mpv_initialize(self.h) < 0:
             self.m.mpv_terminate_destroy(self.h)
@@ -114,6 +143,8 @@ class Player:
                 return
             if e.id == START_FILE:
                 n = C.cast(e.data, C.POINTER(C.c_int64)).contents.value  # (mpv counts them too)
+            elif e.id == LOADED:
+                self._choose()
             elif e.id == PLAYING:
                 self.told("playing", n)
             elif e.id == END_FILE:
@@ -121,7 +152,37 @@ class Player:
                 if end.reason in (EOF, ERROR):  # (or it made room for the next one)
                     self.told("over" if end.reason == EOF else "bad", end.entry)
 
+    def _get(self, name):
+        """Waits for mpv, so only on the thread that listens."""
+        at = self.m.mpv_get_property_string(self.h, name.encode())
+        if not at:
+            return ""
+        try:
+            return C.string_at(at).decode(errors="replace")
+        finally:
+            self.m.mpv_free(at)
+
+    def _choose(self):
+        """Before its first picture: which subtitles."""
+        try:
+            which = subtitles(json.loads(self._get("track-list") or "[]"), self._get("path"))
+        except (ValueError, KeyError, TypeError) as e:  # (it plays without them)
+            print("tv: subtitles:", e)
+            which = None
+        with self._choice:
+            self.sub = which
+            self._show_subs()
+
+    def _show_subs(self):
+        self.put("sid", self.sub if self.subs and self.sub is not None else "no")
+
     # ------------------------------------------------------------ what you can ask
+    def want_subs(self, on):
+        """Now, and for whatever comes next."""
+        with self._choice:
+            self.subs = on
+            self._show_subs()
+
     def take(self, into):
         """The newest picture, into a buffer of ours."""
         with self._lock:

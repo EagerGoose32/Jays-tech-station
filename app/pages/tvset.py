@@ -38,7 +38,8 @@ class TvPage(ui.Page):
     id = "tv"
     title = "TV"
     icon = "video-display"
-    HOLD = 600                    # ms: this long on □ starts it over (padnav.py)
+    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles (padnav.py)
+    HELD = ("west", "north")
 
     def __init__(self, app):
         super().__init__(app)
@@ -54,7 +55,7 @@ class TvPage(ui.Page):
         self.mode = "snow"                # what the tube shows: "snow", "video" or "blue"
         self.wrong = ""                   # and why, if it's blue
         self.n, self.before, self.now = su.conf_get("tv_last", 0), None, None  # now: (its row, which one)
-        self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_cc", False))
+        self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_subtitles", True))
         self.sleep, self.sleep_at, self.pressed, self._again = 0, 0, 0, 0
         self.until, self.words = {}, ""   # {what's written on the screen: until when}
         self.guide = None                 # {"at": row, "start": time, "rows": [...]} while it's open
@@ -114,7 +115,7 @@ class TvPage(ui.Page):
         self._stay_awake(True)
         threading.Thread(target=quiet_music, daemon=True).start()
         try:
-            self.player = mpvlib.Player(tube.W, tube.H, self._picture, self._told, volume=self.level, sid="auto" if self.cc else "no", slang="en,eng", **SOUND, **CC)
+            self.player = mpvlib.Player(tube.W, tube.H, self._picture, self._told, volume=self.level, subs=self.cc, **SOUND, **CC)
         except OSError as e:
             print("tv:", e)
             return self._nothing("One thing is missing. In a terminal: sudo apt install libmpv2")
@@ -336,7 +337,9 @@ class TvPage(ui.Page):
             else:
                 self.say(f"PRESS {self._labels()[1]} AGAIN TO TURN OFF".upper())
         elif key == "north":
-            if self.before is not None:
+            if held:
+                self.captions()
+            elif self.before is not None:
                 self._to(self.before)
         elif key == "west":
             if held:
@@ -407,9 +410,16 @@ class TvPage(ui.Page):
 
     def captions(self):
         self.cc = not self.cc
-        su.conf_set("tv_cc", self.cc)
+        su.conf_set("tv_subtitles", self.cc)
         if self.player:
-            self.player.put("sid", "auto" if self.cc else "no")
+            self.player.want_subs(self.cc)
+        if self.guide:
+            pass  # (it says so there)
+        elif self.cc and self.player and self.mode == "video" and self.player.sub is None:
+            self.say("NO SUBTITLES FOR THIS ONE")
+        else:
+            self.say(f"SUBTITLES {'ON' if self.cc else 'OFF'}")
+        self._redraw(True)  # the light of its button too
 
     def _labels(self):
         nav = getattr(self.app, "nav", None)
@@ -421,21 +431,20 @@ class TvPage(ui.Page):
         if not self.on:
             return None
         if self.guide:
-            return f"{yes} Watch     {no} Close     ◀ ▶ Later     {west} Sleep     {north} Captions"
-        return f"▲ ▼ Channel     ◀ ▶ Volume     {yes} Guide     {west} Info, hold: from the start     {north} Last channel     {start} Full screen     {no} Off"
+            return f"{yes} Watch     {no} Close     ◀ ▶ Later     {west} Sleep     {north} Subtitles"
+        return f"▲ ▼ Channel     ◀ ▶ Volume     {yes} Guide     {west} Info, hold: from the start     {north} Last channel, hold: subtitles     {start} Full screen     {no} Off"
 
     def key(self, ev):
         """A key of the keyboard. True: it was for us."""
         if ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
             return False
         name = Gdk.keyval_name(ev.keyval) or ""
-        if self.on and name in ("m", "M", "c", "C"):
+        if self.on and name in ("m", "M", "c", "C", "s", "S"):
             if name in "mM":
                 self.mute = not self.mute
                 self._sound()
             else:
                 self.captions()
-                self.say("CC ON" if self.cc else "CC OFF")
             self.pressed = time.monotonic()
             return True
         if self.on and name.removeprefix("KP_").isdigit():
@@ -475,6 +484,9 @@ class TvPage(ui.Page):
             return False
         elif what == "power" or what == "tube" and not self.on:
             self.switch_off() if self.on else self.switch_on()
+        elif self.on and what == "subs":
+            self.pressed = time.monotonic()
+            self.captions()
         elif self.on and what in ("up", "down", "louder", "softer"):
             self.pressed = time.monotonic()
             self._by(1 if what == "up" else -1) if what in ("up", "down") else self.louder(4 if what == "louder" else -4)
@@ -583,7 +595,7 @@ class TvPage(ui.Page):
             yes, no, west, north = self._labels()
             rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s) for a, b, x, s in some]) for n, title, some in g["rows"]]
             tube.guide(cr, self._inside, rows, g["at"], g["start"], t, self._about(g["rows"][g["at"]][2], max(t, g["start"])),
-                       [(yes, "WATCH"), (west, f"SLEEP {self.sleep or 'OFF'}"), (north, f"CC {'ON' if self.cc else 'OFF'}"), (no, "CLOSE")], weather.fahrenheit())
+                       [(yes, "WATCH"), (west, f"SLEEP {self.sleep or 'OFF'}"), (north, f"SUBS {'ON' if self.cc else 'OFF'}"), (no, "CLOSE")], weather.fahrenheit())
         else:
             self._inside(cr)
             if "number" in self.until:
@@ -628,7 +640,7 @@ class TvPage(ui.Page):
         x, y, w, h = s.tube
         clip = cr.clip_extents()
         if not (clip[0] >= x - 1 and clip[1] >= y - 1 and clip[2] <= x + w + 3 and clip[3] <= y + h + 3):  # more than the picture changed
-            tube.lights(cr, s, self.on, str(self.n) if self.on else tube.clock(time.time(), weather.fahrenheit()))
+            tube.lights(cr, s, self.on, str(self.n) if self.on else tube.clock(time.time(), weather.fahrenheit()), self.cc)
             if not self.on and self.area.has_visible_focus():
                 tube.ring(cr, s)
         cr.save()

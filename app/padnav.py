@@ -127,7 +127,7 @@ class Nav:
         self.way, self._again, self._tick, self._check = None, 0, 0, 0
         self.seen = None          # the last dialog we put the ring in
         self.glide = None         # the ring that floats above the window (glide.py), if it has one
-        self._hold = 0            # □ is down on the TV
+        self._hold = None         # (its timer, which one): □ or △ is down on the TV
         self.away = 0             # how many checks in a row nothing of ours was in front
 
     def attach(self, win):
@@ -259,11 +259,11 @@ class Nav:
         if not down:
             if key == self.way:
                 self._stop_moving()
-            elif key == "west" and self._hold:
-                GLib.source_remove(self._hold)
-                self._hold = 0
+            elif self._hold and key == self._hold[1]:
+                GLib.source_remove(self._hold[0])
+                self._hold = None
                 if self._tv():
-                    self._tv().remote("west")
+                    self._tv().remote(key)
             return
         if self.front() is None:  # another program's turn
             return
@@ -271,8 +271,8 @@ class Nav:
         tv = self._tv()
         if tv and key not in TABS:  # it's on: the pad is the remote, from the first press
             self.on, self.pad = True, pad
-            if key == "west":  # a tap or a hold
-                self._hold = self._hold or GLib.timeout_add(tv.HOLD, self._held_down)
+            if key in tv.HELD:  # a tap or a hold
+                self._hold = self._hold or (GLib.timeout_add(tv.HOLD, self._held_down), key)
                 return
         if not self.on:  # the first press only shows you where you are
             self.on, self.pad = True, pad
@@ -299,9 +299,9 @@ class Nav:
         GLib.idle_add(lambda: (fn(), False)[1], priority=GLib.PRIORITY_HIGH_IDLE)
 
     def _held_down(self):
-        self._hold = 0
+        key, self._hold = self._hold[1], None
         if self._tv():
-            self._tv().remote("west", held=True)
+            self._tv().remote(key, held=True)
         return False
 
     def _repeat(self):

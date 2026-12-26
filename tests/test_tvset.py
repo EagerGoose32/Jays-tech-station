@@ -27,7 +27,7 @@ class Fake:
 
     def __init__(self, _w, _h, _picture, told, **options):
         self.options = options
-        self.told, self.asked, self.did, self.files = told, 0, [], []
+        self.told, self.asked, self.did, self.files, self.sub = told, 0, [], [], 1
 
     def play(self, path, at=0.0):
         self.asked += 1
@@ -39,6 +39,9 @@ class Fake:
 
     def put(self, name, value):
         self.did.append((name, value))
+
+    def want_subs(self, on):
+        self.did.append(("subs", on))
 
     def take(self, _into):
         pass
@@ -142,7 +145,7 @@ class Set(V.Home):
         p.compose()
         p.remote("west")
         p.remote("north")
-        self.assertEqual((p.sleep, p.cc, self.store["tv_cc"]), (30, True, True))
+        self.assertEqual((p.sleep, p.cc, self.store["tv_subtitles"]), (30, False, False))
         p.remote("down")
         p.remote("down")
         p.remote("open")
@@ -151,6 +154,36 @@ class Set(V.Home):
         p.remote("open")
         p.remote("back")
         self.assertTrue(p.on and not p.guide and "message" not in p.until)
+
+    def test_subtitles(self):
+        p, mpv = self.p, self.on()
+        self.assertTrue(p.cc and mpv.options["subs"])    # on, unless you say no
+        p.remote("north", held=True)
+        self.assertEqual((p.cc, p.words, mpv.did[-1], p.n), (False, "SUBTITLES OFF", ("subs", False), 4))
+        x, y, w, h = p._form().keys["subs"]
+        p._click(None, types.SimpleNamespace(x=x + w / 2, y=y + h / 2, type=Gdk.EventType.BUTTON_PRESS, button=1))
+        self.assertEqual((p.cc, p.words, self.store["tv_subtitles"]), (True, "SUBTITLES ON", True))
+        mpv.sub = None
+        p.captions()
+        p.captions()
+        self.assertEqual(p.words, "NO SUBTITLES FOR THIS ONE")
+        p.captions()
+        p.switch_off()
+        self.assertFalse(self.on().options["subs"])      # and it remembers
+
+    def test_a_tap_or_a_hold(self):
+        import padnav
+        did = []
+        tv_ = types.SimpleNamespace(HOLD=40, HELD=self.p.HELD, remote=lambda key, held=False: did.append((key, held)))
+        nav = types.SimpleNamespace(_tv=lambda: tv_, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, on=True, pad=None, way=None)
+        nav._held_down = lambda: padnav.Nav._held_down(nav)
+        for key in ("west", "north"):
+            padnav.Nav.press(nav, key, True, None)
+            padnav.Nav.press(nav, key, False, None)
+            padnav.Nav.press(nav, key, True, None)
+            self.assertTrue(T.until(lambda: nav._hold is None))
+            padnav.Nav.press(nav, key, False, None)
+        self.assertEqual(did, [("west", False), ("west", True), ("north", False), ("north", True)])
 
     def test_it_goes_on(self):
         p, mpv = self.p, self.on()
@@ -247,6 +280,23 @@ class Drawing(unittest.TestCase):
             for _n, _name, some in tv.listing(V.library(), end - 1800, end + 3600, end - 1800):
                 self.assertTrue(all(a[1] <= b[0] + 0.001 for a, b in zip(some, some[1:])))
                 self.assertTrue(some[0][0] <= end - 1800 and some[-1][1] >= end + 3600)
+
+
+class Subtitles(unittest.TestCase):
+    def pick(self, *tracks):
+        some = [{"type": "video", "id": 1}] + [dict(type="sub", id=i + 1, **t) for i, t in enumerate(tracks)]
+        return mpvlib.subtitles(some, "/tv/Show/Show S01E01.mkv")
+
+    def test_which_ones(self):
+        file = "/tv/Show/Show S01E01"
+        for right, tracks in ((None, []), (1, [{}]), (1, [{"lang": "und"}]), (None, [{"lang": "spa", "default": True}]),
+                              (2, [{"lang": "spa", "default": True}, {"lang": "eng"}]), (2, [{}, {"lang": "en-US"}]),
+                              (2, [{"lang": "eng", "forced": True, "default": True}, {"lang": "eng"}]), (1, [{"lang": "eng", "forced": True}]),
+                              (2, [{"lang": "eng", "title": "Signs & Songs", "default": True}, {"lang": "eng", "title": "Dialogue"}]),
+                              (2, [{"lang": "eng", "title": "English SDH"}, {"lang": "eng"}]), (1, [{"lang": "eng", "title": "SDH"}]),
+                              (1, [{"external": True, "external-filename": file + ".English.srt"}]),
+                              (None, [{"external": True, "external-filename": file + "0.srt"}])):  # episode 10
+            self.assertEqual(self.pick(*tracks), right, tracks)
 
 
 @unittest.skipUnless(mpvlib.lib(), "needs libmpv")
