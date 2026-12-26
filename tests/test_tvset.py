@@ -1,6 +1,9 @@
 """python3 -m unittest discover tests   (the TV tab: its buttons, the guide, and when it gives up. mpv is a pretend one, except in the last test)"""
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import types
 import unittest
@@ -28,6 +31,7 @@ class Fake:
     def __init__(self, _w, _h, _picture, told, **options):
         self.options = options
         self.told, self.asked, self.did, self.files, self.sub = told, 0, [], [], 1
+        self.tracks, self.track, self.path, self.foreign = [], 1, "/m/a.mkv", False
 
     def play(self, path, at=0.0):
         self.asked += 1
@@ -42,6 +46,14 @@ class Fake:
 
     def want_subs(self, on):
         self.did.append(("subs", on))
+        self.foreign = False
+
+    def want_audio(self, speak):
+        self.did.append(("speak", speak))
+
+    def hear(self, track):
+        self.track = track
+        return self.path
 
     def take(self, _into):
         pass
@@ -171,6 +183,57 @@ class Set(V.Home):
         p.switch_off()
         self.assertFalse(self.on().options["subs"])      # and it remembers
 
+    def test_setup(self):
+        from pages import tvsetup
+        p, mpv = self.p, self.on()
+        self.assertEqual((mpv.options["speak"], mpv.options["mine"]), ("en", {}))
+        s = tvsetup.TvSetup(None, p)
+        self.addCleanup(s.d.destroy)
+        self.assertFalse(s.row.get_visible())          # one track: nothing to pick
+        s.speak.set_active_id("ja")
+        self.assertEqual((self.store["tv_audio"], mpv.did[-1]), ("ja", ("speak", "ja")))
+        s.speak.set_active_id(tvsetup.AS_IS)
+        self.assertEqual((self.store["tv_audio"], mpv.did[-1]), ("", ("speak", "")))
+        mpv.tracks = [{"type": "audio", "id": 1, "lang": "spa"}, {"type": "audio", "id": 2, "lang": "eng", "title": "Stereo"}]
+        s._tracks()
+        self.assertEqual([r[0] for r in s.now.get_model()], ["Spanish", "English · Stereo"])
+        s.now.set_active_id("2")
+        self.assertEqual((mpv.track, self.store["tv_tracks"]), (2, {"/m/a.mkv": 2}))
+        s.now.set_active_id("1")
+        mpv.path = "/m/b.mkv"                          # the next one started behind the window
+        s.now.set_active_id("2")
+        self.assertEqual((mpv.track, self.store["tv_tracks"]), (1, {"/m/a.mkv": 1}))
+        s.subs.set_active(False)
+        self.assertEqual((p.cc, self.store["tv_subtitles"], mpv.did[-1]), (False, False, ("subs", False)))
+
+    def test_the_ways_into_setup(self):
+        p, opened = self.p, []
+        with mock.patch.object(self.m.tvsetup, "TvSetup", lambda _win, page: opened.append(page) or mock.Mock()):
+            def came():
+                T.until(lambda: opened, 1)
+                n, opened[:] = len(opened), []
+                return n
+            self.on()
+            p.remote("open")
+            p.remote("west")
+            self.assertEqual((p.sleep, came()), (30, 0))
+            p.remote("west", held=True)                # □ held, in the guide
+            self.assertEqual((p.guide, came(), p.on), (None, 1, True))
+            ev = types.SimpleNamespace(state=0, keyval=Gdk.KEY_o)
+            self.assertTrue(p.key(ev))
+            self.assertEqual(came(), 1)
+
+    def test_subtitles_only_because_its_foreign(self):
+        self.store["tv_subtitles"] = False
+        self.p.cc = False
+        mpv = self.on()
+        mpv.foreign = True
+        self.assertTrue(self.p._subs())
+        self.p.remote("north", held=True)              # off, for this one
+        self.assertEqual((self.p._subs(), self.p.words, self.store["tv_subtitles"]), (False, "SUBTITLES OFF", False))
+        self.p.remote("north", held=True)
+        self.assertEqual((self.p._subs(), self.store["tv_subtitles"]), (True, True))
+
     def test_a_tap_or_a_hold(self):
         import padnav
         did = []
@@ -191,6 +254,7 @@ class Set(V.Home):
         nav, went = padnav.Nav(None), []
         nav.win, nav.front, nav._room = self.win, lambda: self.win, went.append
         nav._tv = lambda: self.p if self.p.on else None
+        self.addCleanup(setattr, nav, "on", False)  # (it has a last look at the ring a bit later)
 
         def press(key):
             nav.press(key, True, None)
@@ -329,8 +393,62 @@ class Subtitles(unittest.TestCase):
             self.assertEqual(self.pick(*tracks), right, tracks)
 
 
+class Audio(unittest.TestCase):
+    def test_which_one(self):
+        for right, tracks in (((None, False), []), ((1, True), [{"lang": "spa"}]), ((1, False), [{}]), ((2, False), [{"lang": "spa", "default": True}, {"lang": "eng"}]),
+                              ((2, False), [{"lang": "ita", "default": True}, {"title": "English 5.1"}]), ((2, False), [{"lang": "rus", "default": True}, {}]),
+                              ((2, False), [{"lang": "eng", "title": "Director's Commentary", "default": True}, {"lang": "en-US"}]),
+                              ((2, True), [{"lang": "eng", "title": "Commentary", "default": True}, {"lang": "jpn"}]),
+                              ((2, False), [{"lang": "eng"}, {"lang": "eng", "default": True}]), ((1, True), [{"lang": "jpn", "title": "English subs"}])):
+            some = [{"type": "video", "id": 1}] + [dict(type="audio", id=i + 1, **t) for i, t in enumerate(tracks)]
+            self.assertEqual(mpvlib.audio(some, "en"), right, tracks)
+            self.assertEqual(mpvlib.audio(some, ""), (None, False))
+        both = [{"type": "audio", "id": 1, "lang": "eng", "default": True}, {"type": "audio", "id": 2, "lang": "deu"}]
+        self.assertEqual((mpvlib.audio(both, "de"), mpvlib.audio(both, "fr")), ((2, False), (1, True)))
+        self.assertEqual(mpvlib.heard_as([*both, {"type": "audio", "id": 3}, {"type": "audio", "id": 4, "lang": "tha"}]), [(1, "English"), (2, "German"), (3, "Track 3"), (4, "THA")])
+
+
 @unittest.skipUnless(mpvlib.lib(), "needs libmpv")
 class RealMpv(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_english_comes_out(self):
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+
+        def made(name, *langs):
+            f, sound = os.path.join(top, name), [x for i in range(len(langs)) for x in ("-f", "lavfi", "-i", f"sine={300 + 300 * i}:duration=4")]
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:duration=4", *sound, *[x for i in range(len(langs) + 1) for x in ("-map", str(i))],
+                            *[x for i, k in enumerate(langs) for x in (f"-metadata:s:a:{i}", f"language={k}")], "-disposition:a:0", "default", f], check=True)
+            return f
+        three, one, news = made("three.mkv", "spa", "fre", "eng"), made("one.mkv", "spa"), []
+        p = mpvlib.Player(64, 48, lambda: None, lambda *a: news.append(a), ao="null", speak="en")
+
+        def until(ok):
+            end = time.time() + 10
+            while not ok() and time.time() < end:
+                time.sleep(0.02)
+            return ok()
+
+        def play(f):
+            n = p.play(f)
+            self.assertTrue(until(lambda: ("playing", n) in news))
+        try:
+            play(three)
+            self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "eng"))
+            play(one)            # the number the last one had isn't in here
+            self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "spa"))
+            self.assertTrue(p.foreign)
+            play(three)
+            self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "eng"))
+            p.want_audio("fr")   # while it plays
+            self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "fre"))
+            self.assertEqual(p.hear(1), three)
+            self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "spa"))
+            play(three)          # and it's kept
+            self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "spa"))
+        finally:
+            p.close()
+
     def test_pictures_and_news(self):
         got, news = [], []
         p = mpvlib.Player(64, 48, lambda: got.append(1), lambda *a: news.append(a), ao="null")
