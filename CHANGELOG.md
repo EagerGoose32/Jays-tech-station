@@ -2,6 +2,17 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.46.1
+- Fixed: **the Wi-Fi page said your Bluetooth was off and nothing was paired, with your headphones playing.** The tool it asked gives up as soon as anything nearby broadcasts a certain kind of message, and many things do. It asks Bluetooth itself now. If there's really no answer it says that, instead of "powered off"
+- Fixed: **Scan often didn't find anything.** It looked at the results after 3 seconds, while the card was still going round the channels. Now it waits until the card is done
+- Fixed: **the list still showed your old network after you switched to another one.** It scans again by itself, also if you come back to the page later, and the ● is always on the access point you're on right now
+- Fixed: **with no Wi-Fi connected, Scan used the parked USB adapter,** which never hears anything. It takes a card that's awake
+- Fixed: **if a scan or a switch went wrong, you had to scroll all the way down to find out.** A scan says how it went right above the list, and everything else is on the line at the bottom of the window
+- Fixed: "Only my network" hid your own network if its name has an accent, an emoji or a curly ’ in it
+- Fixed: the Bluetooth choice on the Wi-Fi page didn't follow when you changed it on the Bluetooth page
+- The Wi-Fi page asks around in the background, so it can't make Tech Station stutter, and it stops when you're not looking at it
+- The signal bar has the color of your signal: green is good. Round buttons are round, ticks are white, and the cards on the Wi-Fi page lost their second border
+
 ## 3.46.0
 - **Love a song, give it stars.** A heart and five stars next to what's playing, on Home and on Media. The same star once more takes them off. It's Tech Station's own list, on this PC only: your music files and your player's own ratings stay as they are
 - **Shuffle and loop** next to the stars, for players that have them. Loop goes from off to all of it to this song

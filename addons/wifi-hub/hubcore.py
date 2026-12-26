@@ -70,9 +70,9 @@ def other_role(role):
 # ---------------------------------------------------------------- helpers
 def run(cmd, timeout=20):
     """Run a command, never raise. Returns (returncode, stdout, stderr)."""
-    env = dict(os.environ, LC_ALL="C")  # English nmcli output so parsing works
+    env = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="")  # English, so parsing works, but with ’ and é left alone
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
         return p.returncode, p.stdout, p.stderr.strip()
     except FileNotFoundError:
         return 127, "", f"{cmd[0]} is not installed"
@@ -82,8 +82,9 @@ def run(cmd, timeout=20):
 
 def split_terse(line):
     """Split one line of `nmcli -t` output (colons inside values are escaped as \\:)."""
-    parts = re.split(r"(?<!\\):", line)
-    return [p.replace("\\:", ":").replace("\\\\", "\\") for p in parts]
+    parts = re.findall(r"((?:\\.|[^:\\])*)(?::|$)", line)
+    parts = parts[:-1] if len(parts) > 1 and not line.endswith(":") else parts  # findall adds an empty match at the end
+    return [re.sub(r"\\(.)", r"\1", p) for p in parts]
 
 
 def log(msg):
@@ -340,6 +341,12 @@ def nss_of(extra):
     return None
 
 
+def iw_text(name):
+    """A network's name the way iw writes it (\\xe2\\x80\\x99 for ’) as people, and nmcli, write it."""
+    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), name.encode())
+    return raw.decode(errors="replace")
+
+
 def parse_iw_link(text):
     if "Connected to" not in text:
         return {"connected": False}
@@ -347,7 +354,7 @@ def parse_iw_link(text):
     m = re.search(r"Connected to ([0-9a-fA-F:]{17})", text)
     info["bssid"] = m.group(1).lower() if m else None
     m = re.search(r"^\s*SSID: (.*)$", text, re.M)
-    info["ssid"] = m.group(1).strip() if m else None
+    info["ssid"] = iw_text(m.group(1).strip()) if m else None
     m = re.search(r"^\s*freq: ([\d.]+)", text, re.M)
     if m:
         f = float(m.group(1))
@@ -392,13 +399,24 @@ def signal_bars(pct):
 
 
 # ---------------------------------------------------------------- scanning
+def scan_iface(dev, states, active=None):
+    """The card to look around with: the one you're online with, or any that's awake. A parked one never sees anything."""
+    if active:
+        return active
+    asleep = ("unmanaged", "unavailable")
+    return next((dev[r] for r in ("onboard", "usb") if dev.get(r) in states
+                 and not states[dev[r]]["state"].startswith(asleep)), None)
+
+
 def scan(iface, rescan=True):
-    """Nearby access points seen by `iface`, strongest first."""
-    if rescan:
-        run(["nmcli", "device", "wifi", "rescan", "ifname", iface], timeout=15)
-        time.sleep(3)
-    rc, out, err = run(["nmcli", "-t", "-f", "IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL,SECURITY",
-                        "device", "wifi", "list", "--rescan", "no", "ifname", iface], timeout=15)
+    """Nearby access points seen by `iface`, strongest first. `rescan` waits until the card has been round all the
+    channels, which can take 10 seconds or more while it's also keeping you online."""
+    def ask(how):
+        return run(["nmcli", "-t", "-f", "IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL,SECURITY",
+                    "device", "wifi", "list", "ifname", iface, "--rescan", how], timeout=30)
+    rc, out, err = ask("yes" if rescan else "no")
+    if rc != 0 and rescan:  # no new scan? Then what it heard a moment ago is better than nothing
+        rc, out, _ = ask("no")
     if rc != 0:
         return [], err or "scan failed"
     aps = []
@@ -595,39 +613,41 @@ def bt_detect(cfg=None):
     return {"usb": usbad, "onboard": onboard}
 
 
+def bluez_objects():
+    """Everything BlueZ (Linux's Bluetooth service) knows. Asked over D-Bus itself, not with `busctl --json`: that one gives up
+    ("Invalid argument") as soon as any device nearby broadcasts manufacturer data, and many do."""
+    from gi.repository import Gio
+    return Gio.bus_get_sync(Gio.BusType.SYSTEM, None).call_sync(
+        "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None, None,
+        Gio.DBusCallFlags.NO_AUTO_START, 4000, None).unpack()[0]
+
+
 def bluez_info():
-    """({hci: {address, powered}}, [devices]) from BlueZ over D-Bus, or ({}, []) if unavailable."""
-    rc, out, _ = run(["busctl", "--json=short", "call", "org.bluez", "/",
-                      "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"], timeout=8)
-    if rc != 0:
-        return {}, []
+    """({hci: {address, powered}}, [devices]) from BlueZ, or (None, []) if it doesn't answer. That's not the same as "off"."""
     try:
-        objs = json.loads(out)["data"][0]
-    except (ValueError, KeyError, IndexError, TypeError):
-        return {}, []
-
-    def val(props, key, default=None):
-        v = props.get(key)
-        return v.get("data", default) if isinstance(v, dict) else default
-
+        objs = bluez_objects()
+    except Exception:  # noqa: BLE001  (no gi, no bus, no BlueZ, or it's stuck)
+        return None, []
     adapters, devices = {}, []
     for path, ifaces in objs.items():
         a = ifaces.get("org.bluez.Adapter1")
         if a:
-            adapters[path.rsplit("/", 1)[-1]] = {"address": val(a, "Address"), "powered": val(a, "Powered")}
+            adapters[path.rsplit("/", 1)[-1]] = {"address": a.get("Address"), "powered": bool(a.get("Powered"))}
         d = ifaces.get("org.bluez.Device1")
         if d:
             devices.append({
-                "adapter": str(val(d, "Adapter", "")).rsplit("/", 1)[-1],
-                "name": val(d, "Alias") or val(d, "Name") or val(d, "Address") or "?",
-                "paired": bool(val(d, "Paired", False)),
-                "connected": bool(val(d, "Connected", False)),
+                "adapter": str(d.get("Adapter", "")).rsplit("/", 1)[-1],
+                "name": d.get("Alias") or d.get("Name") or d.get("Address") or "?",
+                "paired": bool(d.get("Paired") or d.get("Bonded")),  # some only say Bonded after a restart
+                "connected": bool(d.get("Connected")),
             })
     return adapters, devices
 
 
 def paired_on(hci, devices):
-    return [d for d in devices if d["adapter"] == hci and d["paired"]]
+    """Your devices on this radio, the connected ones first."""
+    return sorted((d for d in devices if d["adapter"] == hci and (d["paired"] or d["connected"])),
+                  key=lambda d: (not d["connected"], d["name"].lower()))
 
 
 def rfkill_set(rfid, block):
