@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.47.1
+- **If a USB adapter's Bluetooth goes off by itself, it comes back.** On some adapters that happens the moment a controller switches off, and nothing in Linux switched it on again. Wi-Fi Hub's watcher does now, within about 10 seconds. If it keeps happening it stops trying and tells you. A radio you switched off yourself stays off. What makes the adapter do this isn't known yet: each time goes in `~/.cache/wifi-hub/watch.log`, with what was connected
+- Fixed: **"Both on" said it worked while one of the radios was still off.** It only looked if the radio was blocked, not if it was on. Now it switches it on, checks, and says so if it doesn't work. Then the other radio stays on too, so you're not left without Bluetooth
+- Fixed: **with two Bluetooth adapters, DS4 Hub's "turn the controller off" could ask the wrong one,** and the controller stayed on. It asks the one the controller is on now
+
 ## 3.47.0
 - **Faster, most of all with a controller.** What you press comes first now: it used to wait until the page was done drawing, sometimes for a good part of a second. The glow in the room is worked out once instead of over and over, and play, shuffle and loop answer right away
 - Fixed: **Fooyin's Random and Repeat album looked like off.** Fooyin doesn't tell other programs about those two. Tech Station now works it out from the changes it sees and from Fooyin's own settings file. One thing it can't see right away: going from Shuffle straight to Random *inside Fooyin* can take up to five minutes to show. The button gets a thin edge while it isn't sure

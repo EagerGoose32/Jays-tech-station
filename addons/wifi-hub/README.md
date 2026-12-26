@@ -14,7 +14,7 @@ bash install.sh --with wifi-hub
 - **Switch to this** moves your saved network onto that card and parks the other one so it can't sneak back on. If the new card fails to connect, it rolls back automatically.
 - **Nearby access points** the active card can see, with the one you're on marked ●. It scans again by itself when you change networks.
 - **Background watcher** (starts at login): unplug the adapter and it drops you onto built-in Wi-Fi; plug it back in and it moves you back, with a notification each time.
-- **Bluetooth:** many USB Wi-Fi adapters also have Bluetooth. Pick *Onboard only*, *USB adapter only* or *Both on*; the unused one is switched off with `rfkill` (not removed).
+- **Bluetooth:** many USB Wi-Fi adapters also have Bluetooth. Pick *Onboard only*, *USB adapter only* or *Both on*; the unused one is switched off with `rfkill` (not removed). If one goes off by itself while the other stays on, the watcher switches it on again.
 - A card that's running your **hotspot** counts as busy, so the hub won't break it.
 
 ## Terminal / keybinds
