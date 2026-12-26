@@ -5,6 +5,8 @@ reads keys. Saved wallets are encrypted at rest with GnuPG, and gpg's own pop-up
 Station never sees it."""
 import json
 import os
+import shutil
+import tempfile
 import time
 
 import sysutil as su
@@ -59,23 +61,49 @@ def derive(mnemonic, coin_id, count=3):
 # ------------------------------------------------------------------ encrypted storage (gpg symmetric; pinentry asks)
 def _slug(label):
     keep = "".join(c if c.isalnum() or c in " _-" else "_" for c in label).strip() or "wallet"
-    return keep[:40]
+    return keep[:40].strip()
+
+
+def _keep(tmp, name):
+    """Give a finished wallet file its name, or "name 2", "name 3"… if that's taken. A link never replaces a file, not even one that
+    turned up a moment ago."""
+    n = 1
+    while True:
+        path = os.path.join(WALLET_DIR, (name if n == 1 else f"{name} {n}") + ".gpg")
+        try:
+            os.link(tmp, path)
+            return path
+        except FileExistsError:
+            n += 1
+
+
+def wallet_name(path):
+    return os.path.splitext(os.path.basename(path))[0]
 
 
 def save_encrypted(label, coin_id, mnemonic, passphrase=None):
-    """Write the wallet (phrase + coin) as a gpg-encrypted file. passphrase is for automated tests ONLY; the app
-    leaves it None so gpg's own pin dialog asks (we never see it)."""
-    os.makedirs(WALLET_DIR, exist_ok=True)
-    os.chmod(WALLET_DIR, 0o700)
+    """Write the wallet (phrase + coin) as a gpg-encrypted file, always a new one: a saved wallet is never replaced. Returns
+    (True, path) or (False, what went wrong). passphrase is for automated tests ONLY; the app leaves it None so gpg's own pin dialog
+    asks (we never see it)."""
     blob = json.dumps({"label": label, "coin": coin_id, "mnemonic": mnemonic.strip(), "created": int(time.time())})
-    path = os.path.join(WALLET_DIR, _slug(label) + ".gpg")
-    cmd = [_gpg(), "--armor", "--symmetric", "--cipher-algo", "AES256", "--output", path, "--yes"]
-    cmd += ["--batch", "--pinentry-mode", "loopback", "--passphrase", passphrase] if passphrase else []
-    rc, _out, err = su.run(cmd, input=blob, timeout=180)
-    if rc != 0 or not os.path.exists(path):
-        return False, (err.strip().splitlines()[-1] if err.strip() else "gpg wouldn't encrypt the wallet.")
-    os.chmod(path, 0o600)
-    return True, path
+    part = None
+    try:
+        os.makedirs(WALLET_DIR, exist_ok=True)
+        os.chmod(WALLET_DIR, 0o700)
+        part = tempfile.mkdtemp(prefix=".saving-", dir=WALLET_DIR)
+        tmp = os.path.join(part, "wallet")
+        cmd = [_gpg(), "--armor", "--symmetric", "--cipher-algo", "AES256", "--output", tmp]
+        cmd += ["--batch", "--pinentry-mode", "loopback", "--passphrase", passphrase] if passphrase else []
+        rc, _out, err = su.run(cmd, input=blob, timeout=180)
+        if rc != 0 or not os.path.exists(tmp):
+            return False, (err.strip().splitlines()[-1] if err.strip() else "gpg wouldn't encrypt the wallet.")
+        os.chmod(tmp, 0o600)
+        return True, _keep(tmp, _slug(label))
+    except OSError as e:
+        return False, f"The wallet wasn't saved: {e.strerror or e}."
+    finally:
+        if part:
+            shutil.rmtree(part, ignore_errors=True)
 
 
 def open_encrypted(path, passphrase=None):
@@ -92,7 +120,7 @@ def open_encrypted(path, passphrase=None):
 
 def list_wallets():
     try:
-        return sorted(os.path.join(WALLET_DIR, f) for f in os.listdir(WALLET_DIR) if f.endswith(".gpg"))
+        return sorted((os.path.join(WALLET_DIR, f) for f in os.listdir(WALLET_DIR) if f.endswith(".gpg")), key=wallet_name)
     except OSError:
         return []
 

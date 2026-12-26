@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.1
+- Fixed: **saving a wallet with a name you already used replaced the old one.** Also when you left the name empty twice, or the names only differed in a / or a dot. Now both stay, and the new one becomes "wallet 2"
+- Fixed: **`uninstall.sh --all` deleted your saved wallets** without a word. They stay now, and it says where they are
+- Deleting a wallet says which one it's about to delete, and if saving goes wrong it tells you
+
 ## 3.55.0
 - **Your own TV channels.** In **TV setup** you can add one for a network, with everything it aired (Cartoon Network, FOX, whatever is in your Kodi library), or for any show. Networks get a number from 20, shows from 40, and they keep it
 - Every channel can be switched off, also Cartoons, Comedy, Movies, Late Night and the ones your biggest shows get by themselves. What's on the other channels doesn't change
