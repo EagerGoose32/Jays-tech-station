@@ -16,7 +16,8 @@ BITS1 = {0x01: "l1", 0x02: "r1", 0x04: "l2", 0x08: "r2", 0x10: "share", 0x20: "o
 BITS2 = {0x01: "ps", 0x02: "touchpad"}
 DEFAULT_LIGHT = (0, 0, 64)   # what Linux sets on its own
 UNTIL_ORDER = ["button", "battery", "full", "wall", "plugged", "idle"]   # who wins if several want the light
-TALK = 0xC4                  # in every Bluetooth message: keep sending buttons (0x80), checksum (0x40), one report every 4 ms
+TALK = 0xC0                  # in every Bluetooth message: keep sending buttons (0x80), checksum (0x40), + the ms between reports
+USUAL, CALM = 4, 12          # those ms: normally, and with headphones on the same Bluetooth radio (a third of the traffic)
 BYE = 15                     # seconds a goodbye sound gets before the pad goes off anyway
 GRACE = 2.0                  # seconds gone before it counts as a disconnect
 DROP_G = 0.35                # below this many g = falling
@@ -95,6 +96,11 @@ def bt_connected(path):
     return p.stdout.strip() == "b true"
 
 
+def radios_of(mac):
+    """{"hci0"}: the Bluetooth adapter this device is connected to."""
+    return {p.split("/")[3] for p in bt_paths(mac) if bt_connected(p)}
+
+
 def off_commands(mac):
     """bluetoothctl only looks on the first Bluetooth adapter. With two, the pad can be on the other one."""
     return [["busctl", "call", "org.bluez", p, "org.bluez.Device1", "Disconnect"] for p in bt_paths(mac) if bt_connected(p)] \
@@ -120,11 +126,11 @@ def open_pad(path):
     return os.open(path, os.O_RDWR | os.O_NONBLOCK)
 
 
-def out_report(bt, flags, rgb=(0, 0, 0), weak=0, strong=0):
-    """Lights + rumble. flags: 1 = rumble, 2 = lightbar."""
+def out_report(bt, flags, rgb=(0, 0, 0), weak=0, strong=0, ms=USUAL):
+    """Lights + rumble. flags: 1 = rumble, 2 = lightbar. ms: how often it reports back, Bluetooth only."""
     if bt:
         r = bytearray(78)
-        r[0:5] = bytes((0x11, TALK, 0xA0, flags, 0x04))
+        r[0:5] = bytes((0x11, TALK | ms, 0xA0, flags, 0x04))
         r[6], r[7] = weak, strong
         r[8:11] = bytes(rgb)
         r[74:78] = zlib.crc32(b"\xa2" + bytes(r[:74])).to_bytes(4, "little")
@@ -259,7 +265,7 @@ class Audio(threading.Thread):
                 with open(full, "wb") as out, open(sbc, "rb") as f:
                     out.write(core.silence(cfg["wake_ms"] / 1000))
                     out.write(f.read())
-                cmd = [os.path.join(core.HERE, "ds4speak"), pad["path"], full, str(round(cfg["volume"] / 100 * 0x4F))]
+                cmd = [os.path.join(core.HERE, "ds4speak"), pad["path"], full, str(round(cfg["volume"] / 100 * 0x4F)), str(eng.every)]
             with self.cv:
                 if gen != self.gen:      # got cancelled while we were converting
                     return
@@ -411,8 +417,8 @@ class Light(threading.Thread):
             else:
                 want = DEFAULT_LIGHT
             self.now = want
-            # sounds and light share the same Bluetooth link, so go easy while a sound is playing
-            gap = 0.2 if self.eng.audio.busy else 0.05
+            # sounds and light share the same Bluetooth link, so go easy while a sound is playing, here or on your headphones
+            gap = 0.2 if self.eng.audio.busy or self.eng.every != USUAL else 0.05
             if (want != self.sent and t - self.sent_at >= gap) or t - self.sent_at > (0.3 if self.eng.rivals else 2):
                 self.eng.write(2, rgb=want)
                 self.sent, self.sent_at = want, t
@@ -433,6 +439,7 @@ class Engine:
         self.touched = self.connected_at = time.monotonic()
         self.timers, self.idle_done, self.fall_at, self.drop_at = {}, set(), None, -99.0
         self.recording, self.saver_off = None, False
+        self.every, self.look = USUAL, threading.Event()    # ms between the pad's reports; set = check the headphones now
         self.rivals = []             # other programs that have the pad open
         self.holding = set()         # "hold" keybinds that have gone off and are still held
         self.notes = collections.deque(maxlen=30)
@@ -516,7 +523,7 @@ class Engine:
         pad = self.pad
         if pad:
             try:
-                os.write(pad["fd"], out_report(pad["bt"], flags, **kw))
+                os.write(pad["fd"], out_report(pad["bt"], flags, ms=self.every, **kw))
             except OSError:
                 pass
 
@@ -598,6 +605,7 @@ class Engine:
                 self.pad, self.wired = {"bt": bt, "path": path, "mac": mac, "fd": fd}, not bt
                 self.held, self.sticks, self.fall_at = frozenset(), None, None
                 self.power_raw = None
+                self.look.set()                          # Linux just told it to report at the usual pace
                 self.touched, self.saver_off = now, False
                 if not self.present:
                     self.present, self.connected_at = True, now
@@ -833,6 +841,33 @@ class Engine:
             self.rivals = now
             time.sleep(10)
 
+    def shares_air(self):
+        """Are your Bluetooth headphones on the same adapter as the pad?"""
+        pad = self.pad
+        phones = core.bt_headphones() if pad and pad["bt"] else None
+        if not phones:
+            return False
+        mac = re.search(r"[0-9A-F]{2}(?:[_:][0-9A-F]{2}){5}", phones[0].upper())
+        theirs, ours = radios_of(mac[0].replace("_", ":")) if mac else set(), radios_of(pad["mac"])
+        return not theirs or not ours or bool(theirs & ours)      # can't tell? Then better safe than stuttering
+
+    def pace(self):
+        """The pad reports 250 times a second. One radio has to fit that in between your music, so ask for less then."""
+        was, self.every = self.every, CALM if self.shares_air() else USUAL
+        if self.every != was:
+            self.note("Your headphones share the pad's Bluetooth, so it reports less often" if self.every == CALM else "The pad reports at full speed again")
+        if self.every != was or self.every == CALM:              # again each time: a game's rumble puts it back to the usual pace
+            self.write(0)
+
+    def watch_air(self):
+        while True:
+            self.look.wait(10)
+            self.look.clear()
+            try:
+                self.pace()
+            except Exception as e:
+                log(f"headphones check: {e}")
+
     def serve(self):
         try:
             os.unlink(core.SOCK)
@@ -859,6 +894,7 @@ class Engine:
         self.lights.start()
         self.desk.start()
         threading.Thread(target=self.watch_rivals, daemon=True).start()
+        threading.Thread(target=self.watch_air, daemon=True).start()
         threading.Thread(target=self.serve, daemon=True).start()
         self.note("Hub engine started")
         next_scan = 0

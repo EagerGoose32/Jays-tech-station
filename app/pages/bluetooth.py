@@ -407,7 +407,9 @@ class BluetoothPage(ui.Page):
         GLib.timeout_add(1000, self._searching, self._round)
 
         def done(r):
-            if isinstance(r, Exception) and self.finding == radio:
+            if self.finding != radio:  # you stopped before it had even started, so that "stop" may have come too early
+                su.background(lambda: bt.search(radio, False))
+            elif isinstance(r, Exception):
                 self.stop_search()
                 self.find_l.set_text(bt.explain(r))
         su.background(lambda: bt.search(radio, True), done)

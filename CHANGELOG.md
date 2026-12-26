@@ -9,6 +9,11 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - It tells you when your plan's limit is used up and answers start costing extra
 - **Privacy → Going online** counts for it too: set to Never, or waiting for your VPN, it doesn't start
 
+## 3.48.1
+- Fixed: **the Lab could make Bluetooth sound stutter, also while Tech Station was minimized.** It scanned for Wi-Fi every minute for as long as the Lab was the open page, and in many laptops Wi-Fi and Bluetooth are one card. Now it only scans by itself while you're really looking at it, and with Bluetooth headphones or a speaker connected only when you press **Scan**
+- **DS4 Hub: a DualShock 4 makes room for your headphones.** With both on the same Bluetooth adapter, the controller reports about 80 times a second instead of 250, and light effects send fewer messages. Without the headphones it goes back to full speed
+- Fixed: stopping a Bluetooth search right after starting it could leave it running until you quit Tech Station, and that makes sound stutter too
+
 ## 3.48.0
 - **The Lab shows the Wi-Fi around you.** At the top: the network you're on, with its strength going up and down live, its band and channel. Under it the other networks in range, strongest first, with a bar in the color of the signal, and a note if one has no password. It scans by itself when you open the Lab and every minute while you're there, or press **Scan**
 

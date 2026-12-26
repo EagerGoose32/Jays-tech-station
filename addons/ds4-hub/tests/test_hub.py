@@ -364,3 +364,31 @@ def test_asks_for_buttons_again_after_a_sound(pad, tmp_path, monkeypatch, cmd):
         threading.Timer(0.3, audio.stop).start()
     audio.play({"type": "sound", "sound": "a", "where": "pad"}, audio.gen)
     assert sent == ["sound", (0, {})]                                    # 0: and leaves the light and rumble alone
+
+
+# ---------- sharing the radio with headphones ----------
+@pytest.mark.parametrize("sink, radios, calm", [
+    (None, {}, False),
+    ("bluez_output.80_C3_BA_00_11_22.1", {"80:C3:BA:00:11:22": "hci0", "aa:bb": "hci0"}, True),
+    ("bluez_output.80_C3_BA_00_11_22.1", {"80:C3:BA:00:11:22": "hci1", "aa:bb": "hci0"}, False),
+    ("bluez_output.80:C3:BA:00:11:22", {"80:C3:BA:00:11:22": "hci0", "aa:bb": "hci0"}, True),
+    ("bluez_output.odd", {}, True)])
+def test_makes_room_for_headphones_on_the_same_radio(pad, monkeypatch, sink, radios, calm):
+    sent = []
+    monkeypatch.setattr(core, "bt_headphones", lambda: sink and (sink, "Phones"))
+    monkeypatch.setattr(hubd, "radios_of", lambda mac: {radios[mac]} if mac in radios else set())
+    monkeypatch.setattr(hubd.os, "write", lambda _fd, r: sent.append(r))
+    pad.eng.pace()
+    assert [r[1] & 0x3F for r in sent] == ([12] if calm else [])
+    assert all(r[1] & 0xC0 == 0xC0 and r[3] == 0 for r in sent)          # still buttons and a checksum, and hands off the light
+    monkeypatch.setattr(core, "bt_headphones", lambda: None)
+    sent.clear()
+    pad.eng.pace()
+    pad.eng.pace()
+    assert [r[1] & 0x3F for r in sent] == ([4] if calm else [])          # back to normal, said once
+
+
+def test_which_radio(monkeypatch):
+    monkeypatch.setattr(hubd, "bt_paths", lambda _m: ["/org/bluez/hci0/dev_A", "/org/bluez/hci1/dev_A"])
+    monkeypatch.setattr(hubd, "bt_connected", lambda p: "hci1" in p)
+    assert hubd.radios_of("A") == {"hci1"}
