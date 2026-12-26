@@ -5,10 +5,13 @@ import time
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 import albums as al
+import mix
+import players as pl
 import shelf
 import sysutil as su
 import ui
 from pages.playerbox import Cover, picture
+from pages.shufflebox import ShuffleOptions
 
 FEW, MOST = 3, 6         # covers side by side
 SMALL, BIG = 118, 190    # pixels, and on a small screen:
@@ -59,7 +62,8 @@ class AlbumBox:
         self._fill_menu()
         top = Gtk.Box(spacing=6)
         top.pack_start(self.title, True, True, 0)
-        for w in (self.dots, self.others, self.back):
+        self.mix = ui.button("Shuffle…", self.shuffle_options, "quiet", tip="Songs by chance, your way: all of them, the ones you love, whole albums…")
+        for w in (self.dots, self.others, self.mix, self.back):
             top.pack_end(w, False, False, 0)
         self.row = Gtk.Box(spacing=GAP, homogeneous=True)
         self.full = ui.hideable(ui.vbox(top, self.row, gap=10))
@@ -227,6 +231,20 @@ class AlbumBox:
 
     # ------------------------------------------------------------ playing one
     def play(self, a, ask=False):
+        self._put_on(lambda: al.songs(a["path"]), a["name"], f"{a['name']} isn't there any more.", ask)
+
+    def shuffle(self):
+        """Songs your own way (mix.py), in the order they were drawn."""
+        def songs():
+            files = mix.make(al.folder())
+            if files:
+                pl.in_order()  # or your player would shuffle them once more
+            return files
+        self._put_on(songs, "a shuffle", "No songs like that. Try other shuffle options, or check that your music drive is plugged in.",
+                     then=lambda: GLib.timeout_add(4000, lambda: (su.background(pl.in_order), False)[1]))  # one that had to start first
+
+    def _put_on(self, find, name, none, ask=False, then=lambda: None):
+        """find(): the files, off the GTK thread. none: what to say if there aren't any."""
         all_ = al.apps()
         info = None if ask else al.chosen(all_)
         if info is None and not su.FAKE:
@@ -244,17 +262,24 @@ class AlbumBox:
             su.conf_set("fooyin_told", True)
         display = Gdk.Display.get_default()
         context = display.get_app_launch_context() if display else None
-        self.app.say(f"Putting on {a['name']}…")
+        self.app.say(f"Putting on {name}…")
 
         def done(files):
             if isinstance(files, Exception) or not files:
-                self.app.say(f"{a['name']} isn't there any more.")
+                if isinstance(files, Exception):
+                    print("music:", files)
+                self.app.say(none)
                 return self.look(True)
             why = al.play(info, files, context)
             if why:
                 return self.app.say(why)
             self.played()
-        su.background(lambda: al.songs(a["path"]), done)
+            then()
+        su.background(find, done)
+
+    def shuffle_options(self):
+        if ShuffleOptions(self.app.win).run():
+            self.shuffle()
 
     def played(self):
         """Home turns the card back over."""

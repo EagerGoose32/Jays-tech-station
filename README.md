@@ -16,13 +16,13 @@ The pages are grouped the way they are on **Home**, the first thing you see. (Yo
 
 ![Home: what's playing, what's connected, your pins, and a door to each category](docs/screenshots/home.png)
 
-Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. When it's quiet, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth or a USB sound cable, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
+Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Give the song a heart or stars, and shuffle by them later. When it's quiet, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth or a USB sound cable, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
 Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
 
 Two tabs sit next to it in the title bar:
 
-- **Media**: what's playing with a big cover, albums from your own shelf, and the players, drives and films you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
+- **Media**: what's playing with a big cover, albums from your own shelf, the posters of your movies and shows (from Kodi), and the players and drives you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
 - **Lab**: all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
 
 <p align="center">

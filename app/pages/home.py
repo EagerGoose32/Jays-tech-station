@@ -86,7 +86,7 @@ class HomePage(ui.Page):
         self.music, self.devices = PlayerBox(app, self._music_moved, self.sound, self._tint), DeviceBox(app, self._rearrange)
         self.albums = AlbumBox(app, self._rearrange, lambda: self._turn(False))  # in the music's place when it's quiet
         self.albums.played = lambda: self._turn(False)
-        self.music.turn = self._turn
+        self.music.turn, self.music.mix = self._turn, self.albums.shuffle_options
         self.pair = ui.hideable(Gtk.Box(spacing=16))
         self.pair.pack_start(self.music.widget, True, True, 0)
         self.pair.pack_start(self.albums.widget, True, True, 0)
@@ -106,7 +106,7 @@ class HomePage(ui.Page):
         self.body.pack_start(self.doors, False, False, 0)
         self.rooms = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # what's behind each door; one shows at most
         self.body.pack_start(self.rooms, False, False, 0)
-        self.watch = WatchBox(app, self._rearrange, self._poster_tint, self._reveal)
+        self.watch = WatchBox(app, self._rearrange, self._poster_tint, self.widget.reveal)
         self.body.pack_start(self.watch.widget, False, False, 0)
         self.columns, self._size, self._opening, self.tall, self._zoom = 3, (0, 0), False, 0, 1.0
         self._waiting = self._busy_src = 0
@@ -594,14 +594,6 @@ class HomePage(ui.Page):
             if to > adj.get_value():
                 adj.set_value(to)
         return False
-
-    def _reveal(self, w):
-        """Scroll just far enough to see all of it, or its top if it's too big."""
-        at, adj = w.translate_coordinates(self.body, 0, 0), self.widget.get_vadjustment()
-        if at and w.get_mapped():
-            top, bottom = at[1] - 60, at[1] + w.get_allocated_height() + 30
-            if top < adj.get_value() or bottom > adj.get_value() + adj.get_page_size():
-                adj.set_value(max(0, min(top, bottom - adj.get_page_size()) if bottom - top <= adj.get_page_size() else top))
 
     # ------------------------------------------------------------ pinning
     def _pin_repair(self):

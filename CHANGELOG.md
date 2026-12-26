@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.46.0
+- **Love a song, give it stars.** A heart and five stars next to what's playing, on Home and on Media. The same star once more takes them off. It's Tech Station's own list, on this PC only: your music files and your player's own ratings stay as they are
+- **Shuffle and loop** next to the stars, for players that have them. Loop goes from off to all of it to this song
+- **Shuffle your way.** The sliders button, or **Shuffle…** on the album shelf: all your music, only songs you love, songs with at least so many stars, or whole albums. Pick how many, let favorites come up more often, leave out the one-star songs, and never get the same artist twice in a row
+- **Your movies and shows are on the Media tab too**, with bigger posters and more of them: Keep watching, two rows of shows, two rows of movies, and everything behind “All”. The controller works there like it does on Home
+- **After an episode you're back where you were**: the show is open, in the same season, on the episode you just watched. Also if you started it from Keep watching. A show you open again remembers its season too, until you close Tech Station
+
 ## 3.45.1
 - Fixed: **with two Bluetooth adapters, your DualShock 4 could be listed twice, and one of the two Connect buttons broke it.** A half paired leftover on one adapter looked like a normal device if the controller was paired properly on the other. Connecting it called the controller with the wrong adapter, which then turned its buttons away. The Bluetooth page says it's a leftover now, with **Forget** instead of Connect, and Home doesn't offer it any more. Your good pairing stays as it is
 

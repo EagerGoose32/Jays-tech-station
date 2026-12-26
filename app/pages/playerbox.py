@@ -8,6 +8,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 import albums
 import players as pl
 import privacy
+import ratings
 import sysutil as su
 import ui
 from pages.devicebox import put
@@ -22,6 +23,7 @@ GLOW = 0.42        # how strongly the cover shines through the card, at most
 BASE = (31, 24, 27)  # the card without it, the same as .card
 BRIGHTEST = 52     # of 255: any lighter and the small text gets hard to read
 SLICES, GREY = 24, 0.012  # hues we tell apart, and how little color still counts as black and white
+LOOP_SAYS = {"None": "Loop is off", "Playlist": "Loops all of it", "Track": "Loops this song"}
 MOST = 50e6        # pixels in a cover before we refuse to open it
 
 
@@ -145,6 +147,61 @@ class Cover(Gtk.DrawingArea):
         cr.paint()
 
 
+class Rating(Gtk.Box):
+    """A heart and five stars for the song that's playing. The star you gave last, once more, takes them off again."""
+
+    def __init__(self, app, song):
+        """song(): what's playing now, the way players.track() says it, or None."""
+        super().__init__(spacing=0, halign=Gtk.Align.START)
+        self.app, self.song, self.love, self.stars = app, song, False, 0
+        self.heart = self._button("heart", "love", self._love)
+        self.star = [self._button("star", "star", lambda n=n: self._rate(n)) for n in range(1, ratings.STARS + 1)]
+        ui.cls(self, "rating")
+
+    def _button(self, icon, name, fn):
+        b = Gtk.Button(valign=Gtk.Align.CENTER)
+        b.icon = ui.Icon(icon, 19)
+        b.add(b.icon)
+        b.connect("clicked", lambda *_: fn())
+        self.pack_start(ui.cls(b, name), False, False, 0)
+        return b
+
+    def look(self):
+        """What you said about this song, if anything."""
+        t = self.song()
+        self.set_visible(bool(t and ratings.key(t)))
+        self.love, self.stars = ratings.of(t) if t else (False, 0)
+        self._mark(self.heart, self.love, "You love this. Press to take the heart off" if self.love else "Love this song")
+        for n, b in enumerate(self.star, 1):
+            some = f"{n} star{'s' * (n > 1)}"
+            self._mark(b, n <= self.stars, f"{some}. Press to take them off" if n == self.stars else some)
+
+    @staticmethod
+    def _mark(b, on, words):
+        b.icon.fill(on)
+        ctx = b.get_style_context()
+        (ctx.add_class if on else ctx.remove_class)("on")
+        if b.get_tooltip_text() != words:
+            b.set_tooltip_text(words)
+            ui.describe(b, words)
+
+    def _love(self):
+        self._put(love=not self.love)
+
+    def _rate(self, n):
+        self._put(stars=0 if n == self.stars else n)
+
+    def _put(self, **what):
+        t = self.song()
+        if t:
+            try:
+                ratings.put(t, **what)
+            except OSError as e:
+                print("ratings:", e)
+                self.app.say("Couldn't write that down. Is your disk full?")
+        self.look()
+
+
 class PlayerBox:
     decode, always = 2 * BIG, False  # how big a cover we need (a full screen shows it bigger), and whether the switch for Home counts here
     without = NONE               # how big the square is when there's no cover
@@ -187,6 +244,16 @@ class PlayerBox:
         if sound:
             self.volume.set_margin_start(6)
             keys.pack_start(self.volume, False, False, 0)
+        self.rating = Rating(app, lambda: self.now and self.now["track"])
+        self.shuffle = self._button("shuffle", "Shuffle", self._shuffle, 17)
+        self.loop = self._button("repeat", "Loop", self._loop, 17)
+        self.options = self._button("sliders-horizontal", "Shuffle options", lambda: self.mix(), 17)
+        for b in (self.shuffle, self.loop):
+            ui.hideable(b)
+        for b in (self.shuffle, self.loop, self.options):
+            ui.cls(b, "mode")
+        modes = ui.cls(ui.hbox(self.shuffle, self.loop, self.options, gap=2), "modes")
+        self.mix = lambda: None  # the page says what the options button opens
         # Spotify and other streamers only say where the cover is on the web. That's off until you say so
         self.online = ui.hideable(ui.button("Get its cover online", self._allow, "quiet", tip="Asks the place your player says it's at, like "
                                             "Spotify. The Privacy page can turn it off again"))
@@ -203,7 +270,7 @@ class PlayerBox:
         top.pack_end(self.flip, False, False, 0)
         if sound:
             top.pack_end(self.volume.pick, False, False, 0)
-        text = ui.vbox(top, self.title, self.artist, self.album, self.online, self.time, keys, gap=2)
+        text = ui.vbox(top, self.title, self.artist, self.album, self.online, ui.hbox(self.rating, modes, gap=14), self.time, keys, gap=2)
         text.set_valign(Gtk.Align.CENTER)
         row = Gtk.Box(spacing=18)
         row.pack_start(self.open, False, False, 0)
@@ -344,11 +411,13 @@ class PlayerBox:
             self.play.set_sensitive(p["toggle"])
             self.back.set_sensitive(p["back"])
             self.next.set_sensitive(p["next"])
+            self._modes(p)
             self.open.set_sensitive(p["raise"])
             self.open.set_tooltip_text(f"Open {p['app']}" if p["raise"] else None)
             ui.describe(self.open, f"Open {p['app']}")
             put(self.length, pl.clock(t["length"]))
             self._fetch(t)
+            self.rating.look()
         self._count()
         moving = p is not None and p["playing"] and pl.position(p) is not None
         if moving and not self._tick:
@@ -356,6 +425,19 @@ class PlayerBox:
         elif not moving and self._tick:
             GLib.source_remove(self._tick)
             self._tick = 0
+
+    def _modes(self, p):
+        """Shuffle and loop, if this player has them."""
+        on, how = p["shuffle"], p["loop"]
+        for b, there, lit, words in ((self.shuffle, on is not None, on, "Shuffle is on" if on else "Shuffle is off"),
+                                     (self.loop, how is not None, how not in (None, "None"), LOOP_SAYS.get(how, ""))):
+            b.set_visible(there)
+            ctx = b.get_style_context()
+            (ctx.add_class if lit else ctx.remove_class)("on")
+            if there and b.get_tooltip_text() != words:
+                b.set_tooltip_text(words)
+                ui.describe(b, words)
+        self.loop.icon.change("repeat-1" if how == "Track" else "repeat")
 
     def _count(self):
         at = pl.position(self.now) if self.now else None
@@ -395,6 +477,17 @@ class PlayerBox:
         self.app.say("Covers from the web are on. The Privacy page can turn them off again.")
 
     # ------------------------------------------------------------ the buttons
+    def _shuffle(self):
+        if self.now and self.now["shuffle"] is not None:
+            on = not self.now["shuffle"]
+            self._ask(lambda name: pl.shuffle(name, on))
+
+    def _loop(self):
+        """Off, all of it, this song, and round again."""
+        if self.now and self.now["loop"]:
+            how = pl.LOOPS[(pl.LOOPS.index(self.now["loop"]) + 1) % len(pl.LOOPS)]
+            self._ask(lambda name: pl.loop(name, how))
+
     def _ask(self, what):
         if self.now is None:
             return

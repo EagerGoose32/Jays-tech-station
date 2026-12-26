@@ -140,7 +140,7 @@ def _shows(c):
     episodes = {}
     for r in c.execute(f"SELECT idEpisode AS id, idShow, c00 AS title, CAST(c12 AS INTEGER) AS season, CAST(c13 AS INTEGER) AS episode, {FACTS} FROM episode_view"):
         e = _title(r, "episode")
-        e.update(season=r["season"] or 0, episode=r["episode"] or 0)
+        e.update(show=r["idShow"], season=r["season"] or 0, episode=r["episode"] or 0)
         episodes.setdefault(r["idShow"], []).append(e)
     out = []
     for r in c.execute("SELECT idShow AS id, c00 AS title FROM tvshow_view"):
@@ -192,6 +192,11 @@ def read():
 def plays(t):
     """What starts when you press it: a show plays its next episode."""
     return (t["next"] or t["episodes"][0]) if t["kind"] == "show" else t
+
+
+def latest(show):
+    """The episode you played last, or None."""
+    return max((e for e in show["episodes"] if e["last"]), key=lambda e: e["last"], default=None)
 
 
 def line(t):
