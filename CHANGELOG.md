@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.0
+- **A Drama channel, on 6.** Everything your Kodi library calls drama or crime, one episode of each in turn: The Sopranos, The Wire and the like. Shows that are a comedy too stay on Comedy. You do land in the middle of a story, so if you're still going to watch one of them, switch it off in **TV setup**
+
 ## 3.55.0
 - **Your own TV channels.** In **TV setup** you can add one for a network, with everything it aired (Cartoon Network, FOX, whatever is in your Kodi library), or for any show. Networks get a number from 20, shows from 40, and they keep it
 - Every channel can be switched off, also Cartoons, Comedy, Movies, Late Night and the ones your biggest shows get by themselves. What's on the other channels doesn't change

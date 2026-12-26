@@ -102,7 +102,7 @@ class Set(V.Home):
         mpv = self.on()
         self.assertEqual((p.n, p._awake, len(mpv.files)), (4, 7, 1))
         self.assertEqual((mpv.options["ao"], mpv.options["audio_channels"], mpv.options["audio_format"]), ("pulse,", "stereo", "float"))  # see SOUND
-        self.assertAlmostEqual(mpv.files[0][1], tv.far(tv.guide(self.lib)[0]), delta=0.01)
+        self.assertAlmostEqual(mpv.files[0][1], min(0.97, tv.far(tv.guide(self.lib)[0])), delta=0.01)  # (never right at the end)
         p.remote("back")
         self.assertTrue(p.on and p.words.startswith("PRESS"))
         p.remote("back")
