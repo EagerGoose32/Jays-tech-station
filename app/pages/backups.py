@@ -268,13 +268,13 @@ class BackupsPage(ui.Page):
         self.job = None
         self.stop_btn.set_sensitive(False)
         self.bar.set_fraction(1 if ok else self.bar.get_fraction())
-        self.bar.set_text(msg)
+        self.bar.set_text("Backed up" if ok else "Didn't finish")  # the whole story is under "Last backup", where it can wrap
         c = bk.conf()
         if ok:
             c["last_ok"] = time.time()
         c["last_msg"] = msg
         bk.save_conf(c)
-        self.status(msg)
+        self.status(msg.split(". ")[0].rstrip(".") + ".")  # one line, or the bar at the bottom makes the window wider
         if getattr(self, "auto_run", False):
             self._notify("Backup done" if ok else "Backup didn't finish", msg)
         self._summary()

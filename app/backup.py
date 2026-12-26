@@ -5,6 +5,8 @@ that looks like a full copy, but files that didn't change are hard links to the 
 one, so each extra version only costs what changed. FAT32/exFAT sticks can't do that, so
 they get one mirror plus a 'changed/<date>' folder holding whatever got replaced or deleted.
 """
+import contextlib
+import errno
 import json
 import os
 import re
@@ -174,27 +176,59 @@ def rsync_cmd(dest, sources, stamp):
     return cmd, target
 
 
-def finish(dest, stamp, keep):
+def _discard(path, b):
+    """Delete a backup folder. It gets a .partial name first, so if this is cut short nobody takes what's left for a whole one."""
+    gone = path
+    if not os.path.basename(path).startswith(".partial-"):
+        gone = os.path.join(b, ".partial-old-" + os.path.basename(path))
+        try:
+            os.replace(path, gone)
+        except OSError:
+            return False
+    shutil.rmtree(gone, ignore_errors=True)
+    if os.path.isdir(gone):  # folders that were read-only at home are read-only here too, and those can't be emptied
+        with contextlib.suppress(OSError):
+            os.chmod(gone, 0o700)
+        for root, dirs, _files in os.walk(gone):
+            for d in dirs:
+                if not os.path.islink(os.path.join(root, d)):
+                    with contextlib.suppress(OSError):
+                        os.chmod(os.path.join(root, d), 0o700)
+        shutil.rmtree(gone, ignore_errors=True)
+    return not os.path.isdir(gone)
+
+
+def clean_leftovers(dest):
+    """Remove what runs that never finished left behind. It takes up space, and nobody can use it."""
+    b = base_dir(dest)
+    try:
+        names = os.listdir(b)
+    except OSError:
+        return
+    for n in names:
+        if n.startswith(".partial-"):
+            _discard(os.path.join(b, n), b)
+
+
+def finish(dest, stamp, keep, prune=True):
     """Mark a finished run and drop old versions. Returns how many were removed."""
     b = base_dir(dest)
     removed = 0
     if dest["fstype"] in LINKS_OK:
         part = os.path.join(b, f".partial-{stamp}")
-        if os.path.isdir(part):
-            os.replace(part, os.path.join(b, stamp))
+        if not os.path.isdir(part):
+            raise OSError("nothing arrived on the drive")
+        os.replace(part, os.path.join(b, stamp))
         old = [p for _s, p in versions(dest)][max(1, keep):]
     else:
         ch = os.path.join(b, "changed")
         old = sorted([os.path.join(ch, n) for n in (os.listdir(ch) if os.path.isdir(ch) else []) if STAMP_RE.match(n)],
                      reverse=True)[max(1, keep):]
-    for p in old:
-        shutil.rmtree(p, ignore_errors=True)
-        removed += 1
+    for p in old if prune else []:
+        removed += _discard(p, b)
     with open(os.path.join(b, "LAST"), "w") as f:
         f.write(stamp)
-    for n in os.listdir(b):  # leftovers from runs that were stopped
-        if n.startswith(".partial-") and n != f".partial-{stamp}":
-            shutil.rmtree(os.path.join(b, n), ignore_errors=True)
+    clean_leftovers(dest)
     return removed
 
 
@@ -206,6 +240,39 @@ def parse_progress(line):
     if not m:
         return None
     return int(m.group(1).replace(",", "")), int(m.group(2)), m.group(3), m.group(4)
+
+
+ERROR_RE = re.compile(r"rsync: .*")  # anywhere: rsync puts it right behind the progress, on the same line
+CODE_RE = re.compile(r"\((\d+)\)$")
+SAFE = " Earlier backups weren't touched."
+FULL = "The drive is full, so this backup didn't finish. Free some space on it, or delete an old version (Open backups)." + SAFE
+READ_ONLY = "The drive switched to read-only, so this backup didn't finish. Unplug it safely and plug it back in. If it keeps " \
+            "happening, check it for errors." + SAFE
+NO_ACCESS = "You're not allowed to write to the backup folder on that drive, so this backup didn't finish." + SAFE
+DRIVE_LOST = "The backup drive stopped answering, so this backup didn't finish. Check the cable, and the drive's health." + SAFE
+TOO_BIG = "One of your files is too big for this drive (FAT32 stops at 4 GB), so this backup didn't finish. Untick its folder, " \
+          "or use a drive with another format." + SAFE
+
+
+def _code(error):
+    m = CODE_RE.search(error)
+    return int(m.group(1)) if m else 0
+
+
+def _reading(error):
+    """Was this about reading your own files? Everything else is about the backup drive."""
+    return error.startswith("rsync: [sender]")
+
+
+def drive_trouble(errors):
+    """What's wrong with the backup drive, in words, or "" if it's fine and only some files didn't want to."""
+    codes = {_code(e) for e in errors if not _reading(e)}
+    for numbers, words in (((errno.ENOSPC, errno.EDQUOT), FULL), ((errno.EFBIG,), TOO_BIG), ((errno.EROFS,), READ_ONLY),
+                           ((errno.EIO, errno.ENXIO, errno.ENODEV, errno.ENOTCONN, errno.ESHUTDOWN, errno.ESTALE,
+                             errno.EREMOTEIO), DRIVE_LOST), ((errno.EACCES,), NO_ACCESS)):
+        if codes.intersection(numbers):
+            return words
+    return ""
 
 
 class Job:
@@ -220,43 +287,81 @@ class Job:
         self.errors = []
 
     def start(self):
-        b = base_dir(self.dest)
+        su.background(self._prepare, self._run)
+
+    def _prepare(self):
+        """Off the GTK thread: the drive may be asleep, and clearing up can take a while. Returns (command, what's wrong)."""
         try:
-            os.makedirs(b, exist_ok=True)
+            os.makedirs(base_dir(self.dest), exist_ok=True)
         except OSError as e:
-            self.on_done(False, f"Can't write to {self.dest['mount']}: {e.strerror}")
-            return
+            return None, f"Can't write to {self.dest['mount']}: {e.strerror}"
+        if not any(os.path.exists(os.path.join(su.HOME, s)) for s in self.sources):
+            return None, "None of the folders you ticked are there any more, so there was nothing to back up."
+        clean_leftovers(self.dest)
         snapshot_wardrive_db()
-        cmd, self.target = rsync_cmd(self.dest, self.sources, self.stamp)
+        return rsync_cmd(self.dest, self.sources, self.stamp)[0], ""
+
+    def _run(self, ready):
+        cmd, wrong = ready if isinstance(ready, tuple) else (None, f"Couldn't start: {ready}")
+        if wrong or self.stopped:
+            return self.on_done(False, wrong or self._stopped_words())
         self.started = time.time()
 
-        def line(l):
-            p = parse_progress(l)
-            if p:
-                self.on_progress(*p)
-            elif l.startswith("rsync:") or "failed:" in l:
-                self.errors.append(l.strip())
-
         def done(rc):
-            if self.stopped:
-                return self.on_done(False, "Stopped. Your earlier backups are still there. The next run " + (
-                    "starts over." if self.dest["fstype"] in LINKS_OK else "picks up where this left off."))
-            if rc in (0, 23, 24):
-                try:
-                    removed = finish(self.dest, self.stamp, self.keep)
-                except OSError as e:
-                    return self.on_done(False, f"Copied, but couldn't finish up: {e}")
-                skipped = f" {len(self.errors)} file(s) couldn't be copied (names the drive can't store, or " \
-                          f"unreadable)." if rc == 23 and self.errors else ""
-                pruned = f" Removed {removed} old version(s)." if removed else ""
-                secs = time.time() - self.started
-                took = "under a minute" if secs < 60 else f"{int(secs // 60)} min"
-                self.on_done(True, f"Backed up in {took}.{skipped}{pruned}")
-            elif rc == 11 or any("No space left" in e for e in self.errors):
-                self.on_done(False, "The drive is full. Free some space or keep fewer versions.")
-            else:
-                self.on_done(False, (self.errors[-1] if self.errors else f"rsync stopped with error {rc}")[:200])
-        self.proc = su.stream(cmd, line, done)
+            su.background(lambda: self._wrap_up(rc),
+                          lambda r: self.on_done(*(r if isinstance(r, tuple) else (False, f"Couldn't finish up: {r}"))))
+        self.proc = su.stream(cmd, self._line, done)
+
+    def _line(self, l):
+        p = parse_progress(l)
+        if p:
+            self.on_progress(*p)
+        m = ERROR_RE.search(l)
+        if m:
+            self.errors.append(m.group().strip())
+
+    def _stopped_words(self):
+        return "Stopped. Your earlier backups are still there. The next run " + (
+            "starts over." if self.dest["fstype"] in LINKS_OK else "picks up where this left off.")
+
+    def _wrap_up(self, rc):
+        """rsync is done: did it work? Returns (ok, message)."""
+        wrong = self._what_went_wrong(rc)
+        if wrong:
+            clean_leftovers(self.dest)  # or it keeps the space the next run needs
+            return False, wrong
+        bad_reads = any(_reading(e) and _code(e) == errno.EIO for e in self.errors)
+        try:
+            # files your own drive can't read any more may only exist in the old versions
+            removed = finish(self.dest, self.stamp, self.keep, prune=not bad_reads)
+        except OSError as e:
+            clean_leftovers(self.dest)
+            return False, f"Copied, but couldn't finish up: {e}"
+        skipped = ""
+        if bad_reads:
+            skipped = " But some files couldn't be read: the drive they're on has errors, so check it on the Drives page. No old " \
+                      "versions were removed."
+        elif rc == 23:
+            count = f"{len(self.errors)} file(s)" if self.errors else "Some files"
+            skipped = f" {count} couldn't be copied (names the drive can't store, or unreadable)."
+        pruned = f" Removed {removed} old version(s)." if removed else ""
+        secs = time.time() - self.started
+        took = "under a minute" if secs < 60 else f"{int(secs // 60)} min"
+        return True, f"Backed up in {took}.{skipped}{pruned}"
+
+    def _what_went_wrong(self, rc):
+        """Why this run doesn't count as a backup, or "". 23 is "some files didn't make it": fine for a file you can't read
+        (or that one file would stop every backup from now on), not fine when the drive is the problem. 24: some were deleted meanwhile."""
+        if rc == 0:
+            return ""
+        if self.stopped:
+            return self._stopped_words()
+        trouble = drive_trouble(self.errors)
+        if trouble or rc in (23, 24):
+            return trouble
+        if rc == 127:
+            return "rsync isn't installed, and backups need it (sudo apt install rsync)."
+        return (self.errors[0] if self.errors else f"rsync stopped with error {rc}")[:200]
 
     def stop(self):
         self.stopped = True
