@@ -1,4 +1,4 @@
-"""Your movies and shows on Home, under the categories: what you're in the middle of, your shows, your movies. Posters and all of it
+"""Your movies and shows, on Home (under the categories) and on Media: what you're in the middle of, your shows, your movies. Posters and all of it
 come from Kodi's own library (kodi.py), and Kodi plays them."""
 import math
 import threading
@@ -14,6 +14,7 @@ from pages.devicebox import put
 from pages.playerbox import rounded, tint
 
 SMALL, GAP, PAD = 138, 14, 4   # pixels: the narrowest poster, between two, and around one (for the ring)
+ROOMY, LINES = 168, 2          # on the Media page: the narrowest poster, and how many rows of shows and of movies
 FEWEST, MOST = 3, 9            # posters side by side
 BIGGEST = 210                  # no poster gets wider than this
 EPISODE = 38                   # letters: how wide an episode wants to be
@@ -132,9 +133,10 @@ class More(Gtk.Button):
 
 
 class Section:
-    """A heading, one row, and room for all of them once you ask."""
+    """A heading, one row (or a few), and room for all of them once you ask."""
 
-    def __init__(self, box, name, title, more=""):
+    def __init__(self, box, name, title, more="", lines=1):
+        self.lines = lines
         self.box, self.name, self.more, self.items, self.extras = box, name, more, [], []
         self.row, self.grid = ui.Tiles(gap=GAP, row_gap=GAP), ui.hideable(ui.vbox(gap=GAP))
         self.shut = ui.hideable(ui.button("Close", box.back, "quiet"))
@@ -148,7 +150,7 @@ class Section:
         """first: what goes in the row. all_: everything, for the grid, by name."""
         self.items, self.extras = list(all_), list(extras)
         self.row.clear()
-        self.shown = [Poster(self.box, t, self.text(t)) for t in first[:MOST]]
+        self.shown = [Poster(self.box, t, self.text(t)) for t in first[:MOST * self.lines]]
         self.last = More(self.more, len(self.items), lambda: self.box.open_all(self)) if self.more and self.items else None
         for p in self.shown + [self.last] * bool(self.last):
             self.row.put(p)
@@ -199,7 +201,7 @@ class Section:
                     tiles.set_columns(n)
             for p in self.all:
                 p.resize(w)
-        room = n - bool(self.last)
+        room = n * self.lines - bool(self.last)
         there = self.shown[:room] + [self.last] * bool(self.last)
         for p in self.shown:
             p.set_visible(p in there)
@@ -241,11 +243,13 @@ class Panel:
             b.connect("toggled", self._picked, s)
             self.seasons.put(ui.cls(b, "chip"))
         self.seasons.show_all()
-        self.pick(nxt["season"])
+        was = self.box.seasons.get(t["id"])  # the one you were in last
+        self.pick(was if was in self.tabs else nxt["season"])
         self.widget.show()
 
     def _picked(self, _b, s):
         if not self._filling:
+            self.box.seasons[self.t["id"]] = s
             self.pick(s)
 
     def pick(self, s):
@@ -274,29 +278,36 @@ class Panel:
     def turn(self, by):
         """The season before or after. Returns its button."""
         keys = list(self.tabs)
-        self.pick(keys[(keys.index(self.season) + by) % len(keys)])
+        s = self.box.seasons[self.t["id"]] = keys[(keys.index(self.season) + by) % len(keys)]
+        self.pick(s)
         return self.tabs[self.season]
 
 
 class WatchBox:
-    def __init__(self, app, moved, tinted, reveal):
-        """moved(): something came, went or changed size. tinted(two colors or None): the room should follow. reveal(widget): bring it
+    # shared by the one on Home and the one on Media
+    seasons = {}      # {show: the season you were in last}, until Tech Station closes
+    pics = {}         # {path: its picture}
+    playing = False   # from the press until it's over
+
+    def __init__(self, app, moved, tinted, reveal, roomy=False):
+        """roomy: bigger posters and more of them. moved(): something came, went or changed size. tinted(two colors or None): the room should follow. reveal(widget): bring it
         into view."""
         self.app, self.moved, self.tinted, self.reveal = app, moved, tinted, reveal
         self.on = self._busy = self._again = False
         self.stamp, self.lib, self.key, self.off = None, None, None, set()
-        self.pics, self._batch = {}, 0        # {path: its picture}, and which round of loading this is
+        self._batch = 0                       # which round of loading pictures this is
         self._near = self._due = self._rest = 0
-        self.playing = False                  # from the press until it's over
+        self._back_to = None                  # (section, show, episode, when you last played that show): where you land once it's over
         self.monitor, self._sigs = None, []
         self.note = ui.hideable(ui.label("", "warnc", "small", wrap=True))
         self.keep = Section(self, "keep", "Keep watching")
-        self.shows = Section(self, "shows", "TV shows", "All shows")
-        self.movies = Section(self, "movies", "Movies", "All movies")
+        self.small, lines = (ROOMY, LINES) if roomy else (SMALL, 1)
+        self.shows = Section(self, "shows", "TV shows", "All shows", lines)
+        self.movies = Section(self, "movies", "Movies", "All movies", lines)
         self.sections = (self.keep, self.shows, self.movies)
         self.panel, self.came = Panel(self), None  # (which title you came from when something opened)
         self.widget = ui.hideable(ui.vbox(self.note, *[s.widget for s in self.sections], gap=24))
-        self.columns, self.wide, self.room = MOST, SMALL, 0
+        self.columns, self.wide, self.room = MOST, self.small, 0
 
     # ------------------------------------------------------------ staying up to date
     def shown(self):
@@ -378,7 +389,7 @@ class WatchBox:
                 t = next((s for s in lib["shows"] if s["id"] == self.panel.t["id"]), None)
                 if t:
                     season = self.panel.season
-                    self.panel.show(t, self.panel.section)
+                    self._put_panel(t, self.panel.section)
                     if season in self.panel.tabs:
                         self.panel.pick(season)
                 else:
@@ -386,9 +397,11 @@ class WatchBox:
             if self.room:
                 self.arrange(self.room)
             self._load()
-            if here:
+            if here and not self._back_to:
                 self._land(here)
             self.moved()
+        if self._back_to and not self.playing:
+            self._come_back()
         for p in self._posters():
             p.dim(kodi.outside(kodi.plays(p.t)["file"]) in self.off)
 
@@ -396,20 +409,25 @@ class WatchBox:
         return [p for s in self.sections for p in s.shown + s.all]
 
     def _name_of(self, w):
-        """(section, kind, id) of the poster you're on, so you can land on it again when they're new ones."""
+        """(section, kind, id) of the poster you're on, so you can land on it again when they're new ones. In an open show: the episode,
+        or the season."""
         for s in self.sections:
             for p in s.posters():
                 if p is w:
                     return s.name, p.t["kind"], p.t["id"]
             if w is not None and w is s.last:
                 return s.name, "", 0
-        return ("panel", "", 0) if w is not None and w.is_ancestor(self.panel.widget) else None
+        if w is None or not w.is_ancestor(self.panel.widget):
+            return None
+        if w in self.panel.rows:
+            return "panel", "episode", w.t["id"]
+        return next((("panel", "season", s) for s, b in self.panel.tabs.items() if b is w), ("panel", "", 0))
 
     def _land(self, name):
         """Back to the same title, or to the first of its row if it moved on."""
         section = next((s for s in self.sections if s.name == name[0]), None)
         if name[0] == "panel":
-            to = self.panel.go if self.panel.t else None
+            to = self._in_panel(*name[1:]) if self.panel.t else None
         elif section is None:
             to = None
         elif not name[1] and section.last and not section.open:
@@ -419,6 +437,11 @@ class WatchBox:
             to = next((p for p in some if (p.t["kind"], p.t["id"]) == name[1:]), None) or (some[0] if some else None)
         if to is not None:
             GLib.idle_add(lambda: (to.get_mapped() and self._focus(to), False)[1])
+
+    def _in_panel(self, kind, i):
+        """The button of that episode or season in the open show, or else the one to go on with."""
+        return next((b for b in self.panel.rows if b.t["id"] == i), self.panel.go) if kind == "episode" else \
+            self.panel.tabs.get(i, self.panel.go) if kind == "season" else self.panel.go
 
     def _load(self):
         """The pictures, off the GTK thread. Only those of posters that are there."""
@@ -450,7 +473,7 @@ class WatchBox:
 
     def arrange(self, room):
         self.room = room
-        n = max(FEWEST, min(MOST, int((room + GAP) // (ui.px(SMALL) + 2 * ui.px(PAD) + GAP))))
+        n = max(FEWEST, min(MOST, int((room + GAP) // (ui.px(self.small) + 2 * ui.px(PAD) + GAP))))
         self.columns, self.wide = n, max(60, min(ui.px(BIGGEST), int((room - GAP * (n - 1)) // n) - 2 * ui.px(PAD)))
         for s in self.sections:
             s.arrange(n, self.wide)
@@ -458,6 +481,7 @@ class WatchBox:
 
     # ------------------------------------------------------------ opening and closing
     def press(self, p):
+        p.grab_focus()  # where you are, so you can come back to it
         if p.t["kind"] == "show" and p in self.shows.shown + self.shows.all:
             self.open_show(p.t, self.shows)
         else:
@@ -465,14 +489,37 @@ class WatchBox:
 
     def open_show(self, t, section):
         self.came = (section.name, "show", t["id"])
+        self._put_panel(t, section)
+        self.moved()
+        self._go_to(self.panel.go, self.panel.widget)
+
+    def _put_panel(self, t, section):
+        """Under that row. Or under your shows, if it isn't in that row any more: a show you finished leaves Keep watching."""
+        if not any(p.t["kind"] == "show" and p.t["id"] == t["id"] for p in section.posters()):
+            section = self.shows
         parent = self.panel.widget.get_parent()
         if parent is not section.widget:
             if parent:
                 parent.remove(self.panel.widget)
             section.widget.pack_start(self.panel.widget, False, False, 0)
         self.panel.show(t, section)
+
+    def _come_back(self):
+        """You watched an episode, and it's over: the show is open in that season, and you're on the episode you watched last, so the
+        next one is a press away. (Kodi may have gone on by itself, so that can be another one than you started.)"""
+        (name, show, episode, before), self._back_to = self._back_to, None
+        t = next((s for s in self.lib["shows"] if s["id"] == show), None)
+        if t is None:
+            return
+        e = kodi.latest(t)
+        if e is None or e["last"] == before:  # Kodi doesn't write down a short look
+            e = next((x for x in t["episodes"] if x["id"] == episode), None) or kodi.plays(t)
+        self.seasons[show] = e["season"]
+        if self.panel.t is None or self.panel.t["id"] != show:
+            self.came = (name, "show", show)
+        self._put_panel(t, next(s for s in self.sections if s.name == name))
         self.moved()
-        self._go_to(self.panel.go, self.panel.widget)
+        self._go_to(self._in_panel("episode", e["id"]), self.panel.widget)
 
     def open_all(self, section):
         self._shut_panel()
@@ -494,6 +541,8 @@ class WatchBox:
             if w.get_mapped() and w.get_allocated_width() > 1:
                 self._focus(w)
                 self.reveal(whole)
+                if w is not whole:  # (a long season is higher than the window)
+                    self.reveal(w)
             elif tries:
                 GLib.timeout_add(30, lambda: go(tries - 1))
             return False
@@ -566,10 +615,15 @@ class WatchBox:
         drive = kodi.outside(t["file"])
         if drive in self.off:
             return self.app.say(f"{t['title']} is on {shelf.folder_name(drive)}. Plug it in and try again.")
-        self.playing = True
+        WatchBox.playing, self._back_to = True, None
+        if t["kind"] == "episode":
+            section = self.panel.section if self.panel.t and self.panel.t["id"] == t["show"] else self._row_you_are_in()
+            last = kodi.latest(next((s for s in self.lib["shows"] if s["id"] == t["show"]), {"episodes": []}))
+            self.seasons[t["show"]] = t["season"]
+            self._back_to = section.name, t["show"], t["id"], last and last["last"]
         self.app.say(f"Starting {t['title']} in Kodi…" if not kodi.far(t) or over else f"Continuing {t['title']} in Kodi…")
         if su.FAKE:
-            self.playing = False
+            WatchBox.playing, self._back_to = False, None
             return
 
         def work():
@@ -578,7 +632,7 @@ class WatchBox:
 
         def done(r):
             if isinstance(r, Exception):
-                self.playing = False
+                WatchBox.playing, self._back_to = False, None
                 if not isinstance(r, kodi.Trouble):
                     print("kodi:", r)
                 return self.app.say(str(r) if isinstance(r, kodi.Trouble) else "Kodi didn't want to. Try it from Kodi itself.")
@@ -596,15 +650,22 @@ class WatchBox:
         return True
 
     def _over(self, closed):
-        self.playing = False
-        if closed is True and self.app.win:
-            self.app.win.present_with_time(now_for(self.app.win))
+        WatchBox.playing, win = False, self.app.win
+        if closed is True and win:
+            win.present_with_time(now_for(win))
+        elif win and win.is_active():  # you're back already, and busy with something else
+            self._back_to = None
         self.look()
+
+    def _row_you_are_in(self):
+        w = self.app.win.get_focus() if self.app.win else None
+        return next((s for s in self.sections if w is not None and w.is_ancestor(s.widget)), self.shows)
 
     def menu(self, w, ev):
         t = self.title_at(w)
         if t is None:
             return False
+        w.grab_focus()
         m = Gtk.Menu()
         for text, over in ((f"Continue, {kodi.left(t)}" if kodi.far(t) else "Play", False), ("Start over", True)):
             it = Gtk.MenuItem(label=text)

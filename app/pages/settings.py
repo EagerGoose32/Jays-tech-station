@@ -154,8 +154,8 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Now playing", self.sw_music, "The song, its cover and pause / next at the top of Home, from "
                                     "Spotify, your browser or any other player."), False, False, 0)
         self.sw_media = ui.switch(su.conf_get("tab_media", True), lambda v: self._tab("tab_media", v))
-        x.pack_start(ui.setting_row("Media tab", self.sw_media, "Next to Home: what's playing, big, with your albums and what you have to watch "
-                                    "with."), False, False, 0)
+        x.pack_start(ui.setting_row("Media tab", self.sw_media, "Next to Home: what's playing, big, with your albums, your movies and shows, "
+                                    "and what you have to watch with."), False, False, 0)
         self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
         x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
                                     "of."), False, False, 0)
@@ -178,7 +178,7 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Screen moods", self.sw_moods, "Movie, Night, Gaming and Quiet, and your own presets from the Display "
                                     "page. Press one again and everything goes back to how it was."), False, False, 0)
         self.sw_watch = ui.switch(su.conf_get("home_watch", True), lambda v: self._home("home_watch", v))
-        x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters from your Kodi library, under the categories. Only there if "
+        x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters from your Kodi library, on Home and on the Media tab. Only there if "
                                     "you have one. They're already on this PC, so nothing goes online."), False, False, 0)
         self.sw_full = ui.switch(su.conf_get("watch_full", True), lambda v: su.conf_set("watch_full", v))
         x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "Kodi goes full screen when you start something here, also if you "

@@ -1,4 +1,4 @@
-"""Media: what's playing, big. Under it your own albums, and what you have to watch with. "Dim the lights" makes it the whole screen."""
+"""Media: what's playing, big. Under it your own albums, the posters of your movies and shows, and what you have to watch with. "Dim the lights" makes it the whole screen."""
 from gi.repository import Gio, Gtk
 
 import capture
@@ -11,6 +11,7 @@ from pages.dimmed import Dimmed
 from pages.room import Room
 from pages.shelfbox import Tile, picture
 from pages.soundbox import Sound
+from pages.watchbox import WatchBox
 
 # Programs for films, shows and music, by what their menu entry is called
 WATCH = ("kodi", "jellyfin", "plex", "stremio", "hypnotix", "freetube", "steamlink", "moonlight", "vlc", "mpv", "celluloid", "totem")
@@ -69,28 +70,32 @@ class MediaPage(Room):
         top.pack_start(self.quiet, True, True, 0)
         top.pack_end(self.dim_btn, False, False, 0)
         self.albums = AlbumBox(app, self.rearrange, lambda: None, roomy=True)
+        self.music.mix = self.albums.shuffle_options
         self.tiles = ui.Tiles(gap=12, row_gap=12)
-        self.watch = ui.hideable(ui.vbox(ui.label("Something to watch or hear", "h"), self.tiles, gap=12))
-        for w in (top, self.albums.widget, self.watch):
+        self.apps = ui.hideable(ui.vbox(ui.label("Something to watch or hear", "h"), self.tiles, gap=12))
+        self.watch = WatchBox(app, self.rearrange, self._poster_tint, self.widget.reveal, roomy=True)  # (the controller looks for this name)
+        for w in (top, self.albums.widget, self.watch.widget, self.apps):
             self.body.pack_start(w, False, False, 0)
         self.dim = Dimmed(app, self)
         self.monitor, self._made = None, None
+        self._cover_colors = self._poster_colors = None
 
     # ------------------------------------------------------------ when it shows
     def shown(self):
         super().shown()
-        for part in (self.sound, self.albums, self.music):
+        for part in (self.sound, self.albums, self.music, self.watch):
             part.shown()
         self._look()
 
     def hidden(self):
         super().hidden()
         self.dim.close()
-        for part in (self.sound, self.albums, self.music):
+        for part in (self.sound, self.albums, self.music, self.watch):
             part.hidden()
 
     def refresh(self):
         self.daylight()
+        self.watch.look()
 
     def _moved(self):
         there = self.music.widget.get_visible()
@@ -99,7 +104,17 @@ class MediaPage(Room):
         self.rearrange()
 
     def _tint(self, colors):
-        self.lit(ui.lamps(*colors, by_cover=True) if colors and su.conf_get("home_glow", True) else None)
+        """The room in the cover's colors, or in those of the poster you're on."""
+        self._cover_colors = colors
+        self._light_up()
+
+    def _poster_tint(self, colors):
+        self._poster_colors = colors
+        self._light_up()
+
+    def _light_up(self):
+        colors = (self._poster_colors or self._cover_colors) if su.conf_get("home_glow", True) else None
+        self.lit(ui.lamps(*colors, by_cover=not self._poster_colors) if colors else None)
 
     # ------------------------------------------------------------ what you have to watch with
     def _look(self):
@@ -139,7 +154,7 @@ class MediaPage(Room):
             t.btn.connect("clicked", lambda _b, fn=fn: fn())
             self.tiles.put(t.widget)
         self.tiles.show_all()
-        self.watch.set_visible(bool(got))
+        self.apps.set_visible(bool(got))
         self.rearrange()
 
     def _open(self, path):
@@ -152,6 +167,7 @@ class MediaPage(Room):
         self.music.cover.resize(min(big, max(140, room // 3)))
         self.music.fit(room - self.dim_btn.get_preferred_width()[0] - 20)
         self.albums.fit(room, high >= ui.px(700))
+        self.watch.arrange(room)
         n = len(self.tiles.tiles)
         most = max(1, int((room + 12) // (ui.chars_wide(self.tiles, 15) + 82)))
         self.tiles.set_columns(max(min(4, most), ui.even_columns(n, most)))

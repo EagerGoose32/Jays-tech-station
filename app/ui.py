@@ -161,6 +161,17 @@ button.small-pin { padding: 3px 11px; }
 button.quiet { background: transparent; border: none; padding: 2px 8px; color: #b8a7a5; }
 button.quiet:hover { background: #2b2226; color: #f4ebe6; }
 button.round { padding: 9px; border-radius: 50%; }
+.rating { margin-left: -4px; }  /* so the heart lines up with the text */
+button.mode { padding: 7px; min-width: 0; min-height: 0; }
+button.mode .icon { color: #9d8c8b; }
+button.mode.on { background: rgba(255, 235, 225, 0.13); }
+button.mode.on .icon { color: #ff9a9d; }
+button.love, button.star { background: transparent; border: none; padding: 5px 4px; border-radius: 9px; }
+button.love { margin-right: 8px; }
+button.love .icon, button.star .icon { color: #9d8c8b; }
+button.love:hover, button.star:hover { background: rgba(255, 235, 225, 0.1); }
+button.love.on .icon { color: #ff5a5f; }
+button.star.on .icon { color: #ffc65c; }
 button.cover { padding: 0; background: transparent; border: none; color: #ff9a9d; }
 button.cover:hover { opacity: 0.85; }
 button.album { padding: 6px; background: transparent; border: none; border-radius: 16px; color: #ff9a9d; }
@@ -178,7 +189,7 @@ button.quiet:disabled .icon { color: #57494d; }
 button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
-button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.chip, button.poster, button.mood, button.outpick, button.sayer { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.chip, button.poster, button.mood, button.outpick, button.sayer, button.love, button.star { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .phone-tip-window { background: transparent; }
 .phone-tip { background: #2f2328; border: 1px solid #ff9a9d; border-radius: 14px; padding: 12px 16px; }
 .icon { color: #ff9a9d; }
@@ -475,7 +486,7 @@ class Icon(Gtk.DrawingArea):
 
     def __init__(self, name, size=20):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
-        self.name, self.size = name, size
+        self.name, self.size, self.filled = name, size, False
         self.fit()
         _zoomed.add(self)
         cls(self, "icon")
@@ -484,6 +495,12 @@ class Icon(Gtk.DrawingArea):
     def change(self, name):
         if name != self.name:
             self.name = name
+            self.queue_draw()
+
+    def fill(self, on):
+        """Colored in, instead of only its outline."""
+        if on != self.filled:
+            self.filled = on
             self.queue_draw()
 
     def resize(self, size):
@@ -497,11 +514,14 @@ class Icon(Gtk.DrawingArea):
     def shape(self, k):
         """The drawing itself, for a screen where everything is k times as big."""
         big = px(self.size) * k
-        key = (self.name, big, k)
+        key = (self.name, self.filled, big, k)
         if key not in _shapes:
             try:
                 with open(os.path.join(ICON_DIR, self.name + ".svg"), "rb") as f:
-                    svg = f.read().replace(b"currentColor", b"#ffffff")
+                    svg = f.read()
+                if self.filled:
+                    svg = svg.replace(b'fill="none"', b'fill="currentColor"')
+                svg = svg.replace(b"currentColor", b"#ffffff")
                 pix = GdkPixbuf.Pixbuf.new_from_stream_at_scale(
                     Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(svg)), big, big, True, None)
                 _shapes[key] = Gdk.cairo_surface_create_from_pixbuf(pix, k, None)
@@ -674,6 +694,15 @@ class Shrinks(Gtk.ScrolledWindow):
         least, wants = Gtk.ScrolledWindow.do_get_preferred_width(self)
         least = min(least, int(chars_wide(self, self.letters)))
         return least, max(least, wants)
+
+    def reveal(self, w):
+        """Scroll just far enough to see all of w, or its top if it's too big."""
+        body, adj = self.get_child().get_child(), self.get_vadjustment()
+        at = w.translate_coordinates(body, 0, 0)
+        if at and w.get_mapped():
+            top, bottom = at[1] - 60, at[1] + w.get_allocated_height() + 30
+            if top < adj.get_value() or bottom > adj.get_value() + adj.get_page_size():
+                adj.set_value(max(0, min(top, bottom - adj.get_page_size()) if bottom - top <= adj.get_page_size() else top))
 
 
 def repaint_when_still(win, after=150, at_most=1000):

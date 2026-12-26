@@ -26,6 +26,7 @@ from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
 
 import players as pl  # noqa: E402
 import privacy  # noqa: E402
+import ratings  # noqa: E402
 import sysutil as su  # noqa: E402
 from fake_player import Player, song  # noqa: E402
 
@@ -213,6 +214,20 @@ class OnABus(unittest.TestCase):
         box.next.clicked()
         self.assertTrue(until(lambda: box.title.get_text() == "Two & <3" and box.cover.pix is None))
         self.assertEqual(box.album.get_text(), "Y")
+        self.assertTrue(box.shuffle.get_visible() and box.loop.get_visible())
+        box.shuffle.clicked()
+        self.assertTrue(until(lambda: p.shuffle and box.shuffle.get_tooltip_text() == "Shuffle is on"))
+        seen = []
+        for how in ("Playlist", "Track", "None"):
+            box.loop.clicked()
+            self.assertTrue(until(lambda: p.loop == how and box.now["loop"] == how))
+            seen.append((box.loop.icon.name, box.loop.get_style_context().has_class("on")))
+        self.assertEqual(seen, [("repeat", True), ("repeat-1", True), ("repeat", False)])
+        self.ask(pl.in_order)
+        self.assertTrue(until(lambda: not p.shuffle and not box.now["shuffle"]))
+        no = pl.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "Tab"}}, {})  # a browser can't
+        box._modes(no)
+        self.assertFalse(box.shuffle.get_visible() or box.loop.get_visible())
         box.play.clicked()
         self.assertTrue(until(lambda: box.where.get_text().startswith("PAUSED")))
         self.assertEqual((box.play.get_tooltip_text(), box.play.icon.name, box._tick), ("Play", "play", 0))
@@ -221,6 +236,80 @@ class OnABus(unittest.TestCase):
         box.hidden()
         self.assertEqual((box.watch.subs, box._due, box._tick), ([], 0, 0))
         self.assertEqual(messages, [])
+
+
+class Loved(unittest.TestCase):
+    """Hearts and stars, in a settings folder of their own."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        for obj, name, new in ((su, "FAKE", None), (su, "CONF_DIR", os.path.join(t.name, "conf")), (ratings, "_known", None)):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+
+    @staticmethod
+    def song(title="One", artist="A", album="X", file=""):
+        return {"title": title, "artist": artist, "album": album, "file": file}
+
+    def test_keeps_what_you_said(self):
+        one = self.song()
+        self.assertEqual(ratings.of(one), (False, 0))
+        ratings.put(one, love=True)
+        ratings.put(one, stars=4)
+        ratings._known = None  # Tech Station started again
+        self.assertEqual(ratings.of(one), (True, 4))
+        self.assertEqual(ratings.of(self.song("ONE ", "a", "The best of A", "/m/other.mp3")), (True, 4))  # the same song somewhere else
+        self.assertEqual(ratings.of(self.song(artist="B")), (False, 0))
+        self.assertEqual(os.stat(ratings.path()).st_mode & 0o777, 0o600)
+        ratings.put(one, love=False)
+        ratings.put(one, stars=0)
+        self.assertEqual(ratings.load(), {})  # nothing left to say about it
+
+    def test_songs_without_a_name(self):
+        ratings.put(self.song("track01.flac", "", "", "/m/a/track01.flac"), love=True)
+        self.assertEqual(ratings.of(self.song("track01.flac", "", "", "/m/b/track01.flac")), (False, 0))
+        ratings.put(self.song("", "", ""), love=True)
+        self.assertEqual(len(ratings.load()), 1)
+
+    def test_a_broken_list_is_kept_aside(self):
+        os.makedirs(su.CONF_DIR)
+        with open(ratings.path(), "w") as f:
+            f.write('{"half a li')
+        ratings.put(self.song(), stars=3)
+        self.assertEqual(ratings.of(self.song()), (False, 3))
+        with open(ratings.path() + ".broken") as f:
+            self.assertEqual(f.read(), '{"half a li')
+
+    @unittest.skipUnless(SCREEN, "needs a screen")
+    def test_the_heart_and_the_stars(self):
+        from pages.playerbox import Rating
+        said, now = [], [self.song()]
+        home, media = (Rating(types.SimpleNamespace(say=said.append), lambda: now[0]) for _ in range(2))
+        lit = lambda r: (r.heart.icon.filled, [b.icon.filled for b in r.star].count(True))  # noqa: E731
+        home.look()
+        self.assertEqual(lit(home), (False, 0))
+        home.heart.clicked()
+        home.star[3].clicked()
+        self.assertEqual(lit(home), (True, 4))
+        media.look()
+        self.assertEqual(lit(media), (True, 4))  # the same on both
+        now[0] = self.song("Two")
+        home.look()
+        self.assertEqual(lit(home), (False, 0))
+        now[0] = self.song()
+        home.look()
+        home.star[1].clicked()
+        self.assertEqual(lit(home), (True, 2))
+        home.star[1].clicked()  # the same one again takes them off
+        self.assertEqual((lit(home), ratings.of(now[0])), ((True, 0), (True, 0)))
+        with mock.patch.object(su, "write_private", side_effect=OSError("full")):
+            home.star[4].clicked()
+        self.assertEqual((lit(home), len(said)), ((True, 0), 1))  # never shows what it couldn't keep
+        now[0] = None
+        home.look()
+        self.assertFalse(home.get_visible())
 
 
 @unittest.skipUnless(SCREEN, "needs a screen")

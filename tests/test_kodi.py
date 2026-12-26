@@ -215,6 +215,7 @@ class OnHome(T.Home):
         p.start()
         self.addCleanup(p.stop)
         self.w = self.home.watch
+        self.w.seasons.clear()
         self.w.look()
         self.assertTrue(T.until(lambda: self.w.lib and self.w.keep.shown and self.w.keep.shown[0].get_allocated_width() > 1))
         self.played = []
@@ -274,6 +275,95 @@ class OnHome(T.Home):
         w.look()
         self.assertTrue(T.until(lambda: self.names(w.keep.shown)[0] == "The Heat" and w.keep.shown[0].has_focus()))
         self.assertEqual(w.keep.shown[0].text.get_text(), "50 min left")
+
+    def watched(self, *rows):
+        """Kodi writes down what you watched: (episode, when, how far)."""
+        c = sqlite3.connect(os.path.join(self.top, "Database/MyVideos121.db"))
+        c.executemany("UPDATE episode_view SET lastPlayed = ?, resumeTimeInSeconds = ?, totalTimeInSeconds = 100 WHERE idEpisode = ?",
+                      [(when, far, i) for i, when, far in rows])
+        c.commit()
+        c.close()
+
+    def play_for_real(self, *rows):
+        """Press play, with a Kodi that's done right away. rows: what it writes down."""
+        from pages import watchbox
+        for obj, name, new in ((kodi, "play", lambda *_a: "ours"), (watchbox, "quiet_music", lambda: None), (watchbox, "window_of_kodi", lambda: None),
+                               (watchbox.WatchBox, "_wait", staticmethod(lambda _r: (self.watched(*rows), True)[1])), (watchbox, "now_for", lambda _w: 0),
+                               (kodi, "unplugged", lambda _l: set())):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.w.__dict__.pop("play", None)
+        self.w.off = set()
+
+    def test_back_in_the_season_you_were_in(self):
+        w = self.w
+        self.play_for_real((13, "2026-12-25 20:00:00", 99))
+        next(p for p in w.shows.shown if p.t["title"] == "Hill").clicked()
+        w.panel.tabs[2].clicked()
+        w.panel.rows[0].clicked()  # the only one of season 2, so what's next isn't in it any more
+        self.assertTrue(T.until(lambda: not w.playing and w.panel.rows and w.panel.rows[0].has_focus()))
+        self.assertEqual((w.panel.season, w.panel.rows[0].t["id"], w.panel.section.name), (2, 13, "shows"))
+        w.back()
+        self.assertTrue(T.until(lambda: any(p.has_focus() and p.t["title"] == "Hill" for p in w.shows.shown)))
+        w.open_show(next(s for s in w.lib["shows"] if s["title"] == "Hill"), w.shows)
+        self.assertEqual(w.panel.season, 2)  # still, when you open it again
+
+    def test_back_from_keep_watching(self):
+        w = self.w
+        self.play_for_real((12, "2026-12-25 20:00:00", 99), (13, "2026-12-25 20:30:00", 40))  # Kodi went on by itself, into season 2
+        w.keep.shown[1].clicked()
+        self.assertTrue(T.until(lambda: not w.playing and w.panel.t and any(b.has_focus() for b in w.panel.rows)))
+        self.assertEqual((w.panel.season, w.panel.section.name, next(b.t["id"] for b in w.panel.rows if b.has_focus())), (2, "keep", 13))
+        self.assertTrue(w.back())
+        self.assertTrue(T.until(lambda: any(p.has_focus() and p.t["title"] == "Hill" for p in w.keep.shown)))
+
+    def test_back_from_the_very_last_episode(self):
+        w = self.w
+        self.play_for_real((17, "2026-12-25 20:00:00", 100))
+        w.keep.shown[0].clicked()  # it leaves Keep watching, so its episodes open under your shows
+        self.assertTrue(T.until(lambda: not w.playing and w.panel.t and any(b.has_focus() for b in w.panel.rows)))
+        self.assertEqual((w.panel.section.name, w.panel.widget.get_mapped()), ("shows", True))
+
+    def test_you_stay_on_an_episode_when_kodi_writes_something_down(self):
+        w = self.w
+        next(p for p in w.shows.shown if p.t["title"] == "Hill").clicked()
+        self.assertTrue(T.until(lambda: w.panel.go.has_focus()))
+        w.panel.rows[1].grab_focus()
+        old = w.panel.rows[1]
+        self.watched((15, "2026-12-25 20:00:00", 50))
+        w.look()
+        self.assertTrue(T.until(lambda: w.panel.rows[1] is not old and w.panel.rows[1].has_focus()))
+
+    def test_on_the_media_page_too(self):
+        import padnav
+        from pages.media import MediaPage
+        self.home.hidden()
+        media = MediaPage(self.app)
+        self.win.remove(self.home.widget)
+        self.win.add(media.widget)
+        self.win.pages["media"] = media
+        media.widget.show_all()
+        media.shown()
+        self.addCleanup(media.hidden)
+        w = media.watch
+        self.assertTrue(T.until(lambda: w.movies.shown and w.movies.shown[0].get_allocated_width() > 1))
+        self.assertEqual(self.names(w.keep.shown), ["Half", "Hill", "The Heat"])
+        self.assertGreater(w.wide, self.w.wide)  # bigger than on Home
+        nav = padnav.Nav(self.app)
+        nav.win, page = self.win, ["media"]
+        nav._page = lambda: page[0]
+        self.assertIs(nav._watch(), w)
+        next(p for p in w.shows.shown if p.t["title"] == "Hill").clicked()
+        self.assertTrue(T.until(lambda: w.panel.go.has_focus()))
+        nav.ringed = w.panel.go
+        nav._back(self.win)  # closes the show first, and only then goes home
+        self.assertEqual((w.panel.t, self.went), (None, []))
+        nav.ringed = None
+        nav._back(self.win)
+        self.assertEqual(self.went, ["home"])
+        page[0] = "drives"
+        self.assertIsNone(nav._watch())
 
     def test_asking_for_the_front_never_hangs(self):
         from pages import watchbox

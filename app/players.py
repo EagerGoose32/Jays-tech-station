@@ -21,6 +21,7 @@ ECHOES = (NAME + ".playerctld",)  # repeats what the others say
 WAIT = 1500                       # ms for a player to answer
 LONGEST = 100 * 3600              # seconds. A live stream says something silly instead of a length
 BIGGEST = 10 * 2**20              # bytes for a cover
+LOOPS = ("None", "Playlist", "Track")  # off, all of it, this song. In the order the button goes through them
 
 
 def bus():
@@ -84,7 +85,10 @@ def player(name, props, app, now=None):
             "read": time.time() if now is None else now, "rate": rate if isinstance(rate, float) and rate > 0 else 1.0,
             "toggle": bool(can and props.get("CanPause" if playing else "CanPlay", True)),
             "next": bool(can and props.get("CanGoNext")), "back": bool(can and props.get("CanGoPrevious")),
-            "raise": bool(app.get("CanRaise"))}
+            "raise": bool(app.get("CanRaise")),
+            # None: this player can't, or doesn't say
+            "shuffle": props["Shuffle"] if can and isinstance(props.get("Shuffle"), bool) else None,
+            "loop": props["LoopStatus"] if can and props.get("LoopStatus") in LOOPS else None}
 
 
 def position(p, now=None):
@@ -175,6 +179,21 @@ def skip(name, ahead=True):
 
 def show(name):
     call(name, NAME, "Raise")
+
+
+def shuffle(name, on):
+    call(name, PROPS, "Set", GLib.Variant("(ssv)", (PLAYER, "Shuffle", GLib.Variant("b", on))))
+
+
+def loop(name, how):
+    call(name, PROPS, "Set", GLib.Variant("(ssv)", (PLAYER, "LoopStatus", GLib.Variant("s", how))))
+
+
+def in_order():
+    """Shuffle off everywhere: for a list that's shuffled already."""
+    for p in everyone():
+        if p["shuffle"]:
+            shuffle(p["name"], False)
 
 
 # ------------------------------------------------------------------ the cover
