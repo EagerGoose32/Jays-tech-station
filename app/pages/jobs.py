@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import os
 import shutil
+import sqlite3
 
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
@@ -196,7 +197,9 @@ class JobsPage(ui.Page):
 
     # ================================================================== editor
     def open_job(self, jid, customer_id=None):
-        """Show a job (None = check in a new one)."""
+        """Show a job (None = check in a new one). What you were typing in another one is saved first."""
+        if not self._keep():
+            return
         if jid:
             self.j = jobs.job(jid)
         else:
@@ -207,20 +210,29 @@ class JobsPage(ui.Page):
         self.widget.get_vadjustment().set_value(0)
 
     def back(self):
-        if self.j and (self.j.get("id") or self._has_content()):
-            self.save(quiet=True)
+        if not self._keep():
+            return  # it couldn't be saved, so it stays open
         self.j = None
         self.stack.set_visible_child_name("board")
         self.fill_board()
 
-    def _has_content(self):
-        return bool(self.e["device"].get_text().strip() or tv_text(self.e["problem"]))
+    def _keep(self):
+        """Save what you changed, if anything. False: that didn't work, so don't leave it."""
+        return not self.j or not self._changes() or self.save(quiet=True)
+
+    def _catch_up(self):
+        """Something else (Repair kit, Move files, Customers) may have added to the open job: show it."""
+        fresh = jobs.job(self.j["id"])
+        if fresh and any(fresh[k] != self.j.get(k) for k in jobs.JOB_FIELDS + ("customer",)) and self._keep():
+            self.j = jobs.job(self.j["id"])
+            self._build_editor()
 
     def _build_editor(self):
         for ch in self.editor.get_children():
             self.editor.remove(ch)
         j = self.j
         self.e = {}
+        self.diag = {k: j.get(k) or "" for k in ("diag_before", "diag_after")}
         self._loading = True
         # --- top bar
         top = Gtk.Box(spacing=8)
@@ -246,6 +258,7 @@ class JobsPage(ui.Page):
         self._update_banner()
         self._update_bill()
         self._customer_changed()
+        self.before = self._form()
 
     def _title(self):
         j = self.j
@@ -451,8 +464,10 @@ class JobsPage(ui.Page):
         for _t, p, where in diag.find_reports(stick, 20):
             if p not in dict(reps):
                 reps.append((p, diag.label(p) + ("  (on the stick)" if where == "stick" else "")))
-        self.e["diag_before"] = ui.combo(reps, j.get("diag_before") or "", lambda v: self._diag_changed())
-        self.e["diag_after"] = ui.combo(reps, j.get("diag_after") or "", lambda v: self._diag_changed())
+        self.e["diag_before"] = ui.combo(reps, j.get("diag_before") or "",
+                                         lambda v: self._diag_changed("diag_before", v))
+        self.e["diag_after"] = ui.combo(reps, j.get("diag_after") or "",
+                                        lambda v: self._diag_changed("diag_after", v))
         b.pack_start(ui.setting_row("Before", self.e["diag_before"]), False, False, 0)
         b.pack_start(ui.setting_row("After", self.e["diag_after"]), False, False, 0)
         self.diag_l = ui.label("", "dim", "small", wrap=True)
@@ -460,15 +475,11 @@ class JobsPage(ui.Page):
         self._diag_summary()
         return c
 
-    def _diag_changed(self):
+    def _diag_changed(self, which, path):
         if self._loading:
             return
-        for k in ("diag_before", "diag_after"):
-            p = self.e[k].get_active_id()
-            if p and self.j.get("id"):
-                p = diag.keep(p, jobs.job_dir(self.j))
-            self.j[k] = p or ""
-        r = diag.load(self.j.get("diag_before") or "") or {}
+        self.diag[which] = self._keep_report(path, self.j) if self.j.get("id") else path
+        r = diag.load(self.diag["diag_before"]) or {}
         if diag.bitlocker_on(r) and self.e["encryption"].get_active_id() in ("", "none"):
             self.e["encryption"].set_active_id("no_key")
             self.status("The diagnostics say BitLocker is on. Marked as 'no recovery key' until you confirm the "
@@ -480,9 +491,20 @@ class JobsPage(ui.Page):
         self._diag_summary()
         self._update_banner()
 
+    @staticmethod
+    def _keep_report(path, j):
+        """A copy of the report in the job's folder (or where it is now, if copying didn't work)."""
+        folder = jobs.job_dir(j)
+        if not path or path.startswith(folder + os.sep):
+            return path
+        try:
+            return diag.keep(path, folder)
+        except OSError:
+            return path
+
     def _diag_summary(self):
-        before = diag.load(self.j.get("diag_before") or "")
-        after = diag.load(self.j.get("diag_after") or "")
+        before = diag.load(self.diag["diag_before"])
+        after = diag.load(self.diag["diag_after"])
         if before and after:
             head = diag.headline(before, after)
             rows = diag.compare(before, after)
@@ -631,56 +653,82 @@ class JobsPage(ui.Page):
             return
         self._update_bill()
         if self.j.get("id"):
-            self.save(quiet=True)
-            if v in ("done", "declined"):
+            if self.save(quiet=True) and v in ("done", "declined"):
                 self.status("Picked up." + (f" Guarantee runs until {self.j.get('warranty_until')}."
                                             if self.j.get("warranty_until") else ""))
 
-    def _collect(self):
-        j = self.j
-        cid = self.e["customer"].get_active_id()
-        if cid == "new" or not cid:
-            name = self.e["cu_name"].get_text().strip()
-            if not name:
-                self.status("Type the customer's name (or pick an existing customer).")
-                return False
-            cid = jobs.save_customer({"name": name, "phone": self.e["cu_phone"].get_text().strip(),
-                                      "email": self.e["cu_email"].get_text().strip()})
-        j["customer_id"] = int(cid)
-        for k in ("device", "serial"):
-            j[k] = self.e[k].get_text().strip()
-        for k in ("problem", "condition", "diagnosis", "work"):
-            j[k] = tv_text(self.e[k])
-        j["accessories"] = ", ".join(a for a, cb in self.acc.items() if cb.get_active())
-        for k in ("access", "encryption", "status", "method", "wipe"):
-            j[k] = self.e[k].get_active_id() or ""
-        j["agreed"] = int(self.e["agreed"].get_active())
-        j["paid"] = int(self.e["paid"].get_active())
-        j["house_call"] = int(self.e["house_call"].get_active())
-        j["minutes_away"] = int(self.e["minutes_away"].get_value())
-        j["items"] = [i for i in self._items() if i["description"] or i["price"]]
-        if getattr(self.comeback_chk, "prev_id", None) and self.comeback_box.get_visible():
-            j["comeback_of"] = self.comeback_chk.prev_id if self.comeback_chk.get_active() else None
-        return True
+    def _form(self):
+        """Everything as it's filled in right now."""
+        f = {k: self.e[k].get_text().strip() for k in ("cu_name", "cu_phone", "cu_email", "device", "serial")}
+        f.update({k: tv_text(self.e[k]) for k in ("problem", "condition", "diagnosis", "work")})
+        f.update({k: self.e[k].get_active_id() or "" for k in ("access", "encryption", "status", "method", "wipe")})
+        f.update({k: int(self.e[k].get_active()) for k in ("agreed", "paid", "house_call")})
+        f.update(self.diag)
+        f["customer"] = self.e["customer"].get_active_id() or "new"
+        f["accessories"] = ", ".join(a for a, cb in self.acc.items() if cb.get_active())
+        f["minutes_away"] = int(self.e["minutes_away"].get_value())
+        f["items"] = [i for i in self._items() if i["description"] or i["price"]]
+        f["comeback_of"] = (self.comeback_chk.prev_id if self.comeback_box.get_visible()
+                            and self.comeback_chk.get_active() else None)
+        return f
+
+    def _changes(self):
+        """Only what you changed since it was opened or saved. The rest isn't ours to write: a report or a list of
+        moved files may have been added to the job in the meantime."""
+        return {k: v for k, v in self._form().items() if v != self.before[k]}
+
+    def _new_customer(self, f):
+        """Save the customer typed in and pick them in the list, so the next save doesn't make them again."""
+        name = f["cu_name"] or f["cu_phone"] or f["cu_email"]
+        if not name:
+            return None
+        cid = jobs.save_customer({"name": name, "phone": f["cu_phone"], "email": f["cu_email"]})
+        self.e["customer"].append(str(cid), name)
+        self.e["customer"].set_active_id(str(cid))
+        for k in ("cu_name", "cu_phone", "cu_email"):
+            self.e[k].set_text("")
+        return cid
 
     def save(self, quiet=False):
-        if not self._collect():
+        """False: not saved (and the status line says why)."""
+        try:
+            return self._save(quiet)
+        except (sqlite3.Error, OSError) as e:
+            self.status(f"Couldn't save this job, so it stays open: {e}")
             return False
+
+    def _save(self, quiet):
         new = not self.j.get("id")
-        jid = jobs.save_job(self.j)
-        fresh = jobs.job(jid)
-        for k in ("diag_before", "diag_after"):  # keep report copies with the job
-            if fresh.get(k) and not fresh[k].startswith(jobs.job_dir(fresh)):
-                fresh[k] = diag.keep(fresh[k], jobs.job_dir(fresh))
-        jobs.save_job(fresh)
-        self.j = jobs.job(jid)
+        form, changes = self._form(), self._changes()
+        if new and not changes and form["customer"] == "new":
+            self.status("Nothing to save yet. Fill in the device or the customer first.")
+            return False
+        vals = {k: v for k, v in (form if new else changes).items() if k in jobs.JOB_FIELDS or k == "items"}
+        if form["customer"] == "new":
+            cid = self._new_customer(form)
+            if cid:
+                vals["customer_id"] = cid
+        elif new or "customer" in changes:
+            vals["customer_id"] = int(form["customer"])
         if new:
+            self.j = jobs.job(jobs.save_job(dict(self.j, **vals)))
+            kept = {k: self._keep_report(p, self.j) for k, p in self.diag.items() if p}
+            if kept:
+                self.j = jobs.change_job(self.j["id"], kept)
             self._build_editor()
         else:
+            now = jobs.job(self.j["id"]) or self.j
+            if (vals.get("encryption") in ("", "none") and now["encryption"] == "no_key"
+                    and self.j.get("encryption") != "no_key"):
+                del vals["encryption"]  # a report attached in the meantime found BitLocker: that warning stays
+                self.e["encryption"].set_active_id("no_key")
+            self.j = jobs.change_job(self.j["id"], vals) or jobs.job(jobs.save_job(dict(self.j, **vals)))
             self.title_l.set_text(self._title())
+            self.before = self._form()
         if not quiet or new:
-            self.status(f"Saved {jobs.number(jid)}." + (" Print the check-in sheet for their claim ticket."
-                                                        if new else ""))
+            self.status(f"Saved {jobs.number(self.j['id'])}." + (
+                " It has no customer name yet, so add one when you know it." if not self.j.get("customer") else
+                " Print the check-in sheet for their claim ticket." if new else ""))
         return True
 
     def delete(self):
@@ -693,21 +741,29 @@ class JobsPage(ui.Page):
         self.fill_board()
 
     # ------------------------------------------------------------ papers
+    def _ready_to_print(self):
+        if not self.save(quiet=True):
+            return False
+        if not self.j.get("customer"):
+            self.status("The job is saved, but this paper needs a name: type or pick the customer first.")
+            return False
+        return True
+
     def print_checkin(self):
-        if self.save(quiet=True):
+        if self._ready_to_print():
             if not self.j.get("agreed"):
                 self.status("Heads up: 'Customer agreed to the drop-off terms' isn't ticked.")
             open_doc(jobs.checkin_sheet(self.j))
 
     def print_quote(self):
-        if not self.save(quiet=True):
+        if not self._ready_to_print():
             return
         if self.j["status"] in ("checked_in", "diagnosing"):
             self.e["status"].set_active_id("quoted")
         open_doc(jobs.quote(self.j))
 
     def print_invoice(self):
-        if not self.save(quiet=True):
+        if not self._ready_to_print():
             return
         j = self.j
         _l, _s, total, _w = jobs.charges(j)
@@ -720,4 +776,8 @@ class JobsPage(ui.Page):
     def shown(self):
         super().shown()
         if self.stack.get_visible_child_name() == "editor" and self.j and self.j.get("id"):
+            self._catch_up()
             self._fill_photos()
+
+    def shutdown(self):
+        self._keep()

@@ -384,8 +384,7 @@ class TransferPage(ui.Page):
                 j = jobs.job(jid)
                 os.makedirs(jobs.job_dir(j), exist_ok=True)
                 shutil.copy2(man, os.path.join(jobs.job_dir(j), os.path.basename(man)))
-                j["transfer"] = json.dumps(summary)
-                jobs.save_job(j)
+                jobs.change_job(jid, {"transfer": json.dumps(summary)})  # copying took a while: j may be out of date
                 jobs.log(jid, f"Data transfer: {summary['files']:,} files verified")
             GLib.idle_add(self._finished, summary, None)
         except Exception as e:  # noqa: BLE001

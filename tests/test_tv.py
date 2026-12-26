@@ -61,6 +61,17 @@ class Guide(Home):
         self.assertEqual(names(library(shows=[], movies=[movie(i, file=f"/x/{i}.iso") for i in range(9)])), [])
         self.assertFalse(any(tv.plain({"file": f}) for f in ("smb://nas/x.mkv", "/m/VIDEO_TS/VTS_01_1.VOB", "stack:///a.avi , /b.avi", "/m/x.ISO")))
 
+    def test_drama(self):
+        some = [show(5, "Mob", "drama", 86, long=3300), show(6, "Street", "crime", 60, long=3500), show(7, "Office", "comedy", 9), show(8, "Diner", "comedy", 9)]
+        some[2]["genres"].add("drama")
+        lib = library(shows=some)
+        on = {n: (name, [s["title"] for s, _eps in x]) for n, name, x in tv.channels(lib) if n < 8}
+        self.assertEqual(on, {5: ("Comedy", ["Office", "Diner"]), 6: ("Drama", ["Mob", "Street"])})
+        turns = [s["title"] for *_x, s in next(c for c in tv.guide(lib, NOON) if c["id"] == 6)["row"]]
+        self.assertTrue(all(a != b for a, b in zip(turns, turns[1:])))  # an hour each, and then the other one
+        self.assertEqual([n for n, *_x in tv.channels(library(shows=some[:2], movies=[]))][:1], [3])  # nothing else: not the same thing twice
+        self.assertNotIn(6, [n for n, *_x in tv.channels(library(shows=some[:2], movies=[]))])
+
     def test_your_own_channels(self):
         store = {}
         for name, new in (("conf_get", lambda k, d=None: copy.deepcopy(store.get(k, d))), ("conf_set", store.__setitem__)):
@@ -117,16 +128,16 @@ class Guide(Home):
             self.assertEqual(len({n for n, *_x in tv.channels(lib)}), len(tv.channels(lib)))
 
     def test_a_plan_from_before(self):
-        """Made by a version that didn't have your own channels: it's kept."""
+        """Made by a version with fewer channels: what was on them is kept."""
         lib = library()
         was = tv.guide(lib, NOON)[0]["row"]
         path = os.path.join(tv._folder(), "2026-12-26.json")
         with open(path) as f:
             old = json.load(f)
-        del old["picks"], old["5"]
+        del old["picks"], old["5"], old["11"]
         with open(path, "w") as f:
             json.dump(old, f)
-        self.assertEqual([c["id"] for c in tv.guide(lib, NOON)], [4, 8, 9, 11])
+        self.assertEqual([c["id"] for c in tv.guide(lib, NOON)], [4, 5, 8, 9, 11])  # what's new since is there today
         self.assertEqual(tv.guide(lib, NOON)[0]["row"], was)
 
     def test_a_day(self):
