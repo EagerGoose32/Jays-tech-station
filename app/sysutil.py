@@ -4,6 +4,7 @@ Everything that touches the machine goes through here, so a test run
 (TECHSTATION_FAKE=<dir>) can feed canned output instead of real hardware.
 """
 import getpass
+import copy
 import json
 import os
 import shutil
@@ -181,15 +182,29 @@ def helper(*args):
 
 
 # ---------------------------------------------------------------- settings
-def load_conf():
+_conf_lock = threading.RLock()
+_conf_read = None, {}  # (what the file was like when we read it, what's in it)
+
+
+def _conf():
+    """Your settings. Only read again when the file changed: something asks for them dozens of times a second. Don't change what this
+    gives you."""
+    global _conf_read
     try:
-        with open(CONF_PATH) as f:
-            return json.load(f)
+        st = os.stat(CONF_PATH)
+        now = CONF_PATH, st.st_ino, st.st_mtime_ns, st.st_size
+        was = _conf_read
+        if was[0] != now:
+            with open(CONF_PATH) as f:
+                was = now, json.load(f)
+            _conf_read = was
+        return was[1]
     except Exception:  # noqa: BLE001
         return {}
 
 
-_conf_lock = threading.RLock()
+def load_conf():
+    return copy.deepcopy(_conf())
 
 
 def write_private(path, text):
@@ -209,7 +224,8 @@ def save_conf(cfg):
 
 
 def conf_get(key, default=None):
-    return load_conf().get(key, default)
+    v = _conf().get(key, default)
+    return copy.deepcopy(v) if isinstance(v, (dict, list)) else v
 
 
 def conf_set(key, value):

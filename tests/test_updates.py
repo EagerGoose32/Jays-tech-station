@@ -20,6 +20,35 @@ def read(*p):
         return f.read()
 
 
+class YourSettings(unittest.TestCase):
+    """They're kept in memory between looks, so that must never show."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        for k, v in (("CONF_DIR", t.name), ("CONF_PATH", t.name + "/config.json"), ("_conf_read", (None, {}))):
+            p = mock.patch.object(su, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_you_always_get_the_latest(self):
+        self.assertEqual(su.conf_get("a", 1), 1)
+        for n in range(5):  # the same size, right after each other
+            su.conf_set("a", n)
+            self.assertEqual(su.conf_get("a"), n)
+        with open(su.CONF_PATH, "w") as f:  # another program did it
+            f.write('{"a": "other"}')
+        self.assertEqual(su.conf_get("a"), "other")
+        os.remove(su.CONF_PATH)
+        self.assertIsNone(su.conf_get("a"))
+
+    def test_what_you_get_is_yours(self):
+        su.conf_set("list", [1, {"x": 2}])
+        su.conf_get("list").append(3)
+        su.load_conf()["list"][1]["x"] = 9
+        self.assertEqual(su.conf_get("list"), [1, {"x": 2}])
+
+
 class Versions(unittest.TestCase):
     def test_changelog_matches_this_version(self):
         mine = re.search(r'^VERSION = "(.+)"', read("app", "techstation.py"), re.M)[1]

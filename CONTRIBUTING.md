@@ -24,6 +24,7 @@ python3 app/techstation.py
 | `app/pages/` | One file per page. Each is a `ui.Page` with `refresh()` (and optionally `poll_ms`) |
 | `app/pages/home.py`, `app/homeinfo.py` | Home. A new page needs a line in `homeinfo.ABOUT` and a drawing in `homeinfo.ICONS` (tests check both) and, ideally, how people would ask for it in `plainwords.ASKS` |
 | `app/players.py`, `app/pages/playerbox.py` | What's playing, at the top of Home and on Media (any MPRIS player) |
+| `app/fooyin.py` | The play modes Fooyin doesn't tell other programs about |
 | `app/ratings.py` | The hearts and stars you give songs, in a list of their own (never in the music files) |
 | `app/mix.py`, `app/pages/shufflebox.py` | Shuffling your own way: which songs and in what order, and the window with the options |
 | `app/kodi.py`, `app/pages/watchbox.py` | The movies and shows on Home and Media: reading Kodi's library (never writing to it), and asking Kodi to play |
@@ -52,6 +53,7 @@ python3 app/techstation.py
 * **Root stays tiny.** New root actions go in the helper as a fixed verb with validated arguments, never a shell string.
 * **No phoning home.** Nothing gets uploaded unless the user presses a button that says so.
 * **New version?** Change `VERSION` in `app/techstation.py` and add what's new at the top of `CHANGELOG.md`. The update check reads that file, and a test makes sure they match.
+* **What you press comes first.** Nothing slow on the GTK thread, and big soft backgrounds go through `ui.Light`, which works them out once.
 * Run `python3 -m pyflakes app root/jays-tech-station-helper` before sending a PR.
 
 ## Testing without the hardware

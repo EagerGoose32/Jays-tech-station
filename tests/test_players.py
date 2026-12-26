@@ -133,6 +133,18 @@ class Covers(unittest.TestCase):
         self.assertEqual(went, ["https://i.example/1"])
 
 
+class Files(unittest.TestCase):
+    def test_names_stay_as_they_are(self):
+        got = pl.track({"xesam:title": "A  B", "xesam:url": "file:///m/Two  Spaces/50%25 %231\u00a0x.flac"})
+        self.assertEqual((got["title"], got["file"]), ("A B", "/m/Two  Spaces/50% #1\u00a0x.flac"))
+        self.assertEqual(pl.track({"xesam:url": "file:///m/Loose%20one.mp3"})["title"], "Loose one.mp3")
+
+    def test_nonsense_for_an_address(self):
+        """One of those took every player down with it."""
+        self.assertEqual(pl.track({"xesam:url": "http://[x"})["file"], "")
+        self.assertEqual(pl.track({"xesam:url": 5})["file"], "")
+
+
 @unittest.skipUnless(shutil.which("dbus-daemon"), "needs dbus-daemon")
 class OnABus(unittest.TestCase):
     @classmethod
@@ -223,7 +235,9 @@ class OnABus(unittest.TestCase):
             self.assertTrue(until(lambda: p.loop == how and box.now["loop"] == how))
             seen.append((box.loop.icon.name, box.loop.get_style_context().has_class("on")))
         self.assertEqual(seen, [("repeat", True), ("repeat-1", True), ("repeat", False)])
-        self.ask(pl.in_order)
+        self.ask(lambda: pl.in_order("org.other.Player.desktop"))  # not its business
+        self.assertTrue(p.shuffle)
+        self.ask(lambda: pl.in_order("org.x.Fake.desktop"))
         self.assertTrue(until(lambda: not p.shuffle and not box.now["shuffle"]))
         no = pl.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "Tab"}}, {})  # a browser can't
         box._modes(no)

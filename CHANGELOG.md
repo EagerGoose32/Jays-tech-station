@@ -2,6 +2,16 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.47.0
+- **Faster, most of all with a controller.** What you press comes first now: it used to wait until the page was done drawing, sometimes for a good part of a second. The glow in the room is worked out once instead of over and over, and play, shuffle and loop answer right away
+- Fixed: **Fooyin's Random and Repeat album looked like off.** Fooyin doesn't tell other programs about those two. Tech Station now works it out from the changes it sees and from Fooyin's own settings file. One thing it can't see right away: going from Shuffle straight to Random *inside Fooyin* can take up to five minutes to show. The button gets a thin edge while it isn't sure
+- With Fooyin 0.13 or newer, loop has a fourth stop, **this album**, and **Shuffle options** lets you pick what the shuffle button does: by song, by album or random
+- Fixed: **a shuffle of your own played from A to Z in Fooyin.** It sorts loose files by name, so it gets them as a playlist now. Albums too
+- Fixed: “Shuffle these” switched off shuffle in every player that was open, not only in yours
+- Fixed: hearts, stars and covers didn't work right for song files with two spaces in their name
+- Fixed: one player with a broken address could make all of Now playing disappear
+- Fixed: when a movie starts, one player that doesn't listen no longer keeps the others playing
+
 ## 3.46.1
 - Fixed: **the Wi-Fi page said your Bluetooth was off and nothing was paired, with your headphones playing.** The tool it asked gives up as soon as anything nearby broadcasts a certain kind of message, and many things do. It asks Bluetooth itself now. If there's really no answer it says that, instead of "powered off"
 - Fixed: **Scan often didn't find anything.** It looked at the results after 3 seconds, while the card was still going round the channels. Now it waits until the card is done

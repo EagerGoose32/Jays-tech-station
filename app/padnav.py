@@ -270,7 +270,7 @@ class Nav:
             self.way = key
             self._again = GLib.timeout_add(AGAIN, self._repeat)
         # never from in here: a click can open a dialog, and that one must hear the pad too
-        self._later(lambda: self.do(key))
+        self._soon(lambda: self.do(key))
 
     def _put_mouse_away(self):
         if self.glide:
@@ -280,11 +280,16 @@ class Nav:
     def _later(fn):
         GLib.idle_add(lambda: (fn(), False)[1])
 
+    @staticmethod
+    def _soon(fn):
+        """The same, but before the next picture is drawn. What you press comes first."""
+        GLib.idle_add(lambda: (fn(), False)[1], priority=GLib.PRIORITY_HIGH_IDLE)
+
     def _repeat(self):
         if self.way:
             self._again = GLib.timeout_add(FASTER, self._repeat)
             way = self.way
-            self._later(lambda: self.do(way))
+            self._soon(lambda: self.do(way))
         return False
 
     def _stop_moving(self):

@@ -576,7 +576,7 @@ class Home(Settings):
         h.music._show(players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {}))
         h.music._wear(self.cover((10, 20, 200)))
         self.assertIsNotNone(h._lit)
-        self.assertIn("radial-gradient", h.light.to_string())
+        self.assertIn(b"radial-gradient", h.light.css)
         h.music._show(None)
         self.assertIsNone(h._lit)  # back to the time of day
         h.music._show(players.player("x", {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "One"}}, {}))
