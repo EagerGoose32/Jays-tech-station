@@ -1,0 +1,160 @@
+"""mpv inside our own window: it plays the file and the sound, and hands us each picture as pixels. Talks to libmpv, which comes with a
+package of its own (libmpv2). No GTK in here."""
+import ctypes as C
+import locale
+import threading
+
+LIBS = ("libmpv.so.2", "libmpv.so.1")
+STRING, SHUTDOWN, START_FILE, END_FILE, PLAYING = 1, 1, 6, 7, 21  # what mpv calls these numbers
+EOF, ERROR = 0, 4
+SIZE, FORMAT, STRIDE, PIXELS = 17, 18, 19, 20
+_lib = None
+
+
+class _Param(C.Structure):
+    _fields_ = [("type", C.c_int), ("data", C.c_void_p)]
+
+
+class _Event(C.Structure):
+    _fields_ = [("id", C.c_int), ("error", C.c_int), ("userdata", C.c_uint64), ("data", C.c_void_p)]
+
+
+class _End(C.Structure):
+    _fields_ = [("reason", C.c_int), ("error", C.c_int), ("entry", C.c_int64)]
+
+
+_Update = C.CFUNCTYPE(None, C.c_void_p)
+
+
+def lib():
+    """libmpv, or None if it isn't installed."""
+    global _lib
+    if _lib is None:
+        for name in LIBS:
+            try:
+                m = C.CDLL(name)
+            except OSError:
+                continue
+            m.mpv_create.restype = C.c_void_p
+            m.mpv_wait_event.restype = C.POINTER(_Event)
+            m.mpv_wait_event.argtypes = [C.c_void_p, C.c_double]
+            for f, args in (("mpv_initialize", [C.c_void_p]), ("mpv_set_option_string", [C.c_void_p, C.c_char_p, C.c_char_p]),
+                            ("mpv_command_async", [C.c_void_p, C.c_uint64, C.POINTER(C.c_char_p)]), ("mpv_wakeup", [C.c_void_p]),
+                            ("mpv_set_property_async", [C.c_void_p, C.c_uint64, C.c_char_p, C.c_int, C.c_void_p]), ("mpv_terminate_destroy", [C.c_void_p]),
+                            ("mpv_render_context_create", [C.POINTER(C.c_void_p), C.c_void_p, C.POINTER(_Param)]), ("mpv_render_context_free", [C.c_void_p]),
+                            ("mpv_render_context_set_update_callback", [C.c_void_p, _Update, C.c_void_p]), ("mpv_render_context_update", [C.c_void_p]),
+                            ("mpv_render_context_render", [C.c_void_p, C.POINTER(_Param)])):
+                getattr(m, f).argtypes = args
+            m.mpv_render_context_set_update_callback.restype = m.mpv_render_context_free.restype = m.mpv_terminate_destroy.restype = m.mpv_wakeup.restype = None
+            m.mpv_render_context_update.restype = C.c_uint64
+            _lib = m
+            break
+    return _lib
+
+
+class Player:
+    """One mpv. picture(): there's a new one in `take()`. told(what, n): "playing", "over" or "bad", about the
+    nth thing you asked play() for. Both come from threads of their own.
+    Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
+
+    def __init__(self, width, height, picture, told, **options):
+        self.m = lib()
+        if self.m is None:
+            raise OSError("libmpv isn't installed")
+        locale.setlocale(locale.LC_NUMERIC, "C")  # mpv won't start without it: it reads and writes numbers with a point
+        self.picture, self.told, self.closed, self.asked = picture, told, False, 0
+        self.h = C.c_void_p(self.m.mpv_create())
+        if not self.h:
+            raise OSError("mpv didn't start")
+        for k, v in {"vo": "libmpv", "config": "no", "terminal": "no", "input-default-bindings": "no", "osc": "no", "osd-level": "0", "idle": "yes",
+                     "ytdl": "no", "load-scripts": "no", "hwdec": "auto-copy-safe", "audio-client-name": "Tech Station TV", **options}.items():
+            self.m.mpv_set_option_string(self.h, k.replace("_", "-").encode(), str(v).encode())
+        if self.m.mpv_initialize(self.h) < 0:
+            self.m.mpv_terminate_destroy(self.h)
+            raise OSError("mpv didn't start")
+        self.width, self.height, self.stride = width, height, width * 4
+        self._room = C.create_string_buffer(self.stride * height + 64)
+        self._at = (C.addressof(self._room) + 63) & ~63  # (faster for mpv on a round address)
+        self._lock, self._done = threading.Lock(), bytearray(self.stride * height)
+        self._due = threading.Event()
+        self._called = _Update(lambda _x: self._due.set())  # (kept: C has it too)
+        self._size, self._format, self._row = (C.c_int * 2)(width, height), C.c_char_p(b"bgr0"), C.c_size_t(self.stride)
+        self._params = (_Param * 5)(_Param(SIZE, C.cast(self._size, C.c_void_p)), _Param(FORMAT, C.cast(self._format, C.c_void_p)),
+                                    _Param(STRIDE, C.cast(C.pointer(self._row), C.c_void_p)), _Param(PIXELS, self._at), _Param(0, None))
+        self.r, kind = C.c_void_p(), C.c_char_p(b"sw")
+        if self.m.mpv_render_context_create(C.byref(self.r), self.h, (_Param * 2)(_Param(1, C.cast(kind, C.c_void_p)), _Param(0, None))) < 0:
+            self.m.mpv_terminate_destroy(self.h)
+            raise OSError("this mpv can't draw in our window")
+        self.m.mpv_render_context_set_update_callback(self.r, self._called, None)
+        self._threads = [threading.Thread(target=f, daemon=True) for f in (self._draw, self._listen)]
+        for t in self._threads:
+            t.start()
+
+    # ------------------------------------------------------------ threads
+    def _draw(self):
+        while True:
+            self._due.wait()
+            self._due.clear()
+            if self.closed:
+                return
+            if self.m.mpv_render_context_update(self.r) & 1:
+                self.m.mpv_render_context_render(self.r, self._params)  # (waits for the moment this picture is due)
+                with self._lock:
+                    C.memmove((C.c_char * len(self._done)).from_buffer(self._done), self._at, len(self._done))
+                if not self.closed:
+                    self.picture()
+
+    def _listen(self):
+        n = 0
+        while not self.closed:
+            e = self.m.mpv_wait_event(self.h, -1).contents
+            if e.id == SHUTDOWN:
+                return
+            if self.closed:
+                return
+            if e.id == START_FILE:
+                n = C.cast(e.data, C.POINTER(C.c_int64)).contents.value  # (mpv counts them too)
+            elif e.id == PLAYING:
+                self.told("playing", n)
+            elif e.id == END_FILE:
+                end = C.cast(e.data, C.POINTER(_End)).contents
+                if end.reason in (EOF, ERROR):  # (or it made room for the next one)
+                    self.told("over" if end.reason == EOF else "bad", end.entry)
+
+    # ------------------------------------------------------------ what you can ask
+    def take(self, into):
+        """The newest picture, into a buffer of ours."""
+        with self._lock:
+            into[:] = self._done
+
+    def do(self, *words):
+        if not self.closed:
+            self.m.mpv_command_async(self.h, 0, (C.c_char_p * (len(words) + 1))(*[str(w).encode(errors="surrogateescape") for w in words], None))
+
+    def put(self, name, value):
+        if not self.closed:
+            self.m.mpv_set_property_async(self.h, 0, name.encode(), STRING, C.byref(C.c_char_p(str(value).encode())))
+
+    def play(self, path, at=0.0):
+        """at: how far in, 0 to 1. Returns its number, for told()."""
+        self.put("start", f"{at * 100:.3f}%" if at > 0 else "none")
+        self.put("pause", "no")
+        self.do("loadfile", path)
+        self.asked += 1
+        return self.asked
+
+    def close(self, wait=5):
+        """Takes a moment: not on the GTK thread. In this order, or mpv takes us down with it."""
+        if self.closed:
+            return
+        self.do("stop")      # quiet, whatever happens next
+        self.closed = True
+        self._due.set()
+        self.m.mpv_wakeup(self.h)
+        for t in self._threads:
+            if t is not threading.current_thread():
+                t.join(wait)
+        if any(t.is_alive() for t in self._threads):
+            return print("tv: mpv is stuck, so we leave it")
+        self.m.mpv_render_context_free(self.r)
+        self.m.mpv_terminate_destroy(self.h)

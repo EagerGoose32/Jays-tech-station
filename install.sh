@@ -83,6 +83,10 @@ if ((${#NEED[@]})); then
 fi
 /usr/bin/python3 -c 'import gi; gi.require_version("Gtk","3.0"); from gi.repository import Gtk; import cairo' \
   || { echo "GTK for Python is missing, so the app can't open. Fix that (see above), then run this again."; exit 1; }
+# the TV tab plays through this. It has another name on older ones, and apt installs nothing at all if it doesn't know a name: so on its own
+if ! ldconfig -p | grep -qE 'libmpv\.so\.[12]' && command -v apt-get >/dev/null; then
+  sudo apt-get install -y libmpv2 2>/dev/null || sudo apt-get install -y libmpv1 2>/dev/null || echo "     (no libmpv, so the TV tab stays dark)"
+fi
 if ((${#PIP_WANT[@]})); then
   echo "     Wallet library: ${PIP_WANT[*]} (pip, user space — optional)"
   /usr/bin/python3 -m pip install --user --break-system-packages "${PIP_WANT[@]}" 2>/dev/null \

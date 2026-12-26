@@ -16,6 +16,7 @@ AGAIN, FASTER = 380, 110  # ms: holding a direction repeats, first after a momen
 CHECK = 1000              # ms: pads that come and go, and whether we're still in front
 TICK, SPEED = 16, 22      # ms and pixels per tick for the right stick
 MOVES = ("up", "down", "left", "right")
+TABS = ("l2", "r2", "start")  # these do the same everywhere
 TEXT = (Gtk.Entry, Gtk.TextView)
 CLICKS = (Gtk.Button, Gtk.Switch, Gtk.ComboBox, Gtk.Scale, Gtk.SpinButton, Gtk.TreeView, Gtk.ListBoxRow, Gtk.Expander, *TEXT)
 WHOLE = (Gtk.ComboBox, Gtk.SpinButton, Gtk.TreeView, Gtk.Button, Gtk.Entry, Gtk.TextView)  # what's inside isn't its own stop
@@ -126,6 +127,7 @@ class Nav:
         self.way, self._again, self._tick, self._check = None, 0, 0, 0
         self.seen = None          # the last dialog we put the ring in
         self.glide = None         # the ring that floats above the window (glide.py), if it has one
+        self._hold = 0            # □ is down on the TV
         self.away = 0             # how many checks in a row nothing of ours was in front
 
     def attach(self, win):
@@ -257,10 +259,21 @@ class Nav:
         if not down:
             if key == self.way:
                 self._stop_moving()
+            elif key == "west" and self._hold:
+                GLib.source_remove(self._hold)
+                self._hold = 0
+                if self._tv():
+                    self._tv().remote("west")
             return
         if self.front() is None:  # another program's turn
             return
         self._put_mouse_away()
+        tv = self._tv()
+        if tv and key not in TABS:  # it's on: the pad is the remote, from the first press
+            self.on, self.pad = True, pad
+            if key == "west":  # a tap or a hold
+                self._hold = self._hold or GLib.timeout_add(tv.HOLD, self._held_down)
+                return
         if not self.on:  # the first press only shows you where you are
             self.on, self.pad = True, pad
             return self._later(self._show)
@@ -285,6 +298,12 @@ class Nav:
         """The same, but before the next picture is drawn. What you press comes first."""
         GLib.idle_add(lambda: (fn(), False)[1], priority=GLib.PRIORITY_HIGH_IDLE)
 
+    def _held_down(self):
+        self._hold = 0
+        if self._tv():
+            self._tv().remote("west", held=True)
+        return False
+
     def _repeat(self):
         if self.way:
             self._again = GLib.timeout_add(FASTER, self._repeat)
@@ -301,6 +320,10 @@ class Nav:
         top = self.front()
         if top is None or not self.on:
             return
+        tv = self._tv()
+        if tv and key not in TABS:
+            tv.remote(key)
+            return self._show()
         dim = getattr(self.win, "dim", None)
         if dim and dim.on:  # △ is for the music. Anything else brings the lights back
             if key == "north":
@@ -380,6 +403,13 @@ class Nav:
         top = self.front()
         if top is None or not self.on:
             return
+        if self._tv():  # no ring over the picture
+            if self.ringed is not None:
+                self._unring()
+                self.ringed = None
+            if self.glide:
+                self.glide.clear()
+            return self.hint()
         spots = self.spots(top)
         new = isinstance(top, Gtk.Dialog) and top is not self.seen
         w = None if new else self.here(top, spots)
@@ -454,7 +484,10 @@ class Nav:
         label = getattr(self.win, "pad_hint", None)
         if label is None:
             return
-        if self.on and self.pads:
+        if self.on and self.pads and self._tv():
+            label.set_text(self._tv().hint(self.pad.labels(), gp.START[self.pad.brand]))
+            label.show()
+        elif self.on and self.pads:
             yes, no, west, north = self.pad.labels()
             w, home, watch = self.ringed, self._page() == "home", self._watch()
             bits = [f"{yes} " + ("Done" if self.held else "Type" if is_text(w) else
@@ -675,6 +708,12 @@ class Nav:
 
     def _home(self):
         return self.win.pages.get("home")
+
+    def _tv(self):
+        """The TV, if it's on and in front of you."""
+        page = getattr(self.win, "pages", {}).get("tv") if self.win else None
+        there = page is not None and getattr(page, "on", False) and page.visible and self.front() is self.win and not self.picker and not self.held
+        return page if there and self.win.view.get_visible_child_name() == "pages" else None
 
     def _watch(self):
         """The movies and shows on this page. Only Home and Media have them."""

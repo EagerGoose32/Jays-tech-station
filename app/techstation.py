@@ -39,11 +39,12 @@ import plainwords  # noqa: E402
 import padnav  # noqa: E402
 import shelf  # noqa: E402
 import space  # noqa: E402
+import tv  # noqa: E402
 import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.51.0"
+VERSION = "3.52.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -74,7 +75,7 @@ class Window(Gtk.ApplicationWindow):
         self.full_btn.connect("clicked", lambda *_: self.toggle_full())
         bar.pack_end(self.full_btn)
         self.rooms, rooms = {}, ui.cls(Gtk.Box(valign=Gtk.Align.CENTER), "linked", "rooms")
-        for i, (pid, name) in enumerate(zip(layout.ROOMS, ("Home", "Media", "Lab", "Ask")), 1):
+        for i, (pid, name) in enumerate(zip(layout.ROOMS, ("Home", "Media", "TV", "Lab", "Ask")), 1):
             b = self.rooms[pid] = ui.hideable(ui.button(name, lambda pid=pid: self.show_page(pid), tip=f"{name} (Ctrl+{i})"))
             rooms.pack_start(b, False, False, 0)
         self.show_rooms()
@@ -308,12 +309,16 @@ class Window(Gtk.ApplicationWindow):
     def show_rooms(self):
         """The tabs in the title bar. Home always stays."""
         for pid, b in self.rooms.items():
-            b.set_visible(pid == "home" or (claudecode.tab_on() if pid == "ask" else su.conf_get("tab_" + pid, True)))
+            b.set_visible(pid == "home" or (claudecode.tab_on() if pid == "ask" else tv.tab_on() if pid == "tv" else su.conf_get("tab_" + pid, True)))
 
     def _win_keys(self, _w, ev):
         from gi.repository import Gdk
         if self.dim and self.dim.on:
             self.dim.key(ev)
+            return True
+        set_ = self.pages.get("tv")
+        if self.stack.get_visible_child_name() == "tv" and self.view.get_visible_child_name() == "pages" and hasattr(set_, "key") and \
+                not isinstance(self.get_focus(), (Gtk.Entry, Gtk.TextView)) and (set_.on or self.get_focus() is set_.area) and set_.key(ev):
             return True
         if ev.keyval == Gdk.KEY_F11 and ev.state & Gdk.ModifierType.SHIFT_MASK:
             if self.dim and self.stack.get_visible_child_name() == "media" and self.view.get_visible_child_name() == "pages":
@@ -484,7 +489,7 @@ class Window(Gtk.ApplicationWindow):
             head.set_visible(gid in shown_in)
 
     def _fit(self):
-        """The list and the pin button belong to pages, not to Home, Media, Lab and Ask."""
+        """The list and the pin button belong to pages, not to Home, Media, TV, Lab and Ask."""
         cur = self.stack.get_visible_child_name()
         page = cur not in layout.ROOMS and not self.editing
         for pid, b in self.rooms.items():
@@ -1117,6 +1122,7 @@ class App(Gtk.Application):
         from pages.power import PowerPage
         from pages.drives import DrivesPage
         from pages.repairkit import RepairKitPage
+        from pages.tvset import TvPage
         from pages.jobs import JobsPage
         from pages.customers import CustomersPage
         from pages.transfer import TransferPage
@@ -1147,6 +1153,7 @@ class App(Gtk.Application):
         from pages.wallet import WalletPage
         made = {"home": lambda: HomePage(self),
                 "media": lambda: MediaPage(self),
+                "tv": lambda: TvPage(self),
                 "lab": lambda: LabPage(self),
                 "ask": lambda: AskPage(self),
                 "health": lambda: HealthPage(self),

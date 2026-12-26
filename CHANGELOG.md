@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.52.0
+- **A TV tab, with a TV from around 2003 in it.** It plays your channels in its own tube, without Kodi: static when you flip, big green letters, a cable box with the channel on it. Shows from back then fill the screen, movies get their black bars. It's next to Media, and shows up by itself if you have a Kodi library
+- **The controller is the remote.** Up and down (or L1 and R1) flip channels, left and right are the volume, △ goes back to the last channel. □ says what this is, and holding it starts it from the beginning. ○ twice switches it off
+- **The guide**, on ✕: every channel, half an hour next to half an hour, with the picture still on in the corner. ◀ ▶ looks ahead. The **sleep timer** and **closed captions** are in there too
+- **OPTIONS, F11 or a double click: only the tube,** on the whole screen
+- One show isn't twice as loud as the next any more, and it asks if you're still there before it switches itself off
+- With a keyboard: the arrows, Page Up and Page Down, the number of a channel, G, I, R, M, C, Tab, Enter and Esc
+- Watching here never changes how far you are in a show
+
 ## 3.51.0
 - **Ask: Claude, right in here.** A new tab next to the Lab. Ask about your PC, an error, or anything else, and the answer comes in while you watch, with a **Copy** button on every command. It remembers the chat until you press **New chat** or close Tech Station
 - **It runs Claude Code, Anthropic's own program**, which you install and sign in to yourself (a paid Claude plan, or a Console account that pays by use). The tab shows you how. It appears by itself once you have it, or switch it on in **Settings → Home & page list**

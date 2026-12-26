@@ -54,6 +54,7 @@ ASKS = {
     "repairkit": "repair usb stick bootable make stick iso ventoy pc won't boot windows repair rescue",
     "transfer": "move files to new pc new computer old computer copy everything",
     "media": "put on some music play an album something to watch",
+    "tv": "watch tv something on put on cartoons",
     "lab": "what did i just plug in what are my specs",
     "ask": "ask a question talk to ai claude explain this error",
     "home": "weather forecast rain snow temperature outside affirmation quote",

@@ -46,7 +46,7 @@ class Sidebar(unittest.TestCase):
 
     def test_every_page_has_one_spot(self):
         old = {p for _i, _n, pages in self.OLD for p in pages.split()}
-        new = {"headphones", "privacy", "online", "home", "media", "lab", "ask", "flipper"}  # added since then
+        new = {"headphones", "privacy", "online", "home", "media", "tv", "lab", "ask", "flipper"}  # added since then
         self.assertEqual(old | new, set(ALL) | set(layout.INSIDE) | layout.OFF_SIDEBAR)
         self.assertEqual(len(ALL), len(set(ALL)))
         self.assertFalse(set(ALL) & (set(layout.INSIDE) | layout.OFF_SIDEBAR))

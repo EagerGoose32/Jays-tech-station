@@ -1,0 +1,644 @@
+"""TV: a set from around 2003 with your own channels on it (tv.py). It plays in its own tube (mpvlib.py), so nothing here changes how far you
+are in a show in Kodi."""
+import queue
+import threading
+import time
+
+import cairo
+from gi.repository import Gdk, GLib, Gtk
+
+import kodi
+import mpvlib
+import sysutil as su
+import tube
+import tv
+import ui
+import weather
+from pages.watchbox import quiet_music
+
+NOISE = "av://lavfi:anoisesrc=color=white:amplitude=0.022"  # what an empty channel sounds like
+LOUD = "lavfi=[dynaudnorm=f=300:g=9:p=0.7:m=6]"             # one show isn't twice as loud as the next
+CC = {"sub_font": "DejaVu Sans Mono", "sub_font_size": 40, "sub_ass_override": "force", "sub_color": "#FFFFFF", "sub_back_color": "#FF000000",
+      "sub_border_size": 0, "sub_shadow_offset": 3, "sub_margin_y": 40}
+SNOW, STEP = 55, 25          # ms between two pictures of snow, and of the picture opening
+OPEN, SHUT = 0.45, 0.32      # seconds
+SHOWN = {"number": 3, "volume": 2, "banner": 6, "message": 3}
+WAIT = 45                    # seconds a file gets to start: the drive may be asleep
+AGAIN = 6                    # seconds between two tries when there's no signal
+SLEEP = (0, 30, 60, 90)      # minutes
+LAST_MINUTE = 60
+WARN = "STILL WATCHING? PRESS ANY BUTTON"
+SURE = 3                     # seconds in which a second ○ switches it off
+
+
+class TvPage(ui.Page):
+    id = "tv"
+    title = "TV"
+    icon = "video-display"
+    HOLD = 600                    # ms: this long on □ starts it over (padnav.py)
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.area = Gtk.Button()  # (so the keyboard and the controller can find it. It draws itself)
+        self.area.set_size_request(420, 300)
+        self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
+        for sig, fn in (("draw", self._draw), ("button-press-event", self._click), ("scroll-event", self._wheel), ("size-allocate", self._sized),
+                        ("clicked", lambda *_: self.switch_on())):
+            self.area.connect(sig, fn)
+        ui.describe(self.area, "TV", "Enter switches it on")
+        self.widget = self.area
+        self.lib, self.on, self.visible, self.player = None, False, False, None
+        self.mode = "snow"                # what the tube shows: "snow", "video" or "blue"
+        self.wrong = ""                   # and why, if it's blue
+        self.n, self.before, self.now = su.conf_get("tv_last", 0), None, None  # now: (its row, which one)
+        self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_cc", False))
+        self.sleep, self.sleep_at, self.pressed, self._again = 0, 0, 0, 0
+        self.until, self.words = {}, ""   # {what's written on the screen: until when}
+        self.guide = None                 # {"at": row, "start": time, "rows": [...]} while it's open
+        self._ask, self._playing, self._late = 0, 0, 0  # the newest question to the worker, the file we want to hear about, and when to give up on it
+        self._fails = self._flip = self._tick = self._awake = self._held = 0
+        self._anim = None                 # (going on?, since when)
+        self._due = False                 # a new picture is on its way to the screen
+        self._k = self._snows = 0
+        self._shape = self._set = self._glass = None
+        self.pixels = bytearray(tube.W * tube.H * 4)
+        self.video = cairo.ImageSurface.create_for_data(self.pixels, cairo.FORMAT_RGB24, tube.W, tube.H)
+        self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, tube.W, tube.H)
+        self.work = queue.Queue()
+        self._worker = None
+
+    # ------------------------------------------------------------ coming and going
+    def shown(self):
+        self.visible = True
+        if self._tick == 0:
+            self._tick = GLib.timeout_add(1000, self._second)
+        self.area.grab_focus()
+        self._read()
+
+    def hidden(self):
+        self.visible = False
+        self.switch_off(quick=True)
+        if self._tick:
+            GLib.source_remove(self._tick)
+            self._tick = 0
+
+    def shutdown(self):
+        """The app is closing. mpv has to be gone before Python is."""
+        p, self.player, self.on = self.player, None, False
+        if p:
+            t = threading.Thread(target=p.close, args=(1,), daemon=True)
+            t.start()
+            t.join(2.5)
+
+    def _read(self):
+        """Your library, as it is now."""
+        def done(r):
+            if isinstance(r, Exception):
+                print("tv:", r)
+            else:
+                self.lib = r
+            self._redraw()
+        su.background(kodi.read, done)
+
+    # ------------------------------------------------------------ on and off
+    def switch_on(self):
+        if self.on:
+            return
+        self.on, self._anim, self.mode, self.wrong = True, (True, time.monotonic()), "snow", ""
+        self.pressed, self.sleep, self.sleep_at, self._fails, self.guide, self.now, self.mute = time.monotonic(), 0, 0, 0, None, None, False
+        GLib.timeout_add(STEP, self._moving)
+        self._bars()
+        self._stay_awake(True)
+        threading.Thread(target=quiet_music, daemon=True).start()
+        try:
+            self.player = mpvlib.Player(tube.W, tube.H, self._picture, self._told, volume=self.level, sid="auto" if self.cc else "no", slang="en,eng", **CC)
+        except OSError as e:
+            print("tv:", e)
+            return self._nothing("One thing is missing. In a terminal: sudo apt install libmpv2")
+        nums = [c["id"] for c in tv.guide(self.lib)]
+        if not nums:
+            return self._nothing("There are no channels yet. They're made of the shows and movies in your Kodi library.")
+        if self.n not in nums:
+            self.n = nums[0]
+        self.tune(self.n)
+
+    def switch_off(self, quick=False):
+        if not self.on:
+            return
+        self.on, self.guide, self.until, self._playing, self._ask, self._late = False, None, {}, 0, self._ask + 1, 0
+        for src in (self._flip, self._held):
+            if src:
+                GLib.source_remove(src)
+        self._flip = self._held = 0
+        p, self.player = self.player, None
+        if p:
+            p.do("stop")
+            threading.Thread(target=p.close, daemon=True).start()
+        self._stay_awake(False)
+        self._bars()
+        self._anim = None if quick else (False, time.monotonic())
+        if self._anim:
+            GLib.timeout_add(STEP, self._moving)
+        su.conf_set("tv_last", self.n)
+        su.conf_set("tv_volume", self.level)
+        self._redraw(True)
+        nav = getattr(self.app, "nav", None)
+        if nav and self.visible:
+            nav.follow()  # the ring is back
+
+    def _stay_awake(self, on):
+        if on and not self._awake and self.app.win:
+            self._awake = self.app.inhibit(self.app.win, Gtk.ApplicationInhibitFlags.IDLE, "The TV is on")
+        elif not on and self._awake:
+            self.app.uninhibit(self._awake)
+            self._awake = 0
+
+    def _full(self):
+        return bool(getattr(self.app.win, "full", False))
+
+    def _bars(self):
+        """On a full screen there's only the tube while it's on."""
+        win = self.app.win
+        if win is not None:
+            bare = self._full() and self.on and self.visible
+            win.full_bar.set_visible(self._full() and not bare)
+            win.bottom.set_visible(not bare)
+        self._shape = None
+        self.area.queue_draw()
+
+    def rearrange(self):  # (the window calls this when a full screen comes or goes)
+        if self.visible:
+            self._bars()
+
+    # ------------------------------------------------------------ tuning
+    def _job(self, fn, then):
+        """fn off the GTK thread, one at a time: it looks at files, and the drive may be asleep. An answer that comes too late is dropped."""
+        self._ask += 1
+        mine = self._ask
+        if self._worker is None:
+            self._worker = threading.Thread(target=self._working, daemon=True)
+            self._worker.start()
+        self.work.put((mine, fn, then))
+
+    def _working(self):
+        while True:
+            mine, fn, then = self.work.get()
+            if mine != self._ask:
+                continue
+            try:
+                r = fn()
+            except Exception as e:  # noqa: BLE001 (it shows on the screen, and the TV stays on)
+                r = e
+            GLib.idle_add(lambda mine=mine, then=then, r=r: (self.on and mine == self._ask and then(r), False)[1])
+
+    def _snow(self):
+        """Static, until the next thing plays. Quiet if you flip fast."""
+        fast = self.mode == "snow"
+        self.mode, self.now = "snow", None
+        if self.player:
+            if fast:
+                self.player.do("stop")
+            else:
+                self.player.put("af", "")
+                self._playing = 0
+                self.player.play(NOISE)
+        self._snows = self._snows or GLib.timeout_add(SNOW, self._snowing)
+
+    def tune(self, n, over=None):
+        """over: a (row, which one) to start from its beginning."""
+        self.n = n
+        self._write("number")
+        self._redraw(True)  # the box under it says it too
+        self._snow()
+        if self._flip:
+            GLib.source_remove(self._flip)
+        self._flip = GLib.timeout_add(int(tv.FLIP * 1000), self._find)
+        self._late = time.monotonic() + WAIT
+
+    def _find(self):
+        self._flip = 0
+        tuner = tv.Tuner(self.lib, self.n)
+        self._job(lambda: tuner.pick(self.n), self._found)
+        return False
+
+    def _found(self, r):
+        if isinstance(r, Exception):
+            if not isinstance(r, kodi.Trouble):
+                print("tv:", r)
+            return self._nothing(str(r) if isinstance(r, kodi.Trouble) else "Something went wrong. Try another channel.")
+        self._start(*r)
+
+    def _start(self, row, i, at=0.0):
+        self.now, self.wrong = (row, i), ""
+        self._late = time.monotonic() + WAIT
+        self.player.put("af", LOUD)
+        self._playing = self.player.play(row[i][2]["file"], min(at, 0.97))
+
+    def _nothing(self, why):
+        """NO SIGNAL. Looks again by itself, for when you plug the drive in."""
+        self.mode, self.wrong, self.now, self._playing, self._late = "blue", why, None, 0, 0
+        if self.player:
+            self.player.do("stop")
+            self._again = time.monotonic() + AGAIN
+        self._redraw()
+
+    def _told(self, what, n):
+        """From mpv's own thread."""
+        GLib.idle_add(lambda: (self._heard(what, n), False)[1])
+
+    def _heard(self, what, n):
+        if not self.on or n != self._playing or self.now is None:
+            return  # about the snow, or something we aren't waiting for any more
+        if what == "playing":
+            self.mode, self._late, self._fails = "video", 0, 0
+            return self._redraw()
+        self._playing = 0
+        if what == "bad":
+            self._fails += 1
+        self._next()
+
+    def _next(self):
+        if self._fails >= tv.TRIES:
+            self._fails = 0
+            return self._nothing("The last few things on this channel didn't want to play.")
+        if self.sleeping():
+            return self.switch_off()
+        row, i = self.now
+        drive, tuner = kodi.outside(row[i][2]["file"]), tv.Tuner(self.lib, self.n)
+
+        def look():
+            if drive and not tv.os.path.isdir(drive):  # it stopped because you pulled it out
+                raise kodi.Trouble(f"{tv.os.path.basename(drive)} isn't plugged in, so there's nothing on.")
+            to = tuner.after(row, i)
+            if to is None:
+                raise kodi.Trouble("That was the last thing on this channel.")
+            return to
+        self._job(look, self._found)
+
+    def sleeping(self):
+        return time.monotonic() - self.pressed > tv.AWAKE
+
+    # ------------------------------------------------------------ time goes by
+    def _second(self):
+        now = time.monotonic()
+        if not self.on:
+            self.area.queue_draw()  # the clock on the box
+            return True
+        if self._late and now > self._late:
+            self._late = 0
+            self._fails += 1
+            self._next() if self.now else self._find()
+        elif self.mode == "blue" and self.player and now > self._again:
+            self._again = now + AGAIN
+            self._find()
+        off = min(self.sleep_at or now + 1e9, self.pressed + tv.AWAKE)
+        if now >= off:
+            self.switch_off()
+        elif now >= off - LAST_MINUTE:
+            self.words = WARN
+            self.until["message"] = now + 2
+            self._redraw()
+        elif self.guide or self.until:
+            self._redraw()
+        return True
+
+    # ------------------------------------------------------------ the remote
+    def remote(self, key, held=False):
+        """A button of the controller or a key. False: not for us."""
+        if not self.on:
+            if key == "open":
+                self.switch_on()
+                return True
+            return False
+        now = time.monotonic()
+        self.pressed = now
+        if self.words == WARN and self.until.get("message", 0) > now:
+            self.words, self.sleep, self.sleep_at = "", 0, 0
+            self.until.pop("message")
+            self._redraw()
+            return True
+        if self.guide:
+            return self._in_guide(key)
+        if key in ("up", "down", "l1", "r1"):
+            self._by(1 if key in ("up", "r1") else -1)
+        elif key in ("left", "right"):
+            self.louder(4 if key == "right" else -4)
+        elif key == "open":
+            self.open_guide()
+        elif key == "back":
+            if self._full():
+                self.app.win.toggle_full()
+            elif self.words.startswith("PRESS") and self.until.get("message", 0) > now:
+                self.switch_off()
+            else:
+                self.say(f"PRESS {self._labels()[1]} AGAIN TO TURN OFF".upper())
+        elif key == "north":
+            if self.before is not None:
+                self._to(self.before)
+        elif key == "west":
+            if held:
+                self.start_over()
+            elif self.until.get("banner", 0) > now:
+                self.until.pop("banner")
+                self._redraw()
+            else:
+                self._write("banner")
+        else:
+            return False
+        return True
+
+    def _in_guide(self, key):
+        g = self.guide
+        if key in ("up", "down", "l1", "r1"):
+            many = len(g["rows"])
+            g["at"] = (g["at"] + (1 if key == "down" else -1)) % many if key in ("up", "down") else \
+                max(0, min(many - 1, g["at"] + (tube.ROWS if key == "r1" else -tube.ROWS)))
+        elif key in ("left", "right"):
+            g["start"] = max(g["first"], min(g["first"] + 24 * tube.HALF, g["start"] + (tube.HALF if key == "right" else -tube.HALF)))
+            self._fill_guide()
+        elif key == "open":
+            n = g["rows"][g["at"]][0]
+            self.guide = None
+            if n != self.n or self.mode == "blue":
+                self._to(n)
+        elif key == "back":
+            self.guide = None
+        elif key == "west":
+            self.sleep = SLEEP[(SLEEP.index(self.sleep) + 1) % len(SLEEP)]
+            self.sleep_at = time.monotonic() + self.sleep * 60 if self.sleep else 0
+        elif key == "north":
+            self.captions()
+        else:
+            return False
+        self._redraw()
+        return True
+
+    def _by(self, step):
+        nums = [c["id"] for c in tv.guide(self.lib)]
+        if nums:
+            self._to(nums[(nums.index(self.n) + step) % len(nums)] if self.n in nums else nums[0])
+
+    def _to(self, n):
+        if n != self.n:
+            if not self._flip:  # (flipping past them, those in between don't count)
+                self.before = self.n
+            self.tune(n)
+        elif self.mode == "blue":
+            self.tune(n)
+
+    def start_over(self):
+        if self.now and self.mode == "video":
+            self.say("FROM THE START")
+            self._start(*self.now)
+
+    def louder(self, by):
+        if by:
+            self.level, self.mute = max(0, min(100, self.level + by)), False
+        self._sound()
+
+    def _sound(self):
+        if self.player:
+            self.player.put("volume", self.level)
+            self.player.put("mute", "yes" if self.mute else "no")
+        self._write("volume")
+
+    def captions(self):
+        self.cc = not self.cc
+        su.conf_set("tv_cc", self.cc)
+        if self.player:
+            self.player.put("sid", "auto" if self.cc else "no")
+
+    def _labels(self):
+        nav = getattr(self.app, "nav", None)
+        return nav.pad.labels() if nav and nav.on and getattr(nav, "pad", None) else ("Enter", "Esc", "I", "Tab")
+
+    def hint(self, labels, start):
+        """What the controller does here. None: the usual."""
+        yes, no, west, north = labels
+        if not self.on:
+            return None
+        if self.guide:
+            return f"{yes} Watch     {no} Close     ◀ ▶ Later     {west} Sleep     {north} Captions"
+        return f"▲ ▼ Channel     ◀ ▶ Volume     {yes} Guide     {west} Info, hold: from the start     {north} Last channel     {start} Full screen     {no} Off"
+
+    def key(self, ev):
+        """A key of the keyboard. True: it was for us."""
+        if ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+            return False
+        name = Gdk.keyval_name(ev.keyval) or ""
+        if self.on and name in ("m", "M", "c", "C"):
+            if name in "mM":
+                self.mute = not self.mute
+                self._sound()
+            else:
+                self.captions()
+                self.say("CC ON" if self.cc else "CC OFF")
+            self.pressed = time.monotonic()
+            return True
+        if self.on and name.removeprefix("KP_").isdigit():
+            return self._digit(name[-1])
+        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "r1", "Page_Down": "l1", "Return": "open", "KP_Enter": "open", "g": "open", "G": "open",
+                "space": "open", "Escape": "back", "Tab": "north", "i": "west", "I": "west"}.get(name)
+        if name in ("r", "R"):
+            return self.remote("west", held=True) if self.on else False
+        return bool(what) and self.remote(what)
+
+    def _digit(self, d):
+        """1 3: channel 13. One digit waits a moment for another."""
+        now = time.monotonic()
+        self.pressed = now
+        text = (self.words[3:] if self.words.startswith("CH ") and self.until.get("message", 0) > now else "") + d
+        self.say(f"CH {text}")
+        want = int(text)
+
+        def go():
+            if self.on and self.words == f"CH {text}":
+                self.until.pop("message", None)
+                if want in [c["id"] for c in tv.guide(self.lib)]:
+                    self._to(want)
+                else:
+                    self.say("NO SUCH CHANNEL")
+            return False
+        GLib.timeout_add(0 if len(text) > 1 else 1300, go)
+        return True
+
+    # ------------------------------------------------------------ the mouse
+    def _click(self, _w, ev):
+        self.area.grab_focus()
+        what = self._form().key_at(ev.x, ev.y)
+        if ev.type == Gdk.EventType._2BUTTON_PRESS and what == "tube":
+            self.app.win.toggle_full()
+        elif ev.type != Gdk.EventType.BUTTON_PRESS or ev.button != 1:
+            return False
+        elif what == "power" or what == "tube" and not self.on:
+            self.switch_off() if self.on else self.switch_on()
+        elif self.on and what in ("up", "down", "louder", "softer"):
+            self.pressed = time.monotonic()
+            self._by(1 if what == "up" else -1) if what in ("up", "down") else self.louder(4 if what == "louder" else -4)
+        return True
+
+    def _wheel(self, _w, ev):
+        way = {Gdk.ScrollDirection.UP: 1, Gdk.ScrollDirection.DOWN: -1}.get(ev.direction, 0)
+        if self.on and way:
+            self.pressed = time.monotonic()
+            self.louder(4 * way)
+        return True
+
+    # ------------------------------------------------------------ what's written on it
+    def _write(self, what):
+        self.until[what] = time.monotonic() + SHOWN[what]
+        self._redraw()
+
+    def say(self, words):
+        self.words = words
+        self._write("message")
+
+    def open_guide(self):
+        first = time.time() // tube.HALF * tube.HALF
+        self.guide = {"at": 0, "first": first, "start": first, "rows": []}
+        self._fill_guide()
+        if not self.guide["rows"]:
+            self.guide = None
+            return self.say("NO CHANNELS")
+        self.guide["at"] = next((i for i, r in enumerate(self.guide["rows"]) if r[0] == self.n), 0)
+        self._redraw()
+
+    def _fill_guide(self):
+        g = self.guide
+        g["rows"] = tv.listing(self.lib, g["start"], g["start"] + 3 * tube.HALF)
+
+    def _about(self, some, t):
+        """(title, more about it, when) of what's on then."""
+        x = next((x for x in some if x[0] <= t < x[1]), None)
+        if x is None:
+            return "", "", ""
+        a, b, what, show = x
+        twelve = weather.fahrenheit()
+        return (show or what)["title"], f"{kodi.number(what)} · {what['title']}" if show else what.get("year", ""), f"{tube.clock(a, twelve)} – {tube.clock(b, twelve)}"
+
+    # ------------------------------------------------------------ drawing
+    def _picture(self):
+        """From mpv's own thread: there's a new one."""
+        if not self._due:
+            self._due = True
+            GLib.idle_add(self._show_picture, priority=GLib.PRIORITY_HIGH_IDLE + 10)
+
+    def _show_picture(self):
+        self._due = False
+        if self.player and self.mode == "video":
+            self.player.take(self.pixels)
+            self.video.mark_dirty()
+            self._redraw()
+        return False
+
+    def _snowing(self):
+        if not self.on or self.mode != "snow" or not self.visible:
+            self._snows = 0
+            return False
+        self._k += 1
+        self._redraw()
+        return True
+
+    def _moving(self):
+        if not self._anim:
+            return False
+        going, since = self._anim
+        if time.monotonic() - since > (OPEN if going else SHUT):
+            self._anim = None
+        self._redraw(not self._anim)
+        return bool(self._anim)
+
+    def _redraw(self, all_=False):
+        if not self.visible:
+            return
+        if all_ or self._shape is None:
+            return self.area.queue_draw()
+        x, y, w, h = self._shape.tube
+        self.area.queue_draw_area(int(x), int(y), int(w) + 2, int(h) + 2)
+
+    def _inside(self, cr):
+        """What the tube shows without anything written over it."""
+        if self.mode == "video":
+            cr.set_source_surface(self.video, 0, 0)
+            cr.paint()
+        elif self.mode == "snow":
+            tube.static(cr, self._k)
+        else:
+            tube.blue(cr, "NO SIGNAL", self.wrong)
+
+    def compose(self):
+        """The whole screen, 640 by 480."""
+        cr, now = cairo.Context(self.screen), time.monotonic()
+        self.until = {k: t for k, t in self.until.items() if t > now}
+        name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "") if self.guide or "number" in self.until or "banner" in self.until else ""
+        if not self.on and not self._anim:
+            cr.set_source_rgb(0.025, 0.03, 0.032)
+            cr.paint()
+            return self.screen
+        if self.guide:
+            g, t = self.guide, time.time()
+            yes, no, west, north = self._labels()
+            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s) for a, b, x, s in some]) for n, title, some in g["rows"]]
+            tube.guide(cr, self._inside, rows, g["at"], g["start"], t, self._about(g["rows"][g["at"]][2], max(t, g["start"])),
+                       [(yes, "WATCH"), (west, f"SLEEP {self.sleep or 'OFF'}"), (north, f"CC {'ON' if self.cc else 'OFF'}"), (no, "CLOSE")], weather.fahrenheit())
+        else:
+            self._inside(cr)
+            if "number" in self.until:
+                tube.number(cr, self.n, name)
+            if "banner" in self.until and self.now:
+                row, i = self.now
+                title, about, when = self._about(row, (row[i][0] + row[i][1]) / 2)
+                tube.banner(cr, self.n, name, title, about, when, tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "")
+            elif "volume" in self.until or self.mute:
+                tube.volume(cr, self.level, self.mute)
+            if "message" in self.until:
+                tube.message(cr, self.words)
+        if self._anim:
+            going, since = self._anim
+            k = (time.monotonic() - since) / (OPEN if going else SHUT)
+            tube.power(cr, min(1, k) if going else max(0, 1 - k))
+        return self.screen
+
+    def _sized(self, _w, a):
+        if self._shape is None or (self._shape.w, self._shape.h) != (a.width, a.height):
+            self._shape = None
+
+    def _form(self):
+        a = self.area.get_allocation()
+        if self._shape is None:
+            self._shape, s = tube.Shape(a.width, a.height, bare=self._full() and self.on), self.area.get_scale_factor()
+            win = self.area.get_window()
+
+            def made(w, h, draw, what):
+                to = win.create_similar_surface(what, max(1, int(w)), max(1, int(h))) if win else cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, int(w * s)), max(1, int(h * s)))
+                draw(cairo.Context(to))
+                return to
+            self._set = made(a.width, a.height, lambda cr: tube.draw_set(cr, self._shape), cairo.CONTENT_COLOR)
+            tw, th = self._shape.tube[2:]
+            self._glass = made(tw, th, lambda cr: tube.draw_glass(cr, tw, th), cairo.CONTENT_COLOR_ALPHA)
+        return self._shape
+
+    def _draw(self, _w, cr):
+        s = self._form()
+        cr.set_source_surface(self._set, 0, 0)
+        cr.paint()
+        x, y, w, h = s.tube
+        clip = cr.clip_extents()
+        if not (clip[0] >= x - 1 and clip[1] >= y - 1 and clip[2] <= x + w + 3 and clip[3] <= y + h + 3):  # more than the picture changed
+            tube.lights(cr, s, self.on, str(self.n) if self.on else tube.clock(time.time(), weather.fahrenheit()))
+            if not self.on and self.area.has_visible_focus():
+                tube.ring(cr, s)
+        cr.save()
+        tube.round_box(cr, x, y, w, h, h * (0.0 if s.bare else 0.045) + 0.01)
+        cr.clip()
+        cr.save()
+        cr.translate(x, y)
+        cr.scale(w / tube.W, h / tube.H)
+        cr.set_source_surface(self.compose(), 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+        cr.paint()
+        cr.restore()
+        cr.set_source_surface(self._glass, x, y)
+        cr.paint()
+        cr.restore()
+        return True

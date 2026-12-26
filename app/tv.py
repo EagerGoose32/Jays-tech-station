@@ -164,6 +164,25 @@ def guide(lib, t=None):
     return out
 
 
+def listing(lib, start, end, t=None):
+    """For a page of the guide: [(number, name, [(from, to, what, its show)...])] of what's on between those two."""
+    out = []
+    for ch in guide(lib, t):
+        row = ch["row"]
+        if row[-1][1] < end:  # tomorrow starts at five, whatever is still on then
+            morning = day_of(row[0][0])[2]
+            more = next((c["row"] for c in guide(lib, morning + 1) if c["id"] == ch["id"]), [])
+            row = [(a, min(b, morning), *x) for a, b, *x in row if a < morning] + more
+        out.append((ch["id"], ch["title"], [x for x in row if x[1] > start and x[0] < end]))
+    return out
+
+
+def tab_on():
+    """Is the TV tab in the title bar? Only if there's a Kodi library to make channels of, or you switched the tab on (or off) yourself."""
+    mine = su.conf_get("tab_tv")
+    return kodi.where() is not None if mine is None else bool(mine)
+
+
 def called(x, show):
     """'King of the Hill · S4 E3'"""
     return f"{show['title']} · {kodi.number(x)}" if show else x["title"] + (f" ({x['year']})" if x.get("year") else "")
@@ -236,19 +255,12 @@ def keymap():
             f"<b holdtime=\"500\">NotifyAll({SENDER},off)</b></joystick></FullscreenVideo></keymap>")
 
 
-class Television:
-    """It's on from watch() until you switch it off. Not on the GTK thread."""
+class Tuner:
+    """Finds what to play. Not on the GTK thread: it looks if the file is there."""
 
     def __init__(self, lib, n):
-        self.lib, self.n, self.before = lib, n, None
-        self.now = self.next = None        # (the row it's in, which one): what's on, and what's ready to come after it
-        self.playing, self.ended, self.fails = False, False, 0
-        self.steps, self.banner = 0, False
-        self.flip_at = self.late_at = self.quiet_at = None  # when to look at that
-        self.pressed = time.monotonic()
-        self.ours = None                   # the Kodi we opened for it
+        self.lib, self.n = lib, n
 
-    # -------------------------------------------------------- picking
     def channel(self, n):
         return next((c for c in guide(self.lib) if c["id"] == n), None)
 
@@ -272,6 +284,20 @@ class Television:
                 return None
             row, i = tomorrow["row"], tomorrow["i"] - 1
         return next(((row, k) for k in range(i + 1, min(i + 7, len(row))) if ready(row[k][2])), None)
+
+
+class Television(Tuner):
+    """In Kodi. It's on from watch() until you switch it off. Not on the GTK thread."""
+
+    def __init__(self, lib, n):
+        super().__init__(lib, n)
+        self.before = None
+        self.now = self.next = None        # (the row it's in, which one): what's on, and what's ready to come after it
+        self.playing, self.ended, self.fails = False, False, 0
+        self.steps, self.banner = 0, False
+        self.flip_at = self.late_at = self.quiet_at = None  # when to look at that
+        self.pressed = time.monotonic()
+        self.ours = None                   # the Kodi we opened for it
 
     # -------------------------------------------------------- playing
     def start(self, row, i, at=0.0):

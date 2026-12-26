@@ -1,0 +1,459 @@
+"""What a TV from around 2003 looks like: the set, and what it writes on its own screen. The screen is 640 by 480, which is about what those
+had, so the letters come out as chunky as they were. Only drawing in here: no GTK, no files."""
+import math
+import os
+import time
+
+import cairo
+
+W, H = 640, 480
+GREEN, YELLOW, WHITE, NAVY = (0.25, 1, 0.3), (1, 0.87, 0.2), (1, 1, 1), (0.05, 0.08, 0.3)
+MONO, SANS = "DejaVu Sans Mono", "DejaVu Sans"
+HALF = 1800                    # seconds in a column of the guide
+ROWS = 7                       # channels on a page of it
+SAFE = 26                      # those sets cut off the edges, so nothing important was there
+_noise = []
+
+
+# ------------------------------------------------------------------ letters
+def font(cr, size, name=MONO, bold=True):
+    cr.select_font_face(name, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(size)
+
+
+def fit(cr, text, room):
+    """The text, or as much of it as there's room for."""
+    if cr.text_extents(text).x_advance <= room:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        lo, hi = (mid, hi) if cr.text_extents(text[:mid].rstrip() + "…").x_advance <= room else (lo, mid - 1)
+    return text[:lo].rstrip() + "…" if lo else ""
+
+
+def write(cr, x, y, text, color=GREEN, right=False, shadow=2):
+    """right: x is where it ends."""
+    if right:
+        x -= cr.text_extents(text).x_advance
+    if shadow:
+        cr.set_source_rgba(0, 0, 0, 0.85)
+        for dx, dy in ((shadow, shadow), (-1, 0), (0, -1), (shadow, 0)):
+            cr.move_to(x + dx, y + dy)
+            cr.show_text(text)
+    cr.set_source_rgb(*color)
+    cr.move_to(x, y)
+    cr.show_text(text)
+
+
+def clock(t, twelve=True):
+    return time.strftime("%-I:%M" if twelve else "%H:%M", time.localtime(t))
+
+
+# ------------------------------------------------------------------ what's on the screen
+def static(cr, k=0):
+    """Nothing on: snow. k: which of a few pictures."""
+    if not _noise:
+        for _ in range(6):
+            a = cairo.ImageSurface(cairo.FORMAT_A8, W // 2, H // 2)
+            a.get_data()[:] = bytes(b * 3 // 4 for b in os.urandom(a.get_stride() * a.get_height()))
+            a.mark_dirty()
+            _noise.append(a)
+    cr.save()
+    cr.set_source_rgb(0.03, 0.03, 0.035)
+    cr.paint()
+    cr.scale(2, 2)
+    m = cairo.SurfacePattern(_noise[k % len(_noise)])
+    m.set_filter(cairo.FILTER_NEAREST)
+    cr.set_source_rgb(0.86, 0.88, 0.92)
+    cr.mask(m)
+    cr.restore()
+
+
+def blue(cr, text, small=""):
+    cr.set_source_rgb(0.06, 0.09, 0.62)
+    cr.paint()
+    font(cr, 34)
+    write(cr, (W - cr.text_extents(text).x_advance) / 2, 220, text, WHITE)
+    font(cr, 17, SANS)
+    y = 262
+    for line in _lines(cr, small, W - 120):
+        write(cr, (W - cr.text_extents(line).x_advance) / 2, y, line, WHITE, shadow=1)
+        y += 25
+
+
+def _lines(cr, text, room):
+    out, line = [], ""
+    for word in text.split():
+        longer = f"{line} {word}".strip()
+        if line and cr.text_extents(longer).x_advance > room:
+            out.append(line)
+            longer = word
+        line = longer
+    return out + [line] * bool(line)
+
+
+def number(cr, n, name):
+    """Top right, big and green."""
+    font(cr, 52)
+    write(cr, W - SAFE - 6, 74, f"{n:02}", right=True, shadow=3)
+    font(cr, 24)
+    write(cr, W - SAFE - 6, 106, fit(cr, name.upper(), W - 200), right=True)
+
+
+def volume(cr, level, mute=False):
+    if mute:
+        font(cr, 30)
+        return write(cr, SAFE + 8, H - 44, "MUTE", shadow=3)
+    font(cr, 24)
+    write(cr, SAFE + 8, H - 76, "VOLUME")
+    write(cr, W - SAFE - 6, H - 76, str(level), right=True)
+    many, x, wide = 28, SAFE + 8, W - 2 * SAFE - 14
+    for i in range(many):
+        on = i < round(level / 100 * many)
+        for color, d in (((0, 0, 0), 2), (GREEN if on else (0.1, 0.32, 0.12), 0)):
+            cr.set_source_rgb(*color)
+            cr.rectangle(x + i * wide / many + d, H - 62 + d, wide / many - 6, 24)
+            cr.fill()
+
+
+def message(cr, text):
+    font(cr, 24)
+    write(cr, SAFE + 8, 62, text, shadow=3)
+
+
+def banner(cr, n, name, title, about, when, after):
+    """Along the bottom: what this is."""
+    top = H - 138
+    cr.set_source_rgba(*NAVY, 0.9)
+    cr.rectangle(SAFE - 4, top, W - 2 * SAFE + 8, 116)
+    cr.fill()
+    cr.set_source_rgb(*YELLOW)
+    cr.rectangle(SAFE - 4, top, W - 2 * SAFE + 8, 3)
+    cr.fill()
+    x, right = SAFE + 12, W - SAFE - 12
+    font(cr, 16, SANS)
+    wide = cr.text_extents(when).x_advance
+    write(cr, right, top + 34, when, WHITE, right=True, shadow=1)
+    font(cr, 24, SANS)
+    write(cr, x, top + 36, fit(cr, title, right - x - wide - 20), YELLOW, shadow=1)
+    font(cr, 17, SANS)
+    write(cr, x, top + 64, fit(cr, about, right - x), WHITE, shadow=1)
+    font(cr, 15, SANS)
+    write(cr, x, top + 94, fit(cr, f"{n}  {name}" + (f"     NEXT: {after}" if after else ""), right - x), (0.7, 0.8, 1), shadow=1)
+
+
+def guide(cr, small, rows, at, start, now, info, keys, twelve=True):
+    """The whole screen: channels down, half hours across. small(cr): draws the picture that's still on, 640 by 480. rows: [(number, name,
+    [(from, to, title, a movie?)])]. at: which row you're on. info: (title, about, when). keys: [(button, what it does)]"""
+    cr.set_source_rgb(0.02, 0.03, 0.13)
+    cr.paint()
+    # the picture goes on, small
+    cr.save()
+    cr.translate(SAFE, 22)
+    cr.set_source_rgb(0.55, 0.6, 0.8)
+    cr.rectangle(-2, -2, 204, 154)
+    cr.fill()
+    cr.rectangle(0, 0, 200, 150)
+    cr.clip()
+    cr.scale(200 / W, 200 / W)
+    small(cr)
+    cr.restore()
+    x, right = SAFE + 218, W - SAFE
+    font(cr, 20)
+    write(cr, right, 40, clock(now, twelve), WHITE, right=True, shadow=0)
+    title, about, when = info
+    font(cr, 22, SANS)
+    y = 72
+    for part in _lines(cr, title, right - x)[:2]:
+        write(cr, x, y, fit(cr, part, right - x), YELLOW, shadow=0)
+        y += 26
+    font(cr, 15, SANS)
+    for part in (about, when):
+        write(cr, x, y, fit(cr, part, right - x), WHITE, shadow=0)
+        y += 21
+    font(cr, 13, SANS)
+    k = x
+    for button, does in keys:
+        for text, color in ((button, YELLOW), (does, (0.75, 0.82, 1))):
+            write(cr, k, 168, text, color, shadow=0)
+            k += cr.text_extents(text).x_advance + (5 if text is button else 11)
+    # the grid
+    left, top, high = SAFE + 118, 186, 34
+    col = (W - SAFE - left) / 3
+    font(cr, 15, SANS)
+    for i in range(3):
+        _box(cr, left + i * col, top, col, 26, (0.13, 0.18, 0.46))
+        write(cr, left + i * col + 8, top + 19, clock(start + i * HALF, twelve), WHITE, shadow=0)
+    _box(cr, SAFE, top, left - SAFE, 26, (0.13, 0.18, 0.46))
+    first = max(0, min(at - ROWS // 2, len(rows) - ROWS))
+    for r, (n, name, some) in enumerate(rows[first:first + ROWS]):
+        y, here = top + 26 + r * high, first + r == at
+        _box(cr, SAFE, y, left - SAFE, high, YELLOW if here else (0.13, 0.18, 0.46))
+        ink = (0.02, 0.02, 0.1) if here else WHITE
+        font(cr, 17)
+        write(cr, SAFE + 7, y + 23, f"{n}", ink, shadow=0)
+        font(cr, 12, SANS)
+        write(cr, SAFE + 33, y + 22, fit(cr, name, left - SAFE - 38), ink, shadow=0)
+        cr.save()
+        cr.rectangle(left, y, W - SAFE - left, high)
+        cr.clip()
+        for a, b, what, movie in some:
+            x0, x1 = (left + max(-6, (t - start) / HALF * col) for t in (a, b))
+            on = here and a <= max(now, start) < b
+            _box(cr, x0, y, min(x1, W) - x0, high, YELLOW if on else (0.3, 0.13, 0.42) if movie else (0.08, 0.13, 0.42))
+            font(cr, 14, SANS)
+            seen = max(x0, left)
+            write(cr, seen + 7, y + 22, fit(cr, what, min(x1, W - SAFE) - seen - 12), (0.02, 0.02, 0.1) if on else WHITE, shadow=0)
+        cr.restore()
+
+
+def _box(cr, x, y, w, h, color):
+    """A block with a light and a dark edge, like every guide had."""
+    if w < 2:
+        return
+    for c, d in ((tuple(min(1, v * 1.7 + 0.08) for v in color), 0), (tuple(v * 0.45 for v in color), 1.5)):
+        cr.set_source_rgb(*c)
+        cr.rectangle(x + d, y + d, w - d, h - d)
+        cr.fill()
+    cr.set_source_rgb(*color)
+    cr.rectangle(x + 1.5, y + 1.5, w - 3, h - 3)
+    cr.fill()
+
+
+def power(cr, k):
+    """Going on (k from 0 to 1) or off (from 1 to 0), over the picture: a line that opens."""
+    if k >= 1:
+        return
+    high = H * max(0.0, (k - 0.35) / 0.65) ** 1.6
+    wide = W * min(1.0, k / 0.35) ** 1.5
+    cr.set_source_rgb(0, 0, 0)
+    for y, h in ((0, (H - high) / 2), ((H + high) / 2, (H - high) / 2)):
+        cr.rectangle(0, y, W, h + 1)
+    cr.fill()
+    cr.set_source_rgba(0.93, 0.96, 1, 1 - k * 0.8)
+    thick = max(3.0, high)
+    cr.rectangle((W - wide) / 2, (H - thick) / 2, wide, thick)
+    cr.fill()
+
+
+# ------------------------------------------------------------------ the set
+def round_box(cr, x, y, w, h, r):
+    cr.new_sub_path()
+    for cx, cy, a in ((x + w - r, y + r, -90), (x + w - r, y + h - r, 0), (x + r, y + h - r, 90), (x + r, y + r, 180)):
+        cr.arc(cx, cy, r, math.radians(a), math.radians(a + 90))
+    cr.close_path()
+
+
+class Shape:
+    """Where everything is, in a room of w by h. bare: only the tube, for a full screen."""
+
+    def __init__(self, w, h, bare=False):
+        self.w, self.h, self.bare = w, h, bare
+        self.keys = {}  # {what it does: (x, y, w, h)}
+        if bare:
+            th = min(h, w * 3 / 4)
+            self.tube = ((w - th * 4 / 3) / 2, (h - th) / 2, th * 4 / 3, th)
+            return
+        # the set is 1.62 times as wide as it is high, and stands on a box that's a tenth of that
+        high = min(h * 0.86, w * 0.94 / 1.62)
+        wide = high * 1.62
+        x, y = (w - wide) / 2, max(4, (h - high * 1.115) / 2)
+        self.body = (x, y, wide, high)
+        th = high * 0.835
+        self.tube = (x + (wide - th * 4 / 3) / 2, y + high * 0.052, th * 4 / 3, th)
+        self.box = (x + wide * 0.24, y + high * 1.022, wide * 0.52, high * 0.088)
+        row, size = y + high * 0.925, high * 0.042
+        right = x + wide * 0.93
+        for i, k in enumerate(("up", "down", "louder", "softer", "power")):
+            self.keys[k] = (right - (i + 1) * size * 2.1 - (i > 1) * size * 1.2 - (i > 3) * size * 1.2, row, size * 1.7, size)
+
+    def key_at(self, x, y):
+        """The button there, or "tube", or ""."""
+        for k, (a, b, w, h) in self.keys.items():
+            if a - 5 <= x <= a + w + 5 and b - 7 <= y <= b + h + 7:
+                return k
+        a, b, w, h = self.tube
+        return "tube" if a <= x <= a + w and b <= y <= b + h else ""
+
+
+def draw_set(cr, s):
+    """All of it but the picture and the lights. Slow, so once per size."""
+    if s.bare:
+        cr.set_source_rgb(0, 0, 0)
+        return cr.paint()
+    cr.set_source_rgb(0.075, 0.052, 0.056)
+    cr.paint()
+    x, y, w, h = s.body
+    glow = cairo.RadialGradient(x + w / 2, y + h * 0.5, h * 0.2, x + w / 2, y + h * 0.5, w * 0.78)
+    for at, a in ((0, 0.42), (0.55, 0.22), (1, 0)):
+        glow.add_color_stop_rgba(at, 0.62, 0.12, 0.13, a)
+    cr.set_source(glow)
+    cr.paint()
+    # what it stands on
+    floor = cairo.LinearGradient(0, y + h * 1.1, 0, s.h)
+    floor.add_color_stop_rgba(0, 0, 0, 0, 0.55)
+    floor.add_color_stop_rgba(1, 0, 0, 0, 0.15)
+    cr.set_source(floor)
+    cr.rectangle(0, y + h * 1.11, s.w, s.h)
+    cr.fill()
+    # the plastic: charcoal, with a thin silver edge
+    for d, a in ((14, 0.12), (8, 0.18), (3, 0.3)):
+        cr.set_source_rgba(0, 0, 0, a)
+        round_box(cr, x - d, y - d / 2, w + 2 * d, h + d * 1.2, h * 0.05)
+        cr.fill()
+    trim = cairo.LinearGradient(0, y, 0, y + h)
+    for at, v in ((0, 0.74), (0.5, 0.42), (1, 0.3)):
+        trim.add_color_stop_rgb(at, v, v, v * 1.03)
+    cr.set_source(trim)
+    round_box(cr, x, y, w, h, h * 0.045)
+    cr.fill()
+    skin = cairo.LinearGradient(0, y, 0, y + h)
+    for at, v in ((0, 0.245), (0.06, 0.2), (0.85, 0.155), (1, 0.11)):
+        skin.add_color_stop_rgb(at, v, v, v * 1.06)
+    e = max(1.5, h * 0.0045)
+    cr.set_source(skin)
+    round_box(cr, x + e, y + e, w - 2 * e, h - 2 * e, h * 0.042)
+    cr.fill()
+    # speakers: cloth behind little holes
+    tx, ty, tw, th = s.tube
+    m = h * 0.03
+    for a, b in ((x + w * 0.022, tx - m * 1.5), (tx + tw + m * 1.5, x + w * 0.978)):
+        cr.save()
+        round_box(cr, a, ty, b - a, th, h * 0.014)
+        cr.set_source_rgb(0.085, 0.085, 0.092)
+        cr.fill_preserve()
+        cr.clip()
+        step, r = max(4.0, h * 0.0115), max(0.8, h * 0.0024)
+        cr.set_source_rgb(0.03, 0.03, 0.034)
+        for j in range(int(th / step) + 1):
+            for i in range(int((b - a) / step) + 2):
+                cr.new_sub_path()
+                cr.arc(a + (i + (j % 2) / 2) * step, ty + (j + 0.5) * step, r, 0, 7)
+        cr.fill()
+        cr.restore()
+    # the rim around the tube goes in
+    for d, v in ((m, 0.09), (m * 0.72, 0.045), (m * 0.3, 0.0)):
+        cr.set_source_rgb(v, v, v)
+        round_box(cr, tx - d, ty - d, tw + 2 * d, th + 2 * d, th * 0.05 + d * 0.6)
+        cr.fill()
+    # buttons
+    for k, (a, b, kw, kh) in s.keys.items():
+        shade = cairo.LinearGradient(0, b, 0, b + kh)
+        shade.add_color_stop_rgb(0, 0.33, 0.33, 0.35)
+        shade.add_color_stop_rgb(1, 0.17, 0.17, 0.18)
+        cr.set_source(shade)
+        round_box(cr, a, b, kw, kh, kh * 0.3)
+        cr.fill()
+        cr.set_source_rgb(0.78, 0.78, 0.8)
+        cx, cy, q = a + kw / 2, b + kh / 2, kh * 0.24
+        cr.set_line_width(max(1.2, kh * 0.1))
+        if k in ("up", "down"):
+            d = -1 if k == "up" else 1
+            cr.move_to(cx - q, cy - d * q * 0.7)
+            cr.line_to(cx + q, cy - d * q * 0.7)
+            cr.line_to(cx, cy + d * q * 0.8)
+            cr.fill()
+        elif k == "power":
+            cr.new_sub_path()
+            cr.arc(cx, cy, q, math.radians(-55), math.radians(235))
+            cr.move_to(cx, cy - q * 1.35)
+            cr.line_to(cx, cy)
+            cr.stroke()
+        else:
+            cr.move_to(cx - q, cy)
+            cr.line_to(cx + q, cy)
+            if k == "louder":
+                cr.move_to(cx, cy - q)
+                cr.line_to(cx, cy + q)
+            cr.stroke()
+    font(cr, max(7, h * 0.0165), SANS, False)
+    cr.set_source_rgb(0.5, 0.5, 0.53)
+    for text, (a, b, kw, _kh), (a2, *_rest) in (("CHANNEL", s.keys["down"], s.keys["up"]), ("VOLUME", s.keys["softer"], s.keys["louder"])):
+        cr.move_to((a + a2 + kw) / 2 - cr.text_extents(text).x_advance / 2, b - h * 0.008)
+        cr.show_text(text)
+    # the cable box
+    a, b, bw, bh = s.box
+    cr.set_source_rgb(0.03, 0.03, 0.034)
+    round_box(cr, a, b, bw, bh, bh * 0.09)
+    cr.fill()
+    front = cairo.LinearGradient(0, b, 0, b + bh)
+    front.add_color_stop_rgb(0, 0.17, 0.17, 0.18)
+    front.add_color_stop_rgb(1, 0.075, 0.075, 0.08)
+    cr.set_source(front)
+    round_box(cr, a + 1.5, b + 1.5, bw - 3, bh - 3, bh * 0.08)
+    cr.fill()
+    cr.set_source_rgb(0.01, 0.025, 0.015)
+    round_box(cr, a + bw * 0.4, b + bh * 0.17, bw * 0.2, bh * 0.66, bh * 0.06)
+    cr.fill()
+
+
+SEG = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": ""}
+
+
+def lights(cr, s, on, text):
+    """The little red or green light, and the green digits on the box: the channel, or the time when it's off."""
+    if s.bare:
+        return
+    x, y, kw, kh = s.keys["power"]
+    c = (0.3, 1, 0.35) if on else (0.95, 0.16, 0.14)
+    for r, a in ((kh * 0.5, 0.16), (kh * 0.3, 0.3), (kh * 0.14, 1)):
+        cr.set_source_rgba(*c, a)
+        cr.new_sub_path()
+        cr.arc(x - kh * 0.8, y + kh / 2, r, 0, 7)
+        cr.fill()
+    a, b, w, h = s.box
+    high, wide = h * 0.4, h * 0.21
+    gap = wide * 0.5
+    total = sum(gap if ch == ":" else wide + gap for ch in text) - gap
+    at, top = a + w / 2 - total / 2, b + h * 0.3
+    cr.set_line_width(max(1.4, h * 0.05))
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    for ch in text:
+        if ch == ":":
+            cr.set_source_rgb(0.3, 1, 0.4)
+            for k in (0.3, 0.7):
+                cr.new_sub_path()
+                cr.arc(at, top + high * k, max(1, h * 0.03), 0, 7)
+            cr.fill()
+            at += gap
+            continue
+        m = top + high / 2
+        lines = {"a": (at, top, at + wide, top), "b": (at + wide, top, at + wide, m), "c": (at + wide, m, at + wide, top + high), "d": (at, top + high, at + wide, top + high),
+                 "e": (at, m, at, top + high), "f": (at, top, at, m), "g": (at, m, at + wide, m)}
+        for k, (x0, y0, x1, y1) in lines.items():
+            cr.set_source_rgba(0.3, 1, 0.4, 1 if k in SEG.get(ch, "") else 0.07)
+            cr.move_to(x0, y0)
+            cr.line_to(x1, y1)
+            cr.stroke()
+        at += wide + gap
+
+
+def draw_glass(cr, w, h):
+    """Over the picture: faint lines, darker corners, a bit of the room in the glass. Once per size."""
+    step = h / 240
+    if step >= 2:
+        cr.set_source_rgba(0, 0, 0, 0.13)
+        for i in range(240):
+            cr.rectangle(0, i * step, w, step * 0.45)
+        cr.fill()
+    dark = cairo.RadialGradient(w / 2, h / 2, h * 0.42, w / 2, h / 2, h * 0.88)
+    dark.add_color_stop_rgba(0, 0, 0, 0, 0)
+    dark.add_color_stop_rgba(1, 0, 0, 0, 0.42)
+    cr.set_source(dark)
+    cr.paint()
+    shine = cairo.LinearGradient(0, 0, w * 0.5, h * 0.7)
+    shine.add_color_stop_rgba(0, 1, 1, 1, 0.075)
+    shine.add_color_stop_rgba(0.55, 1, 1, 1, 0.012)
+    shine.add_color_stop_rgba(0.56, 1, 1, 1, 0)
+    cr.set_source(shine)
+    cr.paint()
+
+
+def ring(cr, s):
+    """You're on it, and it's off."""
+    x, y, w, h = s.tube
+    cr.set_source_rgba(1, 0.6, 0.62, 0.9)
+    cr.set_line_width(2.5)
+    round_box(cr, x - 5, y - 5, w + 10, h + 10, h * 0.055)
+    cr.stroke()

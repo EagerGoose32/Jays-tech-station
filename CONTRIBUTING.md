@@ -29,6 +29,7 @@ python3 app/techstation.py
 | `app/mix.py`, `app/pages/shufflebox.py` | Shuffling your own way: which songs and in what order, and the window with the options |
 | `app/kodi.py`, `app/pages/watchbox.py` | The movies and shows on Home and Media: reading Kodi's library (never writing to it), and asking Kodi to play |
 | `app/tv.py` | The TV channels: which there are, what's on when (worked out from the date, nothing runs for it), and flipping while Kodi plays |
+| `app/pages/tvset.py`, `app/tube.py`, `app/mpvlib.py` | The TV tab: the page and its remote, drawing the set and what's on its screen (640 by 480), and mpv handing us the pictures |
 | `app/gamepad.py`, `app/padnav.py` | Game controllers: reading them, and moving the ring. Normal GTK buttons, switches, sliders and lists work by themselves; something you draw yourself needs to be focusable |
 | `app/pages/padfix.py` | A DualShock 4 that's only half paired: the notice and the repair (`half_paired()` and `pair_again()` in `app/btdev.py`) |
 | `app/pages/devicebox.py`, `app/headphones/quick.py` | What's connected, at the top of Home, and the headphones' noise control there |

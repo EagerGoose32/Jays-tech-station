@@ -16,6 +16,7 @@ import layout
 import longterm
 import places
 import sysutil as su
+import tv
 import ui
 import updates
 
@@ -157,6 +158,9 @@ class SettingsPage(ui.Page):
         self.sw_media = ui.switch(su.conf_get("tab_media", True), lambda v: self._tab("tab_media", v))
         x.pack_start(ui.setting_row("Media tab", self.sw_media, "Next to Home: what's playing, big, with your albums, your movies and shows, "
                                     "and what you have to watch with."), False, False, 0)
+        self.sw_tv = ui.switch(tv.tab_on(), lambda v: self._tab("tab_tv", v))
+        x.pack_start(ui.setting_row("TV tab", self.sw_tv, "Next to Media: an old TV with channels made of your own shows and movies. Shows up by itself "
+                                    "if you have a Kodi library."), False, False, 0)
         self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
         x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
                                     "of."), False, False, 0)
@@ -342,6 +346,7 @@ class SettingsPage(ui.Page):
             self.start_page.remove_all()
             self.start_page.append("home", "Home")
             self.start_page.append("media", "Media")
+            self.start_page.append("tv", "TV")
             self.start_page.append("lab", "Lab")
             self.start_page.append("ask", "Ask")
             self.start_page.append("last", "The page you were on last")
