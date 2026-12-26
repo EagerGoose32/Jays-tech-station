@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.53.0
+- **Subtitles on the TV, on from the start.** Hold △ to switch them off or on, or press S, or the new **Subtitles** button on the set. It remembers. If something has none, it says so when you switch them on
+- It finds more of them, and the right ones: also those that don't say their language, and `Movie.English.srt` next to the movie. The full ones go before "forced" ones, which only have the foreign bits
+- △ goes back to the last channel when you let go of it now, because holding it is something else
+
 ## 3.52.1
 - Fixed: **on some PCs the TV only had sound on channels in mono,** and the static. Stereo and surround were silent there. Everything goes out as plain stereo now, by another way that does work
 

@@ -172,7 +172,10 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True):
     for part in (about, when):
         write(cr, x, y, fit(cr, part, right - x), WHITE, shadow=0)
         y += 21
-    font(cr, 13, SANS)
+    for size in (13, 12, 11, 10):  # (the names of the keys on a keyboard are longer than ✕ and ○)
+        font(cr, size, SANS)
+        if sum(cr.text_extents(text).x_advance + 8 for pair in keys for text in pair) - 11 <= right - x:
+            break
     k = x
     for button, does in keys:
         for text, color in ((button, YELLOW), (does, (0.75, 0.82, 1))):
@@ -267,6 +270,7 @@ class Shape:
         right = x + wide * 0.93
         for i, k in enumerate(("up", "down", "louder", "softer", "power")):
             self.keys[k] = (right - (i + 1) * size * 2.1 - (i > 1) * size * 1.2 - (i > 3) * size * 1.2, row, size * 1.7, size)
+        self.keys["subs"] = (x + wide * 0.07, row, size * 1.7, size)
 
     def key_at(self, x, y):
         """The button there, or "tube", or ""."""
@@ -360,6 +364,11 @@ def draw_set(cr, s):
             cr.move_to(cx, cy - q * 1.35)
             cr.line_to(cx, cy)
             cr.stroke()
+        elif k == "subs":  # two lines of words
+            for dy, r in ((-0.55, 1.6), (0.55, 1.05)):
+                cr.move_to(cx - q * r, cy + q * dy)
+                cr.line_to(cx + q * r, cy + q * dy)
+            cr.stroke()
         else:
             cr.move_to(cx - q, cy)
             cr.line_to(cx + q, cy)
@@ -369,7 +378,8 @@ def draw_set(cr, s):
             cr.stroke()
     font(cr, max(7, h * 0.0165), SANS, False)
     cr.set_source_rgb(0.5, 0.5, 0.53)
-    for text, (a, b, kw, _kh), (a2, *_rest) in (("CHANNEL", s.keys["down"], s.keys["up"]), ("VOLUME", s.keys["softer"], s.keys["louder"])):
+    for text, (a, b, kw, _kh), (a2, *_rest) in (("CHANNEL", s.keys["down"], s.keys["up"]), ("VOLUME", s.keys["softer"], s.keys["louder"]),
+                                                       ("SUBTITLES", s.keys["subs"], s.keys["subs"])):
         cr.move_to((a + a2 + kw) / 2 - cr.text_extents(text).x_advance / 2, b - h * 0.008)
         cr.show_text(text)
     # the cable box
@@ -391,8 +401,8 @@ def draw_set(cr, s):
 SEG = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": ""}
 
 
-def lights(cr, s, on, text):
-    """The little red or green light, and the green digits on the box: the channel, or the time when it's off."""
+def lights(cr, s, on, text, subs=False):
+    """The little red or green light, one for the subtitles, and the green digits on the box: the channel, or the time when it's off."""
     if s.bare:
         return
     x, y, kw, kh = s.keys["power"]
@@ -402,6 +412,13 @@ def lights(cr, s, on, text):
         cr.new_sub_path()
         cr.arc(x - kh * 0.8, y + kh / 2, r, 0, 7)
         cr.fill()
+    if on and subs:
+        x, y, kw, kh = s.keys["subs"]
+        for r, a in ((kh * 0.4, 0.16), (kh * 0.24, 0.3), (kh * 0.12, 1)):
+            cr.set_source_rgba(0.3, 1, 0.35, a)
+            cr.new_sub_path()
+            cr.arc(x + kw + kh * 0.7, y + kh / 2, r, 0, 7)
+            cr.fill()
     a, b, w, h = s.box
     high, wide = h * 0.4, h * 0.21
     gap = wide * 0.5
