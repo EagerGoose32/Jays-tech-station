@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.49.0
+- **Ask: Claude, right in here.** A new tab next to the Lab. Ask about your PC, an error, or anything else, and the answer comes in while you watch, with a **Copy** button on every command. It remembers the chat until you press **New chat** or close Tech Station
+- **It runs Claude Code, Anthropic's own program**, which you install and sign in to yourself (a paid Claude plan, or a Console account that pays by use). The tab shows you how. It appears by itself once you have it, or switch it on in **Settings → Home & page list**
+- **It can talk and search the web, nothing else.** It can't open your files, run commands or change settings. What it knows about this PC is what you attach: your specs, what went wrong lately, the Bluetooth log or your sound setup. **See what goes along** shows exactly that first, without your user name, this PC's name and addresses
+- It tells you when your plan's limit is used up and answers start costing extra
+- **Privacy → Going online** counts for it too: set to Never, or waiting for your VPN, it doesn't start
+
 ## 3.48.0
 - **The Lab shows the Wi-Fi around you.** At the top: the network you're on, with its strength going up and down live, its band and channel. Under it the other networks in range, strongest first, with a bar in the color of the signal, and a note if one has no password. It scans by itself when you open the Lab and every minute while you're there, or press **Scan**
 

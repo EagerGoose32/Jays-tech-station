@@ -10,6 +10,7 @@ import sys
 
 from gi.repository import Gtk
 
+import claudecode
 import daily
 import layout
 import longterm
@@ -159,6 +160,9 @@ class SettingsPage(ui.Page):
         self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
         x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
                                     "of."), False, False, 0)
+        self.sw_asktab = ui.switch(claudecode.tab_on(), lambda v: self._tab("tab_ask", v))
+        x.pack_start(ui.setting_row("Ask tab", self.sw_asktab, "Next to Home: ask Claude about your PC. It runs Claude Code, Anthropic's program, "
+                                    "which you install and sign in to yourself. Shows up by itself if you have it."), False, False, 0)
         self.sw_albums = ui.switch(su.conf_get("home_albums", True), lambda v: self._home("home_albums", v))
         x.pack_start(ui.setting_row("Albums when it's quiet", self.sw_albums, "A few from your music folder when nothing plays. Click one to "
                                     "put it on. The ⋮ next to them picks the folder and the player."), False, False, 0)
@@ -339,6 +343,7 @@ class SettingsPage(ui.Page):
             self.start_page.append("home", "Home")
             self.start_page.append("media", "Media")
             self.start_page.append("lab", "Lab")
+            self.start_page.append("ask", "Ask")
             self.start_page.append("last", "The page you were on last")
             for g in layout.load(list(win.pages)):
                 for pid in g["pages"]:

@@ -55,6 +55,7 @@ ASKS = {
     "transfer": "move files to new pc new computer old computer copy everything",
     "media": "put on some music play an album something to watch",
     "lab": "what did i just plug in what are my specs",
+    "ask": "ask a question talk to ai claude explain this error",
     "home": "weather forecast rain snow temperature outside affirmation quote",
     "settings": "dark theme color font bigger start with computer update tech station",
 }

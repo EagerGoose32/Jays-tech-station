@@ -468,7 +468,7 @@ class Nav:
             if watch and watch.jumps(w):
                 bits.append(f"L1 R1 {watch.jumps(w)}")
             elif self._page() in layout.ROOMS:
-                bits.append("L2 R2 Home, Media, Lab")
+                bits.append("L2 R2 Home, Media, Lab…")
                 bits.append(f"{gp.START[self.pad.brand]} " + ("Window" if getattr(self.win, "full", False) else "Full screen"))
             elif self._tabs():
                 bits.append("L1 R1 Tabs")
