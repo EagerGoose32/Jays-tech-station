@@ -274,7 +274,7 @@ class BackupsPage(ui.Page):
             c["last_ok"] = time.time()
         c["last_msg"] = msg
         bk.save_conf(c)
-        self.status(msg)
+        self.status(msg.split(". ")[0].rstrip(".") + ".")  # one line, or the bar at the bottom makes the window wider
         if getattr(self, "auto_run", False):
             self._notify("Backup done" if ok else "Backup didn't finish", msg)
         self._summary()
