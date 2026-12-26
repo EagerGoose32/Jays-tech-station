@@ -384,10 +384,12 @@ class Nav:
         """Where the ring goes when it isn't anywhere yet."""
         if isinstance(top, Gtk.Dialog) and top is not self.seen:
             self.seen = top
-            box = next((w for w in spots if is_text(w)), None)
+            box = next((w for w in spots if is_text(w) and not getattr(w, "aside", False)), None)
             if box is not None:  # it wants you to type something
                 self._later(lambda: top.get_mapped() and self.here(top, (box,)) and self._type(box))
                 return box
+            if getattr(top, "start_at", None) in spots:  # (it has nothing to erase, and more to do than close it)
+                return top.start_at
             no = top.get_widget_for_response(Gtk.ResponseType.CANCEL)
             if no in spots:  # a stray ✕ must never erase anything
                 return no
