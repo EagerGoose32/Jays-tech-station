@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.54.1
+- Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
+- Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one
+- Fixed: **New customer added the same person again on every save**
+- What you're typing in a job is also saved when you open another one or quit. If saving doesn't work, the job stays open and says why
+
 ## 3.53.2
 - Fixed: **L2 or R2 switched the TV off when it was on the full screen.** They went to the next tab, and the TV goes off when you leave it. On the full screen they do nothing now while the TV is on. OPTIONS or ○ leaves the full screen, and there they switch tabs like everywhere else
 
