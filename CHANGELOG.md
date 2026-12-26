@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.50.0
+- **TV channels, made of your own shows and movies.** Cartoons, Comedy, Movies, Late Night, and a channel of their own for your biggest shows. Something is always on, so you land in the middle of an episode, like it used to be. They're under **On TV now**, on Home and on the Media tab: the poster of what's on, the channel's number, and how far it is
+- **Flip channels while you watch**: up and down, L1 and R1, or Page Up and Page Down. △ goes back to the last channel, □ starts this one from the beginning, OPTIONS says what's on, and ○ switches the TV off. Those buttons only do that while the TV is on; after it Kodi has its own again
+- **It doesn't touch where you are in a show.** Zapping past an episode isn't watching it. Want to really watch what's on? Press □ on its tile, and it plays from the start like any other episode
+- Every day has another program, and it stays the same all day. Channels come from the genres in your Kodi library. Dramas aren't on, because an episode from halfway would tell you too much
+- Fell asleep? After five hours without a button, the TV goes off when what's on is over
+
 ## 3.48.1
 - Fixed: **the Lab could make Bluetooth sound stutter, also while Tech Station was minimized.** It scanned for Wi-Fi every minute for as long as the Lab was the open page, and in many laptops Wi-Fi and Bluetooth are one card. Now it only scans by itself while you're really looking at it, and with Bluetooth headphones or a speaker connected only when you press **Scan**
 - **DS4 Hub: a DualShock 4 makes room for your headphones.** With both on the same Bluetooth adapter, the controller reports about 80 times a second instead of 250, and light effects send fewer messages. Without the headphones it goes back to full speed

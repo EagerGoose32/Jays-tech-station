@@ -28,18 +28,19 @@ def library(top, movies, episodes, art=()):
     os.makedirs(db, exist_ok=True)
     open(os.path.join(db, "MyVideos99.db"), "w").close()  # an older Kodi's
     c = sqlite3.connect(os.path.join(db, "MyVideos121.db"))
-    c.executescript(f"""CREATE TABLE movie_view (idMovie, c00, premiered, uniqueid_value, uniqueid_type, {FILE});
-        CREATE TABLE episode_view (idEpisode, idShow, c00, c12, c13, {FILE}); CREATE TABLE tvshow_view (idShow, c00);
+    c.executescript(f"""CREATE TABLE movie_view (idMovie, c00, premiered, uniqueid_value, uniqueid_type, {FILE}, c11, c14, idFile);
+        CREATE TABLE episode_view (idEpisode, idShow, c00, c12, c13, {FILE}, c09, idFile); CREATE TABLE tvshow_view (idShow, c00, c08);
+        CREATE TABLE streamdetails (idFile, iVideoDuration);
         CREATE TABLE art (media_id, media_type, type, url);""")
     for i, title, year, uid, f, plays, last, at, of in movies:
-        c.execute("INSERT INTO movie_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (i, title, f"{year}-01-01", uid, "tmdb", os.path.dirname(f) + "/",
+        c.execute("INSERT INTO movie_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)", (i, title, f"{year}-01-01", uid, "tmdb", os.path.dirname(f) + "/",
                                                                              os.path.basename(f), plays, last, f"2026-01-{i:02}", at, of))
     shows = {}
     for i, show, season, n, title, f, plays, last, at, of in episodes:
         sid = shows.setdefault(show, len(shows) + 1)
-        c.execute("INSERT INTO episode_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (i, sid, title, str(season), str(n), os.path.dirname(f) + "/",
+        c.execute("INSERT INTO episode_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", (i, sid, title, str(season), str(n), os.path.dirname(f) + "/",
                                                                                os.path.basename(f), plays, last, "2026-01-01", at, of))
-    c.executemany("INSERT INTO tvshow_view VALUES (?,?)", [(i, s) for s, i in shows.items()])
+    c.executemany("INSERT INTO tvshow_view VALUES (?,?,NULL)", [(i, s) for s, i in shows.items()])
     c.executemany("INSERT INTO art VALUES (?,?,?,?)", art)
     c.commit()
     c.close()

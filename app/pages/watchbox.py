@@ -9,6 +9,7 @@ import kodi
 import players
 import shelf
 import sysutil as su
+import tv
 import ui
 from pages.devicebox import put
 from pages.playerbox import rounded, tint
@@ -21,6 +22,7 @@ EPISODE = 38                   # letters: how wide an episode wants to be
 REST = 350                     # ms on a poster before the room takes its colors
 SETTLE = 500                   # ms: drives come and go in bursts
 OURS = "kodi"
+CLOCK = 20                     # seconds between looks at what's on TV
 
 
 def poster(path, w, h):
@@ -54,9 +56,18 @@ class Poster(Gtk.Button):
         self.connect("popup-menu", lambda *_: box.menu(self, None))
         for sig, on in (("focus-in-event", True), ("focus-out-event", False), ("enter-notify-event", True), ("leave-notify-event", False)):
             self.connect(sig, lambda _w, _ev, on=on: (box.rest(self if on else None), False)[1])
-        ui.describe(self, t["title"], kodi.line(t))
-        if t["title"] != text:
-            self.set_tooltip_text(t["title"])
+        self.about()
+
+    def about(self):
+        ui.describe(self, self.t["title"], kodi.line(self.t))
+        if self.t["title"] != self.text.get_text():
+            self.set_tooltip_text(self.t["title"])
+
+    def name(self):
+        return self.t["title"]
+
+    def far(self):
+        return kodi.far(kodi.plays(self.t))
 
     def resize(self, w):
         if self.area.get_size_request()[0] != w:
@@ -86,7 +97,7 @@ class Poster(Gtk.Button):
         else:  # no picture: its name, on a card
             Gdk.cairo_set_source_rgba(cr, Gdk.RGBA(0.2, 0.155, 0.17, 1))
             cr.paint()
-            lay = w.create_pango_layout(self.t["title"])
+            lay = w.create_pango_layout(self.name())
             lay.set_width((a.width - 20) * Pango.SCALE)
             lay.set_height(-6)
             lay.set_wrap(Pango.WrapMode.WORD_CHAR)
@@ -95,7 +106,7 @@ class Poster(Gtk.Button):
             cr.move_to(10, max(10, (a.height - lay.get_pixel_size()[1]) / 2))
             cr.set_source_rgb(0.957, 0.922, 0.902)
             PangoCairo.show_layout(cr, lay)
-        far = kodi.far(kodi.plays(self.t))
+        far = self.far()
         if far:
             cr.set_source_rgba(0, 0, 0, 0.6)
             cr.rectangle(0, a.height - 6, a.width, 6)
@@ -108,6 +119,42 @@ class Poster(Gtk.Button):
         if self.away:
             cr.set_source_rgba(0.08, 0.06, 0.07, 0.68)
             cr.paint()
+        return False
+
+
+class Channel(Poster):
+    """A TV channel: the poster of what's on now, with its number in the corner."""
+
+    def about(self):
+        ui.describe(self, f"Channel {self.t['id']}, {self.t['title']}", tv.line(self.t))
+        self.set_tooltip_text(tv.line(self.t))
+
+    def name(self):
+        return tv.called(self.t["on"], self.t["show"])
+
+    def far(self):
+        return tv.far(self.t)
+
+    def now(self, t):
+        """What's on may be something else by now. True if it is."""
+        new, self.t = t["on"] is not self.t["on"], t
+        self.about()
+        self.area.queue_draw()
+        return new
+
+    def _draw(self, w, cr):
+        super()._draw(w, cr)
+        lay = w.create_pango_layout("")
+        lay.set_markup(f"<b>{self.t['id']}</b>")
+        wide, high = lay.get_pixel_size()
+        box = max(wide + 14, high + 6)
+        cr.translate(7, 7)
+        cr.set_source_rgba(0.06, 0.04, 0.05, 0.82)
+        rounded(cr, box, high + 6, 7)
+        cr.fill()
+        cr.move_to((box - wide) / 2, 3)
+        cr.set_source_rgb(0.55, 1, 0.55)  # the green of an old TV
+        PangoCairo.show_layout(cr, lay)
         return False
 
 
@@ -131,6 +178,7 @@ class More(Gtk.Button):
 
 class Section:
     """A heading, one row (or a few), and room for all of them once you ask."""
+    tile = Poster
 
     def __init__(self, box, name, title, more="", lines=1):
         self.lines = lines
@@ -147,7 +195,7 @@ class Section:
         """first: what goes in the row. all_: everything, for the grid, by name."""
         self.items, self.extras = list(all_), list(extras)
         self.row.clear()
-        self.shown = [Poster(self.box, t, self.text(t)) for t in first[:MOST * self.lines]]
+        self.shown = [self.tile(self.box, t, self.text(t)) for t in first[:MOST * self.lines]]
         self.last = More(self.more, len(self.items), lambda: self.box.open_all(self)) if self.more and self.items else None
         for p in self.shown + [self.last] * bool(self.last):
             self.row.put(p)
@@ -206,6 +254,10 @@ class Section:
         self.row.set_columns(n)
         for p in there:
             p.resize(w)
+
+
+class Channels(Section):
+    tile = Channel
 
 
 class Panel:
@@ -293,15 +345,15 @@ class WatchBox:
         self.on = self._busy = self._again = False
         self.stamp, self.lib, self.key, self.off = None, None, None, set()
         self._batch = 0                       # which round of loading pictures this is
-        self._near = self._due = self._rest = 0
+        self._near = self._due = self._rest = self._clock = 0
         self._back_to = None                  # (section, show, episode, when you last played that show): where you land once it's over
         self.monitor, self._sigs = None, []
         self.note = ui.hideable(ui.label("", "warnc", "small", wrap=True))
-        self.keep = Section(self, "keep", "Keep watching")
+        self.keep, self.tv = Section(self, "keep", "Keep watching"), Channels(self, "tv", "On TV now", lines=3)
         self.small, lines = (ROOMY, LINES) if roomy else (SMALL, 1)
         self.shows = Section(self, "shows", "TV shows", "All shows", lines)
         self.movies = Section(self, "movies", "Movies", "All movies", lines)
-        self.sections = (self.keep, self.shows, self.movies)
+        self.sections = (self.keep, self.tv, self.shows, self.movies)
         self.panel, self.came = Panel(self), None  # (which title you came from when something opened)
         self.widget = ui.hideable(ui.vbox(self.note, *[s.widget for s in self.sections], gap=24))
         self.columns, self.wide, self.room = MOST, self.small, 0
@@ -313,10 +365,15 @@ class WatchBox:
             self.monitor = Gio.VolumeMonitor.get()
         if self.monitor and not self._sigs:
             self._sigs = [self.monitor.connect(s, self._changed) for s in ("mount-added", "mount-removed")]
+        if not self._clock:
+            self._clock = GLib.timeout_add_seconds(CLOCK, self._tick)
         self.look()
 
     def hidden(self):
         self.on = False
+        if self._clock:
+            GLib.source_remove(self._clock)
+            self._clock = 0
         for s in self._sigs:
             self.monitor.disconnect(s)
         self._sigs = []
@@ -334,6 +391,28 @@ class WatchBox:
         self._due = 0
         self.look()
         return False
+
+    def _tick(self):
+        """Time goes by on TV."""
+        if self.lib and not self.playing:
+            self._now_on()
+        return True
+
+    def _now_on(self):
+        on = tv.guide(self.lib)
+        if [c["id"] for c in on] != [p.t["id"] for p in self.tv.shown]:
+            here = self._name_of(self.app.win.get_focus()) if self.app.win else None
+            self.tv.fill(on)
+            if self.room:
+                self.arrange(self.room)
+            self._load()
+            if here and here[0] == "tv":
+                self._land(here)
+            self.moved()
+        elif any([p.now(c) for p, c in zip(self.tv.shown, on)]):
+            self._load()
+        for p in self.tv.shown:
+            p.dim(kodi.outside(p.t["on"]["file"]) in self.off)
 
     def look(self):
         """Did Kodi write something down, did a drive come or go? Quick when nothing changed."""
@@ -380,6 +459,7 @@ class WatchBox:
             new = sorted(lib["movies"], key=lambda m: m["added"], reverse=True)
             recent = sorted(lib["shows"], key=lambda s: (s["last"], s["added"]), reverse=True)
             self.keep.fill(lib["keep"])
+            self.tv.fill([])
             self.shows.fill(recent, lib["shows"])
             self.movies.fill(new, lib["movies"], lib["extras"])
             if self.panel.t:  # still open: the same show, as it is now
@@ -401,6 +481,7 @@ class WatchBox:
             self._come_back()
         for p in self._posters():
             p.dim(kodi.outside(kodi.plays(p.t)["file"]) in self.off)
+        self._now_on()
 
     def _posters(self):
         return [p for s in self.sections for p in s.shown + s.all]
@@ -479,7 +560,9 @@ class WatchBox:
     # ------------------------------------------------------------ opening and closing
     def press(self, p):
         p.grab_focus()  # where you are, so you can come back to it
-        if p.t["kind"] == "show" and p in self.shows.shown + self.shows.all:
+        if p.t["kind"] == "channel":
+            self.switch_on(p.t)
+        elif p.t["kind"] == "show" and p in self.shows.shown + self.shows.all:
             self.open_show(p.t, self.shows)
         else:
             self.play(kodi.plays(p.t))
@@ -637,6 +720,47 @@ class WatchBox:
             su.background(lambda: self._wait(r), self._over)
         su.background(work, done)
 
+    def switch_on(self, ch):
+        """The TV, on that channel."""
+        if self.playing:
+            return self.app.say("Kodi is still busy with the last one.")
+        drive = kodi.outside(ch["on"]["file"])
+        if drive in self.off:
+            return self.app.say(f"Most of this is on {shelf.folder_name(drive)}. Plug it in and try again.")
+        WatchBox.playing, self._back_to = True, None
+        self.app.say(f"Channel {ch['id']}, {ch['title']}…")
+        if su.FAKE:
+            WatchBox.playing = False
+            return
+        box = tv.Television(self.lib, ch["id"])
+
+        def on_air():
+            GLib.idle_add(lambda: (su.background(window_of_kodi, lambda xid: bring_forward(xid, self.app.win)), False)[1])
+
+        def work():
+            quiet_music()
+            wrong = ""
+            try:
+                box.watch(bool(su.conf_get("watch_full", True)), on_air)
+            except kodi.Trouble as e:
+                wrong = str(e)
+            closed = box.ours is not None and bool(su.conf_get("watch_back", True))
+            if closed:
+                kodi.close(box.ours)
+            return closed, wrong
+
+        def done(r):
+            if isinstance(r, Exception):
+                print("tv:", r)
+                r = False, "The TV didn't want to. Try something from its poster."
+            if r[1]:
+                self.app.say(r[1])
+            self._over(r[0])
+            self._now_on()
+            if r[0]:  # on the channel you ended on
+                self._land(("tv", "channel", box.n))
+        su.background(work, done)
+
     @staticmethod
     def _wait(ours):
         """Until it's over. The Kodi we opened gets closed again; one that was open already stays."""
@@ -664,7 +788,14 @@ class WatchBox:
             return False
         w.grab_focus()
         m = Gtk.Menu()
-        for text, over in ((f"Continue, {kodi.left(t)}" if kodi.far(t) else "Play", False), ("Start over", True)):
+        if isinstance(w, Channel):
+            it = Gtk.MenuItem(label="Switch on")
+            it.connect("activate", lambda *_: self.switch_on(w.t))
+            m.append(it)
+            choices = (("Watch this from the start", True),)
+        else:
+            choices = ((f"Continue, {kodi.left(t)}" if kodi.far(t) else "Play", False), ("Start over", True))
+        for text, over in choices:
             it = Gtk.MenuItem(label=text)
             it.connect("activate", lambda *_a, over=over: self.play(t, over))
             m.append(it)

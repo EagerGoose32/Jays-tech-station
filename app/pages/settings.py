@@ -178,8 +178,8 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("Screen moods", self.sw_moods, "Movie, Night, Gaming and Quiet, and your own presets from the Display "
                                     "page. Press one again and everything goes back to how it was."), False, False, 0)
         self.sw_watch = ui.switch(su.conf_get("home_watch", True), lambda v: self._home("home_watch", v))
-        x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters from your Kodi library, on Home and on the Media tab. Only there if "
-                                    "you have one. They're already on this PC, so nothing goes online."), False, False, 0)
+        x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters and TV channels from your Kodi library, on Home and on the Media tab. "
+                                    "Only there if you have one. They're already on this PC, so nothing goes online."), False, False, 0)
         self.sw_full = ui.switch(su.conf_get("watch_full", True), lambda v: su.conf_set("watch_full", v))
         x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "Kodi goes full screen when you start something here, also if you "
                                     "last had it in a small window. The \\ key in Kodi switches between the two."), False, False, 0)
