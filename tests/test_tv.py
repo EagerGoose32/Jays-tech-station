@@ -1,0 +1,301 @@
+"""python3 -m unittest discover tests   (the TV channels: what's on when, and the buttons, with a pretend Kodi. The tiles need a screen)"""
+import datetime as dt
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+import xml.dom.minidom
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, "..", "app"), HERE]
+import test_home_window as T  # noqa: E402
+import test_kodi as K  # noqa: E402
+
+import kodi  # noqa: E402
+import sysutil as su  # noqa: E402
+import tv  # noqa: E402
+
+NOON = dt.datetime(2026, 12, 26, 12).timestamp()
+
+
+def show(i, title, genre, n, folder="/nowhere", long=1300):
+    eps = [{"kind": "episode", "id": i * 1000 + k, "show": i, "season": 1, "episode": k, "title": f"Part {k}", "file": f"{folder}/{i}-{k}.mkv", "plays": 0,
+            "last": "", "at": 0, "of": 0, "added": "", "long": long} for k in range(1, n + 1)]
+    return {"kind": "show", "id": i, "title": title, "genres": {genre} if genre else set(), "episodes": eps, "next": eps[0], "last": "", "added": "", "poster": ""}
+
+
+def movie(i, genre="", file=None):
+    return {"kind": "movie", "id": i, "title": f"Movie {i}", "year": "1999", "file": file or f"/nowhere/m{i}.mkv", "plays": 0, "last": "", "at": 0, "of": 0, "added": "",
+            "long": 0, "genres": {genre}, "poster": ""}
+
+
+def library(**more):
+    return {"shows": [show(1, "Hill", "animation", 60), show(2, "Toon", "animation", 5), show(3, "Bench", "comedy", 9), show(4, "Sofa", "comedy", 9, long=0),
+                      show(5, "Mob", "drama", 86, long=3300)], "movies": [movie(i, "horror" if i < 7 else "") for i in range(1, 12)], "extras": [], "keep": [], **more}
+
+
+class Home(unittest.TestCase):
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top)
+        for obj, name, new in ((su, "HOME", self.top), (kodi, "homes", lambda: [(self.top, ["kodi"])])):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+
+
+class Guide(Home):
+    def test_channels(self):
+        def names(lib):
+            return [(n, name) for n, name, _some in tv.channels(lib)]
+        self.assertEqual(names(library()), [(4, "Cartoons"), (5, "Comedy"), (8, "Movies"), (9, "Late Night"), (11, "Hill")])  # no Mob: it would tell too much
+        self.assertEqual(names(library(movies=[])), [(4, "Cartoons"), (5, "Comedy"), (11, "Hill")])
+        self.assertEqual(names(library(shows=[show(5, "Mob", "drama", 86), show(6, "X", "", 3)], movies=[])), [(3, "Shows"), (11, "Mob")])
+        self.assertEqual(names(library(shows=[show(5, "Mob", "drama", 86)], movies=[])), [(3, "Shows")])  # the same thing twice is no use
+        self.assertEqual(names(library(shows=[], movies=[movie(i, file=f"/x/{i}.iso") for i in range(9)])), [])
+        self.assertFalse(any(tv.plain({"file": f}) for f in ("smb://nas/x.mkv", "/m/VIDEO_TS/VTS_01_1.VOB", "stack:///a.avi , /b.avi", "/m/x.ISO")))
+
+    def test_a_day(self):
+        name, start, end = tv.day_of(NOON)
+        self.assertEqual((name, tv.day_of(dt.datetime(2026, 12, 27, 4, 59).timestamp())[0]), ("2026-12-26", "2026-12-26"))
+        day = tv.plan(library(), name, start, end)
+        self.assertEqual(day, tv.plan(library(), name, start, end))
+        self.assertNotEqual(day, tv.plan(library(), "2026-12-27", start, end))
+        for _title, row in day.values():
+            self.assertEqual((row[0][0], row[-1][1] >= end), (start, True))
+            self.assertTrue(all(a[1] == b[0] and a[1] > a[0] for a, b in zip(row, row[1:])))
+        turns = [i // 1000 for _a, _b, _k, i in day[4][1]]
+        self.assertTrue(all(turns[i] == turns[i + 1] != turns[i + 2] for i in range(0, 20, 2)))  # two of one, two of the other
+        hill = [i for _a, _b, _k, i in day[11][1]]
+        self.assertTrue(all(b - a in (1, -59) for a, b in zip(hill, hill[1:])))                  # in order, and round again
+        self.assertEqual({b - a for a, b, _k, i in day[5][1] if i // 1000 == 4}, {25 * 60})      # nobody knows how long
+        self.assertEqual(len({i for _a, _b, _k, i in day[8][1][:11]}), 11)                       # every movie before one comes back
+
+    def test_the_clock_changes(self):
+        old = os.environ.get("TZ")
+        self.addCleanup(lambda: (os.environ.__setitem__("TZ", old) if old else os.environ.pop("TZ", None), time.tzset()))
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+        for day, hours in ((dt.datetime(2027, 3, 13, 12), 23), (dt.datetime(2026, 10, 31, 12), 25)):
+            name, start, end = tv.day_of(day.timestamp())
+            self.assertEqual((end - start) / 3600, hours)
+            self.assertGreaterEqual(tv.plan(library(), name, start, end)[4][1][-1][1], end)
+
+    def test_it_stays_the_way_it_was(self):
+        lib = library()
+        was = tv.guide(lib, NOON)
+        more = library(movies=lib["movies"] + [movie(99)])
+        more["shows"][0]["episodes"][3]["long"] = 5000  # you watched one, and now Kodi knows
+        self.assertEqual([(c["id"], c["on"]["id"], c["from"]) for c in tv.guide(more, NOON)], [(c["id"], c["on"]["id"], c["from"]) for c in was])
+        gone = was[0]["on"]["id"]
+        for s in more["shows"]:
+            s["episodes"] = [e for e in s["episodes"] if e["id"] != gone]
+        now = tv.guide(more, NOON)[0]
+        self.assertGreaterEqual(now["from"], was[0]["to"])  # what comes after it, then
+        self.assertEqual(tv.far(now, NOON), 0)
+        tv.guide(lib, NOON + 5 * 86400)
+        self.assertEqual(os.listdir(tv._folder()), ["2026-12-31.json"])
+        with open(os.path.join(tv._folder(), "2026-12-31.json"), "w") as f:
+            f.write('{"4": 1')
+        self.assertTrue(tv.guide(lib, NOON + 5 * 86400))
+
+    def test_words(self):
+        ch = next(c for c in tv.guide(library(), NOON) if c["id"] == 11)
+        self.assertRegex(tv.line(ch, NOON), r"^Hill · S1 E\d+ · \d+ min left$")
+        self.assertEqual(tv.called(movie(3), None), "Movie 3 (1999)")
+        self.assertEqual((kodi.plays(ch), tv.guide(None)), (ch["on"], []))
+
+
+class Links(Home):
+    def test_another_name_for_the_same_file(self):
+        d = os.path.join(self.top, "drive")
+        os.mkdir(d)
+        for f in ("1-1.mkv", "1-1.en.srt", "1-1.nfo", "1-10.mkv", "1-10.srt"):
+            with open(os.path.join(d, f), "w") as h:
+                h.write(f)
+        s = show(1, "Who: What/Why?", "", 1, d)
+        for _ in range(2):  # again is fine
+            to = tv.link(s["episodes"][0], s)
+        self.assertEqual((os.path.basename(to), os.path.realpath(to)), ("Who What Why S1 E1 Part 1.mkv", os.path.join(d, "1-1.mkv")))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(to))), ["Who What Why S1 E1 Part 1.en.srt", "Who What Why S1 E1 Part 1.mkv"])
+        mine = os.path.join(os.path.dirname(to), "mine.txt")
+        open(mine, "w").close()
+        tv.sweep()
+        self.assertEqual((os.listdir(os.path.dirname(to)), len(os.listdir(d))), (["mine.txt"], 5))  # never more than its own links
+
+    def test_the_one_from_flathub(self):
+        K.library(self.top, K.MOVIES, [])
+        with mock.patch.object(kodi, "homes", lambda: [(self.top, ["flatpak", "run", "tv.kodi.Kodi"])]):
+            self.assertIn(".var/app/tv.kodi.Kodi/cache", tv.links())
+
+    def test_buttons(self):
+        x = xml.dom.minidom.parseString(tv.keymap())
+        def does(where, key):
+            return [k.firstChild.data for k in x.getElementsByTagName(where)[0].getElementsByTagName(key)]
+        self.assertEqual(does("keyboard", "pageup"), ["NotifyAll(techstation,up)"] * 2)  # also held down
+        self.assertEqual((does("joystick", "b"), does("joystick", "leftbumper"), does("joystick", "back")),
+                         (["NotifyAll(techstation,off)"] * 2, ["NotifyAll(techstation,down)"], ["noop"]))
+
+
+class Watching(Home):
+    """What it does with what comes in, one message at a time."""
+
+    def setUp(self):
+        super().setUp()
+        K.library(self.top, K.MOVIES, [])
+        self.asked, self.active, self.bad = [], [], set()
+        for obj, name, new in ((kodi, "ask", self.ask), (tv, "link", lambda x, s: x["file"]), (tv, "ready", lambda x: x["id"] not in self.bad), (time, "time", lambda: NOON)):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.box = tv.Television(library(), 4)
+        self.box.start(*self.box.pick(4))
+
+    def ask(self, method, _wait=5, **params):
+        self.asked.append((method, params))
+        return self.active if method == "Player.GetActivePlayers" else "OK"
+
+    def hears(self, what, **data):
+        return self.box.heard({"method": what, "params": {"sender": tv.SENDER if what.startswith("Other.") else "xbmc", "data": data}})
+
+    def due(self):
+        for k in ("flip_at", "late_at", "quiet_at"):
+            if getattr(self.box, k):
+                setattr(self.box, k, 1)
+        return self.box.look()
+
+    def opened(self):
+        return [p["item"]["file"] for m, p in self.asked if m == "Player.Open"]
+
+    def test_mid_episode_and_on_to_the_next(self):
+        ch = tv.guide(self.box.lib)[0]
+        self.assertAlmostEqual(self.asked[0][1]["options"]["resume"], tv.far(ch) * 100, delta=0.01)
+        self.assertIsInstance(self.asked[0][1]["options"]["resume"], float)
+        self.hears("Player.OnAVStart")
+        self.assertEqual([p["title"] for m, p in self.asked if m == "GUI.ShowNotification"], ["4 · Cartoons"])
+        self.assertEqual(self.asked[-1], ("Playlist.Add", {"playlistid": 1, "item": [{"file": ch["row"][ch["i"] + 1][2]["file"]}]}))
+        self.hears("Player.OnStop", end=True)
+        self.hears("Player.OnAVStart")
+        self.assertEqual((self.box.now[1], self.box.quiet_at, len(self.opened())), (ch["i"] + 1, None, 1))
+
+    def test_flipping(self):
+        self.hears("Player.OnAVStart")
+        for _ in range(3):
+            self.hears("Other.up")
+        self.assertEqual(len(self.opened()), 1)  # not yet
+        self.assertTrue(self.due())
+        self.assertEqual((self.box.n, len(self.opened())), (9, 2))
+        self.hears("Other.last")
+        self.assertEqual((self.box.n, self.box.before), (4, 9))
+        self.hears("Other.down")
+        self.due()
+        self.assertEqual(self.box.n, 11)  # round to the other end
+        self.hears("Other.over")
+        self.assertIs(self.asked[-1][1]["options"]["resume"], False)
+        self.assertFalse(self.hears("Other.off"))
+        self.assertTrue(self.box.heard({"method": "Other.off", "params": {"sender": "someone else"}}))
+
+    def test_a_slow_drive_isnt_the_end(self):
+        self.hears("Player.OnStop", end=False)  # what was on before
+        self.assertGreater(self.box.quiet_at - time.monotonic(), 5)
+        self.hears("Player.OnAVStart")
+        self.assertIsNone(self.box.quiet_at)
+        self.active = [{"playerid": 1}]
+        self.hears("Player.OnStop", end=False)
+        self.assertTrue(self.due())
+        self.active = []
+        self.hears("Player.OnStop", end=False)
+        self.assertFalse(self.due())  # you stopped it
+
+    def test_bad_files(self):
+        first = self.box.now[1]
+        self.assertTrue(self.due())   # never started: the next one
+        self.assertEqual(self.box.now[1], first + 1)
+        self.assertTrue(self.due())
+        with self.assertRaisesRegex(kodi.Trouble, "couldn't play"):
+            self.due()
+        ch = tv.guide(self.box.lib)[0]
+        self.bad = {ch["on"]["id"]}
+        self.assertEqual(self.box.pick(4)[1:], (ch["i"] + 1, 0.0))
+        self.bad = {e["id"] for s in self.box.lib["shows"] for e in s["episodes"]}
+        with self.assertRaisesRegex(kodi.Trouble, "nothing on"):
+            self.box.pick(4)
+        self.box.tune(5)              # says so, and stays where it is
+        self.assertEqual(self.box.n, 4)
+
+    def test_you_fell_asleep(self):
+        self.box.pressed -= tv.AWAKE + 1
+        self.hears("Player.OnAVStart")
+        self.assertNotIn("Playlist.Add", [m for m, _p in self.asked])
+        self.hears("Player.OnStop", end=True)
+        self.assertFalse(self.due())
+
+    def test_past_the_end_of_the_day(self):
+        row = self.box.now[0]
+        there, i = self.box.after(row, len(row) - 1)
+        self.assertGreaterEqual(there[i][0], tv.day_of(NOON)[2])
+
+
+@unittest.skipUnless(T.SCREEN, "needs a screen")
+class Tiles(T.Home):
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top)
+        K.library(self.top, K.MOVIES, K.SHOWS, K.ART)
+        super().setUp()
+        for obj, name, new in ((su, "HOME", self.top), (kodi, "homes", lambda: [(self.top, ["kodi"])]), (kodi, "unplugged", lambda _l: set())):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        c = sqlite3.connect(os.path.join(self.top, "Database/MyVideos121.db"))
+        c.execute("UPDATE tvshow_view SET c08 = CASE WHEN idShow < 3 THEN 'Animation' ELSE 'Comedy / Drama' END")
+        c.commit()
+        c.close()
+        self.w = self.home.watch
+        self.w.look()
+        self.assertTrue(T.until(lambda: self.w.tv.shown and self.w.tv.shown[0].get_allocated_width() > 1))
+
+    def test_the_row(self):
+        w = self.w
+        self.assertEqual([p.text.get_text() for p in w.tv.shown], ["Cartoons", "Comedy"])
+        p = w.tv.shown[0]
+        self.assertRegex(p.get_tooltip_text(), "min left$")
+        self.assertIs(w.title_at(p), p.t["on"])  # □: that one from the start, and then it counts as watching it
+        later = p.t["to"] + 1
+        with mock.patch.object(time, "time", lambda: later):
+            w._now_on()
+        self.assertGreaterEqual(p.t["from"], later - 1)
+        self.assertIs(w.tv.shown[0], p)          # the same tile, so the ring stays where it is
+
+    def test_on_and_off(self):
+        w, seen = self.w, []
+        from pages import watchbox
+
+        def watch(box, full, _on_air):
+            seen.append((box.n, full, w.playing))
+            box.n, box.ours = 5, "ours"          # you flipped, and switched it off there
+        for obj, name, new in ((watchbox, "quiet_music", lambda: None), (tv.Television, "watch", watch), (kodi, "close", seen.append), (watchbox, "now_for", lambda _w: 0)):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        w.tv.shown[0].clicked()
+        self.assertTrue(T.until(lambda: not w.playing and w.tv.shown[1].has_focus()))
+        self.assertEqual(seen, [(4, True, True), "ours"])
+        said = []
+        self.app.say = said.append
+        with mock.patch.object(tv.Television, "watch", side_effect=kodi.Trouble("Films isn't plugged in")):
+            w.tv.shown[0].clicked()
+            self.assertTrue(T.until(lambda: "Films isn't plugged in" in said))
+        self.assertFalse(w.playing)
+
+
+for name in [n for n in dir(T.Home) if n.startswith("test_") and n not in Tiles.__dict__]:
+    setattr(Tiles, name, None)  # those run in their own file
+
+
+if __name__ == "__main__":
+    unittest.main()

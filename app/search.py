@@ -8,7 +8,7 @@ from gi.repository import GLib, Gtk
 import plainwords
 
 WORDS = {
-    "media": "media music song album albums cover now playing player lounge couch movie movies films shows watch listen kodi dim lights clock full screen fullscreen",
+    "media": "media music song album albums cover now playing player lounge couch movie movies films shows watch listen kodi tv channel channels television zap dim lights clock full screen fullscreen",
     "lab": "lab wifi around me nearby networks signal strength nerd bench gear gadgets my gear add plugged in usb alfa board arduino esp32 serial port sdr specs specifications neofetch what pc do i have machine copy specs",
     "ask": "ask ai claude claude code assistant chat chatbot question help me explain what does this mean",
     "health": "ram memory cpu temperature temps zram swap earlyoom freeze crash crashed error errors log logs journal what went wrong failed service history graph overheating hot throttle shut down power cut segfault system uptime",

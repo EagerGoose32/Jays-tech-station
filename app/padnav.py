@@ -462,8 +462,8 @@ class Nav:
             bits.append(f"{no} " + ("" if is_text(self.held) else "Let go" if self.held else "Close" if self.picker or home and self._open_door() or watch and watch.inside(w) else
                                     "" if home else "Home"))
             title = self._title_here()
-            if title and kodi.far(title):
-                bits.append(f"{west} Start over")
+            if title and (kodi.far(title) or "on" in getattr(w, "t", {})):
+                bits.append(f"{west} " + ("From the start" if "on" in getattr(w, "t", {}) else "Start over"))
             bits += [f"{west} Pin"] * bool(home and self._page_here()) + [f"{north} Play / pause"] * bool(self._song())
             if watch and watch.jumps(w):
                 bits.append(f"L1 R1 {watch.jumps(w)}")

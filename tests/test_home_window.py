@@ -1,8 +1,10 @@
 """python3 -m unittest discover tests   (the Home page itself and its headphone buttons. Needs a screen; skipped without one:
 xvfb-run python3 -m unittest discover tests)"""
 import os
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -26,6 +28,7 @@ import layout  # noqa: E402
 import players  # noqa: E402
 import shelf  # noqa: E402
 import sysutil as su  # noqa: E402
+import tv  # noqa: E402
 import usbaudio  # noqa: E402
 import volume  # noqa: E402
 from fake_accentum import Accentum  # noqa: E402
@@ -83,7 +86,9 @@ class Settings(unittest.TestCase):
         self.sound = {"pct": 40, "mute": False, "name": "cans", "title": "ACCENTUM Plus", "icon": "headphones",
                       "outputs": [("cans", "ACCENTUM Plus"), ("tv", "TV")]}
         PretendLine.fakes, PretendLine.fail = [], None
-        for mod, name, new in ((su, "conf_get", lambda k, d=None: self.store.get(k, d)), (su, "conf_set", self.store.__setitem__),
+        guide = tempfile.mkdtemp()  # (not the one you're watching)
+        self.addCleanup(shutil.rmtree, guide, True)
+        for mod, name, new in ((tv, "_folder", lambda: guide), (su, "conf_get", lambda k, d=None: self.store.get(k, d)), (su, "conf_set", self.store.__setitem__),
                                (bt, "objects", lambda: self.objs), (bt, "connect", lambda p: self.did.append(("on", p))),
                                (bt, "disconnect", lambda p: self.did.append(("off", p))),
                                (bt.Watcher, "start", lambda _s: None), (quick, "Line", PretendLine),

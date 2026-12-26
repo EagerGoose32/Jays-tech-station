@@ -1,5 +1,5 @@
 """Your movies and shows, the way Kodi knows them: what there is, how far you got, and the posters it saved. Only ever reads Kodi's
-files. Playing goes through Kodi itself, over its remote control on this PC, so it keeps your place. No GTK in here."""
+library. Playing goes through Kodi itself, over its remote control on this PC, so it keeps your place. No GTK in here."""
 import json
 import math
 import os
@@ -97,17 +97,28 @@ def number(e):
 
 def _title(r, kind):
     return {"kind": kind, "id": r["id"], "title": r["title"] or "", "file": r["file"] or "", "plays": r["playCount"] or 0, "last": r["lastPlayed"] or "",
-            "at": r["at"] or 0, "of": r["of_"] or 0, "added": r["dateAdded"] or ""}
+            "at": r["at"] or 0, "of": r["of_"] or 0, "added": r["dateAdded"] or "", "long": r["real"] or _seconds(r["told"]) or r["of_"] or 0}
 
 
-FACTS = """strPath || strFileName AS file, playCount, lastPlayed, dateAdded, resumeTimeInSeconds AS at, totalTimeInSeconds AS of_"""
+def _seconds(text):
+    """How long the website Kodi asked says it is. Not every title has that."""
+    return int(text) if text and str(text).isdigit() else 0
+
+
+def _genres(text):
+    return {g.strip().lower() for g in (text or "").split("/") if g.strip()}
+
+
+FACTS = """strPath || strFileName AS file, playCount, lastPlayed, dateAdded, resumeTimeInSeconds AS at, totalTimeInSeconds AS of_,
+    (SELECT MAX(iVideoDuration) FROM streamdetails s WHERE s.idFile = v.idFile) AS real"""
 
 
 def _movies(c):
     out = []
-    for r in c.execute(f"SELECT idMovie AS id, c00 AS title, premiered, uniqueid_value AS uid, uniqueid_type AS kind, {FACTS} FROM movie_view"):
+    for r in c.execute(f"SELECT idMovie AS id, c00 AS title, premiered, uniqueid_value AS uid, uniqueid_type AS kind, c14 AS genre, c11 AS told, {FACTS} FROM movie_view v"):
         t = _title(r, "movie")
         t["year"], t["extra"] = (r["premiered"] or "")[:4], bool(EXTRA.search(t["file"]))
+        t["genres"] = _genres(r["genre"])
         t["same"] = (r["kind"], r["uid"]) if r["uid"] else (sort_name(t["title"]), t["year"])
         out.append(t)
     return out
@@ -138,15 +149,15 @@ def up_next(episodes):
 
 def _shows(c):
     episodes = {}
-    for r in c.execute(f"SELECT idEpisode AS id, idShow, c00 AS title, CAST(c12 AS INTEGER) AS season, CAST(c13 AS INTEGER) AS episode, {FACTS} FROM episode_view"):
+    for r in c.execute(f"SELECT idEpisode AS id, idShow, c00 AS title, CAST(c12 AS INTEGER) AS season, CAST(c13 AS INTEGER) AS episode, c09 AS told, {FACTS} FROM episode_view v"):
         e = _title(r, "episode")
         e.update(show=r["idShow"], season=r["season"] or 0, episode=r["episode"] or 0)
         episodes.setdefault(r["idShow"], []).append(e)
     out = []
-    for r in c.execute("SELECT idShow AS id, c00 AS title FROM tvshow_view"):
+    for r in c.execute("SELECT idShow AS id, c00 AS title, c08 AS genre FROM tvshow_view"):
         mine = sorted(episodes.get(r["id"], []), key=lambda e: (e["season"], e["episode"], e["id"]))
         if mine:
-            out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "episodes": mine, "next": up_next(mine),
+            out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "genres": _genres(r["genre"]), "episodes": mine, "next": up_next(mine),
                         "last": max(e["last"] for e in mine), "added": max(e["added"] for e in mine)})
     return out
 
@@ -190,8 +201,8 @@ def read():
 
 
 def plays(t):
-    """What starts when you press it: a show plays its next episode."""
-    return (t["next"] or t["episodes"][0]) if t["kind"] == "show" else t
+    """What starts when you press it: a show plays its next episode, a TV channel has something on."""
+    return t["on"] if t["kind"] == "channel" else (t["next"] or t["episodes"][0]) if t["kind"] == "show" else t
 
 
 def latest(show):
@@ -224,26 +235,38 @@ def _dial(wait=5):
     return socket.create_connection(("127.0.0.1", PORT), wait)
 
 
-def _messages(s):
-    """What comes in, one by one. Kodi sends them back to back, with nothing in between. Ends when Kodi closes."""
-    text, dec, coming = "", json.JSONDecoder(), b""
-    while True:
-        got = s.recv(65536)
+class Line:
+    """What comes in from Kodi. It sends its messages back to back, with nothing in between."""
+
+    def __init__(self, s):
+        self.s, self.text, self.coming, self.dec = s, "", b"", json.JSONDecoder()
+
+    def hear(self):
+        """The next messages, maybe none yet. None if Kodi closed. After a timeout you can go on listening: what was half in stays."""
+        got = self.s.recv(65536)
         if not got:
-            return
-        coming += got
+            return None
+        self.coming += got
         try:
-            text += coming.decode()
+            self.text += self.coming.decode()
         except UnicodeDecodeError:  # stopped halfway through a letter
-            continue
-        coming = b""
-        while text:
+            return []
+        self.coming, out = b"", []
+        while self.text:
             try:
-                msg, n = dec.raw_decode(text)
+                msg, n = self.dec.raw_decode(self.text)
             except ValueError:
                 break
-            text = text[n:].lstrip()
-            yield msg
+            self.text = self.text[n:].lstrip()
+            out.append(msg)
+        return out
+
+
+def _messages(s):
+    """One by one. Ends when Kodi closes."""
+    line = Line(s)
+    while (some := line.hear()) is not None:
+        yield from some
 
 
 def ask(method, wait=5, **params):
@@ -289,21 +312,46 @@ def fill_screen():
         print("kodi, full screen:", e)
 
 
-def play(t, over=False, full=True):
-    """Play a movie or an episode, from where you stopped or (over) from the start, and (full) over the whole screen. Returns the Kodi we
-    started for it, or None if it was open already."""
+def there(t):
+    """Trouble if its file isn't there now."""
     f = t["file"]
     if f.startswith("/") and not os.path.exists(f):
         raise Trouble(f"{os.path.basename(outside(f))} isn't plugged in." if outside(f) and not os.path.isdir(outside(f)) else
                       f"{t['title']} isn't where Kodi last saw it.")
+
+
+def keymap():
+    """Where the TV's own buttons go for a moment (tv.py), so Kodi can read them."""
+    at = where()
+    return os.path.join(at[0], "keymaps", "tech-station-tv.xml") if at else ""
+
+
+def drop_keys():
+    """Kodi has read them, or Tech Station never got to it last time: the file goes."""
+    try:
+        os.remove(keymap())
+    except OSError:
+        pass
+
+
+def wake(full=True):
+    """Kodi, open and (full) over the whole screen. Returns the one we started, or None if it was open already."""
     at = where()
     if at is None:
         raise Trouble("Kodi's library is gone.")
-    ours = None
+    drop_keys()
     if not awake():
-        ours = _start(at[1] + ["-fs"] * full)  # full screen from the first moment, whatever it was last time
-    elif full:
+        return _start(at[1] + ["-fs"] * full)  # full screen from the first moment, whatever it was last time
+    if full:
         fill_screen()
+    return None
+
+
+def play(t, over=False, full=True):
+    """Play a movie or an episode, from where you stopped or (over) from the start, and (full) over the whole screen. Returns the Kodi we
+    started for it, or None if it was open already."""
+    there(t)
+    ours = wake(full)
     try:
         ask("Player.Open", 25, item={"movieid" if t["kind"] == "movie" else "episodeid": t["id"]}, options={"resume": not over})
     except OSError:
