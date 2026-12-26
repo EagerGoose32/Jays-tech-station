@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.1
+- Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
+- Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one
+- Fixed: **New customer added the same person again on every save**
+- What you're typing in a job is also saved when you open another one or quit. If saving doesn't work, the job stays open and says why
+
 ## 3.56.0
 - **A Drama channel, on 6.** Everything your Kodi library calls drama or crime, one episode of each in turn: The Sopranos, The Wire and the like. Shows that are a comedy too stay on Comedy. You do land in the middle of a story, so if you're still going to watch one of them, switch it off in **TV setup**
 
