@@ -1,4 +1,4 @@
-"""Lab: your gear, plugged in or not, your tools, what your drives found, and what this PC is made of."""
+"""Lab: the Wi-Fi around you, your gear, plugged in or not, your tools, what your drives found, and what this PC is made of."""
 import time
 
 from gi.repository import Gdk, Gtk, Pango
@@ -9,6 +9,7 @@ import gear as gr
 import homeinfo as hi
 import sysutil as su
 import ui
+from pages.airbox import AirBox
 from pages.room import Room
 
 EVERY = 60          # seconds between looks at the log
@@ -29,7 +30,7 @@ class LabPage(Room):
     def __init__(self, app):
         super().__init__(app)
         self.lit(ui.lamps(*LAMPS))
-        self.body.pack_start(ui.vbox(ui.label("The Lab", "hello"), ui.label("Your gear and everything you can do with it.", "dim"), gap=3), False, False, 0)
+        self.body.pack_start(ui.vbox(ui.label("The Lab", "hello"), ui.label("What's in the air, your gear, and everything you can do with it.", "dim"), gap=3), False, False, 0)
         # on the bench
         self.cards, self.empty = ui.Tiles(gap=12, row_gap=12), ui.hideable(ui.cls(ui.hbox(ui.Icon("usb", 22), ui.label(
             "Nothing here yet. Click what you have below. Things you plug in or pair show up by themselves.", "dim", wrap=True), gap=14), "card"))
@@ -43,7 +44,8 @@ class LabPage(Room):
         # lately
         self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.lately = ui.hideable(ui.vbox(ui.label("Lately", "h"), ui.cls(self.rows, "card"), gap=12))
-        left = ui.vbox(self.gear_box, self.lately, gap=22)
+        self.air = AirBox(app)
+        left = ui.vbox(self.air, self.gear_box, self.lately, gap=22)
         # this machine
         card, inside = ui.card()
         copy = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Copy this, to paste where you ask for help. Your name isn't in it")
@@ -72,6 +74,7 @@ class LabPage(Room):
         super().shown()
 
     def refresh(self):
+        self.air.refresh()
         if self._busy:
             return
         self._busy, sig, late = True, self._sig, time.time() - self._at > EVERY
