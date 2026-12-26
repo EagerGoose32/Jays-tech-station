@@ -203,6 +203,13 @@ button.keep-on .icon { color: #ffffff; }
 button.keep-on:hover { background: #dd333b; }
 button.chip:checked { background: #4a2529; border-color: #e5484d; }
 button.quiet:disabled .icon { color: #57494d; }
+.asked { background: #3a1d20; border-radius: 16px; padding: 9px 15px; }
+.code { background: #110c0e; border-radius: 12px; padding: 10px 12px; }
+.code label { font-family: monospace; font-size: 94%; }
+.code button label { font-family: inherit; }
+.composer { background: #1a1316; border-top: 1px solid #2a2024; padding: 12px 22px 14px 22px; }
+.composer .typing { background: #181114; border: 1px solid #3f3238; border-radius: 14px; padding: 8px 12px; }
+.composer textview, .composer textview text { background: transparent; }
 button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }

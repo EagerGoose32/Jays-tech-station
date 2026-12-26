@@ -3,7 +3,7 @@
 
   jays-tech-station                 open the window
   jays-tech-station --tray          start in the tray (used at login)
-  jays-tech-station --page mouse    open on a page (home, health, drives, repairkit, network, bluetooth,
+  jays-tech-station --page mouse    open on a page (home, ask, health, drives, repairkit, network, bluetooth,
                            audio, display, graphics, power, mouse, keyboard, controller, keys,
                            phone, watch, quest, wardrive, capture, backups, boot, safety,
                            channels, androiddev, devlogs, devapp, devtools,
@@ -30,6 +30,7 @@ except (ValueError, ImportError):
     XApp = None
 
 import sysutil as su  # noqa: E402
+import claudecode  # noqa: E402
 import ui  # noqa: E402
 import glide  # noqa: E402
 import homeinfo  # noqa: E402
@@ -42,7 +43,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.50.0"
+VERSION = "3.51.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -73,7 +74,7 @@ class Window(Gtk.ApplicationWindow):
         self.full_btn.connect("clicked", lambda *_: self.toggle_full())
         bar.pack_end(self.full_btn)
         self.rooms, rooms = {}, ui.cls(Gtk.Box(valign=Gtk.Align.CENTER), "linked", "rooms")
-        for i, (pid, name) in enumerate(zip(layout.ROOMS, ("Home", "Media", "Lab")), 1):
+        for i, (pid, name) in enumerate(zip(layout.ROOMS, ("Home", "Media", "Lab", "Ask")), 1):
             b = self.rooms[pid] = ui.hideable(ui.button(name, lambda pid=pid: self.show_page(pid), tip=f"{name} (Ctrl+{i})"))
             rooms.pack_start(b, False, False, 0)
         self.show_rooms()
@@ -307,7 +308,7 @@ class Window(Gtk.ApplicationWindow):
     def show_rooms(self):
         """The tabs in the title bar. Home always stays."""
         for pid, b in self.rooms.items():
-            b.set_visible(pid == "home" or su.conf_get("tab_" + pid, True))
+            b.set_visible(pid == "home" or (claudecode.tab_on() if pid == "ask" else su.conf_get("tab_" + pid, True)))
 
     def _win_keys(self, _w, ev):
         from gi.repository import Gdk
@@ -321,7 +322,7 @@ class Window(Gtk.ApplicationWindow):
         if ev.keyval == Gdk.KEY_F11 or ev.keyval == Gdk.KEY_Escape and self._esc_leaves():
             self.toggle_full()
             return True
-        if ev.state & Gdk.ModifierType.CONTROL_MASK and Gdk.KEY_1 <= ev.keyval <= Gdk.KEY_3 and not self.editing:
+        if ev.state & Gdk.ModifierType.CONTROL_MASK and Gdk.KEY_1 <= ev.keyval < Gdk.KEY_1 + len(layout.ROOMS) and not self.editing:
             pid = layout.ROOMS[ev.keyval - Gdk.KEY_1]
             if self.rooms[pid].get_visible():
                 self.show_page(pid)
@@ -483,7 +484,7 @@ class Window(Gtk.ApplicationWindow):
             head.set_visible(gid in shown_in)
 
     def _fit(self):
-        """The list and the pin button belong to pages, not to Home, Media and Lab."""
+        """The list and the pin button belong to pages, not to Home, Media, Lab and Ask."""
         cur = self.stack.get_visible_child_name()
         page = cur not in layout.ROOMS and not self.editing
         for pid, b in self.rooms.items():
@@ -1102,6 +1103,7 @@ class App(Gtk.Application):
     def build(self):
         ui.install_css(0)
         import embed
+        from pages.ask import AskPage
         from pages.bluetooth import BluetoothPage
         from pages.display import DisplayPage
         from pages.graphics import GraphicsPage
@@ -1146,6 +1148,7 @@ class App(Gtk.Application):
         made = {"home": lambda: HomePage(self),
                 "media": lambda: MediaPage(self),
                 "lab": lambda: LabPage(self),
+                "ask": lambda: AskPage(self),
                 "health": lambda: HealthPage(self),
                 "network": lambda: embed.wifi_page(self),
                 "bluetooth": lambda: BluetoothPage(self),

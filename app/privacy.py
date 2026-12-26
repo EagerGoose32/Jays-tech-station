@@ -33,6 +33,8 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "wigle": ("WiGLE account", "WiGLE", "Your runs and token, when you press Upload or Load my stats.", None, None),
     "downloads": ("Rescue disk downloads", "Linux Mint, Ubuntu, SystemRescue", "Which file you want.", None, None),
     "scan": ("Security scan", "The site you type, or ipify for your public address", "A normal connection.", None, None),
+    "ask": ("Ask", "Anthropic, through the Claude Code you installed", "What you type on the Ask tab, and what you attach to it. Claude "
+            "Code keeps the chat on this PC too.", None, None),
     "dns": ("Name lookups", "Your DNS server", "One made-up name while Network safety is open, and the local addresses of devices "
             "around you when Network watch asks what they're called.", None, None),
 }

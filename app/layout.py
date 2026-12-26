@@ -27,7 +27,7 @@ TABS = {
 }
 INSIDE = {p: spot for spot, (_t, parts) in TABS.items() for p, _l in parts if p != spot}
 INSIDE["channels"] = "network"  # the Wi-Fi page builds its own tabs (embed.py)
-ROOMS = ["home", "media", "lab"]     # the tabs in the title bar
+ROOMS = ["home", "media", "lab", "ask"]  # the tabs in the title bar
 OFF_SIDEBAR = {*ROOMS, "settings"}  # they have buttons in the title bar
 REVISION = 5  # bump when DEFAULT moves pages between categories, and teach _migrate about it
 HOME_OF = {p: g["id"] for g in DEFAULT for p in g["pages"]}  # where a page lives by default

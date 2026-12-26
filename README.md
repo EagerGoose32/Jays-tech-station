@@ -20,10 +20,11 @@ Click a category and its pages open below it. At the top is **what's playing**, 
 
 Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
 
-Two tabs sit next to it in the title bar:
+A few tabs sit next to it in the title bar:
 
 - **Media**: what's playing with a big cover, albums from your own shelf, the posters of your movies and shows (from Kodi), and the players and drives you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
 - **Lab**: the Wi-Fi around you with how strong each network is, and all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
+- **Ask** (only if you want it): ask Claude about your PC or an error. It runs [Claude Code](https://code.claude.com/docs/en/setup), Anthropic's program, which you install and sign in to yourself. It can answer and search the web, but not open your files or run anything. It only gets what you type and attach, and you can look at that first. Tech Station isn't made or endorsed by Anthropic.
 
 <p align="center">
   <img src="docs/screenshots/media.png" width="49%" alt="Media: the song with a big cover, and six albums to pick from">
