@@ -175,7 +175,7 @@ class Set(V.Home):
         import padnav
         did = []
         tv_ = types.SimpleNamespace(HOLD=40, HELD=self.p.HELD, remote=lambda key, held=False: did.append((key, held)))
-        nav = types.SimpleNamespace(_tv=lambda: tv_, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, on=True, pad=None, way=None)
+        nav = types.SimpleNamespace(_tv=lambda: tv_, _for_tv=lambda _key: True, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, on=True, pad=None, way=None)
         nav._held_down = lambda: padnav.Nav._held_down(nav)
         for key in ("west", "north"):
             padnav.Nav.press(nav, key, True, None)
@@ -184,6 +184,36 @@ class Set(V.Home):
             self.assertTrue(T.until(lambda: nav._hold is None))
             padnav.Nav.press(nav, key, False, None)
         self.assertEqual(did, [("west", False), ("west", True), ("north", False), ("north", True)])
+
+    def test_l2_and_r2(self):
+        """On a full screen they're easy to squeeze by accident, and leaving the tab switches the TV off."""
+        import padnav
+        nav, went = padnav.Nav(None), []
+        nav.win, nav.front, nav._room = self.win, lambda: self.win, went.append
+        nav._tv = lambda: self.p if self.p.on else None
+
+        def press(key):
+            nav.press(key, True, None)
+            nav.press(key, False, None)
+            T.until(lambda: False, 0.1)
+        self.on()
+        self.win.toggle_full()
+        for key in ("l2", "r2"):
+            press(key)
+        self.assertEqual((went, self.p.on, self.p.mode), ([], True, "video"))
+        self.p.words = self.m.WARN  # but they are "any button"
+        self.p.until["message"] = time.monotonic() + 9
+        press("r2")
+        self.assertEqual((went, self.p.words), ([], ""))
+        press("start")              # OPTIONS still leaves the full screen, and there they switch tabs
+        self.assertFalse(self.win.full)
+        press("l2")
+        press("r2")
+        self.assertEqual(went, [-1, 1])
+        self.win.toggle_full()
+        self.p.switch_off()
+        press("r2")                 # nothing on: they get you around, full screen or not
+        self.assertEqual(went, [-1, 1, 1])
 
     def test_it_goes_on(self):
         p, mpv = self.p, self.on()
