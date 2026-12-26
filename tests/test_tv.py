@@ -103,6 +103,28 @@ class Guide(Home):
             f.write('{"4": 1')
         self.assertTrue(tv.guide(lib, NOON + 5 * 86400))
 
+    def test_no_shockumentaries(self):
+        def on(title, file, year="1999"):
+            return not tv.shock({**movie(1, "horror", file), "title": title, "year": year})
+        for folder in ("shockumenteries", "Shockumentaries", "shock documentaries", "Shock Docs", "Mondo Movies", "snuff"):
+            self.assertFalse(on("Ghost Videos", f"/media/me/My Drive/Movies/{folder}/sub/a.avi"), folder)
+        self.assertFalse(on("Ghost Videos", "/m/Banned From TV 1 1998.avi"))  # Kodi took it for something else
+        self.assertFalse(on("Faces of Death II", "/m/a.mkv", "1981"))
+        self.assertFalse(on("x", "/m/Traces.Of_Death.III.mpg"))
+        for title, file, year in (("Faces of Death", "/m/Faces.of.Death.2026.1080p.mkv", "2026"), ("Shock", "/m/Shock (1946)/Shock.mkv", "1946"), ("Final Destination", "/m/f.mkv", "2000"),
+                                  ("Mondo Cane", "/m/Aftershock/x.mkv", "1962"), ("Shock Treatment", "/m/Shock Treatment/x.mkv", "1981")):
+            self.assertTrue(on(title, file, year), title)
+
+        lib = library()
+        tv.guide(lib, NOON)  # today is planned already, with all of them in it
+        for i in (0, 1, 7):
+            lib["movies"][i]["file"] = f"/nowhere/shockumenteries/{i}.avi"
+        lib["movies"].extend(movie(i, "horror") for i in (20, 21))
+        rows = {c["id"]: [x["id"] for _a, _b, x, _show in c["row"]] for c in tv.guide(lib, NOON)}
+        self.assertFalse({1, 2, 8} & {*rows[8], *rows[9]})
+        self.assertEqual({*rows[9]}, {3, 4, 5, 6, 20, 21})
+        self.assertEqual(len(lib["movies"]), 13)
+
     def test_words(self):
         ch = next(c for c in tv.guide(library(), NOON) if c["id"] == 11)
         self.assertRegex(tv.line(ch, NOON), r"^Hill · S1 E\d+ · \d+ min left$")

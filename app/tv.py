@@ -28,6 +28,10 @@ STUCK = 8                         # seconds after Kodi gave up on a file before 
 TRIES = 3                         # files in a row that don't start
 AWAKE = 5 * 3600                  # no button for this long: the TV goes off after what's on
 DISC = re.compile(r"/(VIDEO_TS|BDMV)/|\.(iso|img|ifo|bdmv|strm|rar|zip|m3u8?|pls|disc)$", re.I)  # not one plain video file
+# Real deaths, and what's sold as that. Fine to have, but nothing to land in the middle of: not on any channel. By the folder it's in, however you
+# spell it (shockumentaries, "shock docs", Mondo, snuff), or by the name of the well-known ones. (Faces of Death from 2026 is an ordinary movie)
+SHOCK_FOLDER = re.compile(r"/(shock\W*u?m[ea]nt\w*|shock\W+(doc\w*|films?|movies?|videos?|footage)|mondo(\W+(doc\w*|films?|movies?))?|snuff(\W+(films?|movies?))?)/", re.I)
+SHOCK = re.compile(r"\b(faces of (death(?! 2026)|gore)|traces of death|taboos of death|banned (from tv|in america)|death scenes|true gore|shocking asia)\b", re.I)
 SUBS = (".srt", ".ass", ".ssa", ".sub", ".idx", ".smi", ".vtt")
 SENDER = "techstation"
 # What the buttons do while the TV is on, and only in full screen video. The rest stays the way it is in Kodi
@@ -40,14 +44,22 @@ def plain(t):
     return t["file"].startswith("/") and not DISC.search(t["file"])
 
 
+def shock(t):
+    """By its file as well as its title: Kodi sometimes takes these for something else."""
+    if SHOCK_FOLDER.search(t["file"]):
+        return True
+    names = (f"{t['title']} {t.get('year', '')}", os.path.basename(t["file"]))
+    return t["kind"] == "movie" and any(SHOCK.search(" ".join(re.split(r"[\W_]+", n))) for n in names)
+
+
 def channels(lib):
     """[(number, name, shows or movies)]. A number never means something else on another day. A show is on one of the first ones only.
     Dramas aren't on unless there's nothing else: an episode from halfway would tell you too much."""
-    shows = [(s, [e for e in s["episodes"] if e["season"] and plain(e)]) for s in lib["shows"]]
+    shows = [(s, [e for e in s["episodes"] if e["season"] and plain(e) and not shock(e)]) for s in lib["shows"]]
     shows = [(s, eps) for s, eps in shows if eps]
     cartoons = [x for x in shows if x[0]["genres"] & CARTOON]
     funny = [x for x in shows if x[0]["genres"] & FUNNY and x not in cartoons]
-    movies = [m for m in lib["movies"] if plain(m)]
+    movies = [m for m in lib["movies"] if plain(m) and not shock(m)]
     out = [(n, name, some) for n, name, some in ((4, "Cartoons", cartoons), (5, "Comedy", funny)) if len(some) >= FEW_SHOWS]
     if not out and shows:
         out = [(3, "Shows", shows)]
@@ -121,7 +133,8 @@ def _day(lib, t):
     try:
         with open(path) as f:
             kept = {int(n): (title, [(float(a), float(b), k, int(i)) for a, b, k, i in row]) for n, (title, row) in json.load(f).items()}
-        if kept:
+        off = {(x["kind"], x["id"]) for x in lib["movies"] + [e for s in lib["shows"] for e in s["episodes"]] if shock(x)}
+        if kept and not any((k, i) in off for _title, row in kept.values() for _a, _b, k, i in row):  # (made before you put it in that folder)
             return kept
     except (OSError, ValueError, TypeError, AttributeError):
         pass
