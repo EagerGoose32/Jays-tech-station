@@ -1,5 +1,5 @@
 // ds4speak: plays sound through a DualShock 4's own speaker over Bluetooth.
-//   ds4speak /dev/hidrawN file.sbc [volume 0-79]
+//   ds4speak /dev/hidrawN file.sbc [volume 0-79] [ms between the pad's reports, 1-62]
 //   ds4speak /dev/hidrawN --led R G B     set the light (handy to check the connection works)
 //   ds4speak --selftest
 //
@@ -23,6 +23,8 @@
 #define AUDIO_LEN   (6 + AUDIO_PAY + 4)
 #define REENABLE_EVERY 3                 // re-assert speaker enable every N audio packets
 
+static uint8_t talk=0xC4;                // buttons (0x80), checksum (0x40), one report every 4 ms
+
 static uint32_t crc32(uint32_t crc, const uint8_t *b, size_t n){
     crc=~crc; for(size_t i=0;i<n;i++){ crc^=b[i];
         for(int k=0;k<8;k++) crc=(crc&1)?(crc>>1)^0xEDB88320u:(crc>>1);
@@ -34,7 +36,7 @@ static void put_crc(uint8_t *r,size_t body){ uint32_t c=crc32(0,r,1+body);
 // flags: 0x01 rumble, 0x02 led, 0x04 flash, 0xF0 = audio volumes. 0xF3 = led+rumble+audio.
 static void build_enable(uint8_t *r,uint8_t R,uint8_t G,uint8_t B,uint8_t spk,uint8_t flags){
     memset(r,0,1+OUT11_LEN); r[0]=0xA2; uint8_t *o=r+1;
-    o[0]=0x11; o[1]=0xC4; o[2]=0xA0; o[3]=flags; o[4]=0x04;
+    o[0]=0x11; o[1]=talk; o[2]=0xA0; o[3]=flags; o[4]=0x04;
     o[8]=R; o[9]=G; o[10]=B;
     o[21]=spk; o[22]=spk; o[23]=0x00; o[24]=spk;
     put_crc(r,OUT11_LEN-4);
@@ -59,6 +61,7 @@ int main(int argc,char**argv){
     FILE *f=fopen(argv[2],"rb"); if(!f){perror("open sbc");close(fd);return 1;}
     uint8_t en[1+OUT11_LEN];
     int vol=argc>3?atoi(argv[3]):0x4F; if(vol<0)vol=0; if(vol>0x4F)vol=0x4F;
+    int ms=argc>4?atoi(argv[4]):4; if(ms>=1&&ms<=62) talk=0xC0|ms;
     build_enable(en,0,0,0,(uint8_t)vol,0xF0);        // AUDIO-ONLY enable (don't touch LED/rumble)
     if(write(fd,en+1,OUT11_LEN)!=OUT11_LEN) perror("write enable");
     usleep(20000);
