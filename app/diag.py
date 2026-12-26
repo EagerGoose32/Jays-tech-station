@@ -73,14 +73,42 @@ def keep(path, job_dir):
 
 
 # ------------------------------------------------------------------ BitLocker
+def bitlocker(r):
+    """(on, paused, unsure): lists of drives from a report. 'paused' is encrypted with the lock not active, 'unsure'
+    is everything the check got no clear answer for. Three empty lists: it looked, and nothing is encrypted."""
+    r = r or {}
+    on, paused, unsure = [], [], []
+    vols = r.get("bitlocker") or []
+    for v in vols:
+        prot, status = str(v.get("protection", "")).lower(), str(v.get("status") or "").lower()
+        drive = v.get("drive") or "?"
+        if prot in ("on", "1", "true", "protectionon") or v.get("locked"):
+            on.append(drive)
+        elif prot not in ("off", "0", "false", "protectionoff") or not status:
+            unsure.append(drive)  # older kits wrote "Off" without a status when they couldn't read the answer
+        elif status not in ("fullydecrypted", "0"):
+            paused.append(drive)
+    if not vols:  # Windows always lists its drives, so nothing at all means the check failed
+        looked = r.get("source") == "linux-live" and r.get("bitlocker") is not None
+        if not (looked and any(d.get("bus") != "usb" for d in r.get("disks") or [])):
+            unsure.append("this PC")
+    return on, paused, unsure
+
+
 def bitlocker_on(r):
     """Drives with BitLocker switched on, from a report: ['C:', …]."""
-    out = []
-    for v in (r or {}).get("bitlocker") or []:
-        prot = str(v.get("protection", "")).lower()
-        if prot in ("on", "1", "true", "protectionon") or v.get("locked"):
-            out.append(v.get("drive") or "?")
-    return out
+    return bitlocker(r)[0]
+
+
+def bitlocker_text(r):
+    """'on for C:', 'off', or that it couldn't tell."""
+    on, paused, unsure = bitlocker(r)
+    bits = ["on for " + ", ".join(on)] if on else []
+    if paused:
+        bits.append(f"encrypted but paused on {', '.join(paused)} (check by hand)")
+    if unsure:
+        bits.append(f"couldn't tell for {', '.join(unsure)} (check by hand)")
+    return "; ".join(bits) or "off"
 
 
 # ------------------------------------------------------------------ report sections
@@ -117,9 +145,7 @@ def section_html(r):
     temps = [t["c"] for t in r.get("temps") or [] if isinstance(t.get("c"), (int, float)) and 0 < t["c"] < 130]
     if temps:
         rows.append(("Hottest sensor", f"{max(temps)}°C"))
-    bl = bitlocker_on(r)
-    if r.get("bitlocker") is not None:
-        rows.append(("Drive encryption (BitLocker)", "on for " + ", ".join(bl) if bl else "off"))
+    rows.append(("Drive encryption (BitLocker)", bitlocker_text(r)))
     sec = r.get("security") or {}
     if sec:
         av = ", ".join(sec.get("antivirus") or []) or "none found"

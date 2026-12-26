@@ -37,6 +37,24 @@ def gb(n):
     return round(n / 1e9, 1)
 
 
+def bitlocker(devices):
+    """Drives with BitLocker, and the ones that can't be read ("Unknown"). An empty list means: looked, none there."""
+    out, inside = [], False
+    for d in devices:
+        if d.get("type") != "disk" or re.match(r"(loop|zram|sr|ram)", d["name"]) or not int(d.get("size") or 0):
+            continue
+        inside = inside or d.get("tran") != "usb"
+        for p in d.get("children") or [d]:
+            size, fs = int(p.get("size") or 0), (p.get("fstype") or "").lower()
+            if fs == "bitlocker":
+                out.append({"drive": "/dev/" + p["name"], "protection": "On", "locked": True, "size_gb": gb(size)})
+            elif not fs and not p.get("children") and size > 1e9:  # Windows' own small ones never say what they are
+                out.append({"drive": "/dev/" + p["name"], "protection": "Unknown", "size_gb": gb(size)})
+    if not inside:  # only the stick: the PC's own drive is hidden (Intel RST/RAID mode) or dead
+        out.append({"drive": "the PC's own drive, which Linux can't see", "protection": "Unknown"})
+    return out
+
+
 def main(argv=()):
     argv = list(argv)
     r = {"tool": "station-diag", "version": 2, "source": "linux-live",
@@ -104,14 +122,15 @@ def main(argv=()):
                                      "would make this PC feel several times faster.")
         r["disks"].append(disk)
     # BitLocker: a live Linux can't read these, and neither can a new Windows without the recovery key
-    r["bitlocker"] = []
-    for d in blk.get("blockdevices", []):
-        for p in d.get("children") or []:
-            if (p.get("fstype") or "").lower() == "bitlocker":
-                r["bitlocker"].append({"drive": "/dev/" + p["name"], "protection": "On", "locked": True,
-                                       "size_gb": gb(int(p.get("size") or 0))})
-    if r["bitlocker"]:
-        r["findings"].insert(0, f"BitLocker is ON ({', '.join(v['drive'] for v in r['bitlocker'])}). Get the "
+    r["bitlocker"] = bitlocker(blk.get("blockdevices", []))
+    on = [v["drive"] for v in r["bitlocker"] if v["protection"] == "On"]
+    unsure = [v["drive"] for v in r["bitlocker"] if v["protection"] != "On"]
+    if unsure:
+        r["findings"].insert(0, f"Couldn't tell if BitLocker is on ({', '.join(unsure)}). Check by hand, in Windows "
+                                "or with the customer, BEFORE replacing drives, resetting the BIOS/TPM or "
+                                "reinstalling.")
+    if on:
+        r["findings"].insert(0, f"BitLocker is ON ({', '.join(on)}). Get the "
                                 "recovery key (aka.ms/myrecoverykey, or the customer's printout) BEFORE replacing "
                                 "drives, resetting the BIOS/TPM or reinstalling.")
     # battery
@@ -176,7 +195,9 @@ def main(argv=()):
             f.write(f"Drive: {d['model']} {d['size_gb']} GB {d['kind']} {json.dumps(d.get('smart', {}))}\n")
         if r.get("battery"):
             f.write(f"Battery health: {r['battery']['health_pct']}%\n")
-        f.write("BitLocker: " + (", ".join(v["drive"] for v in r["bitlocker"]) or "none found") + "\n")
+        bl = (["ON for " + ", ".join(on)] if on else []) + (
+            [f"couldn't tell for {', '.join(unsure)} (check by hand)"] if unsure else [])
+        f.write("BitLocker: " + ("; ".join(bl) or "none found") + "\n")
         f.write("\nFindings:\n" + "\n".join(" - " + x for x in r["findings"] or ["Nothing alarming."]) + "\n")
     print("\n".join(open(base + ".txt").read().splitlines()))
     print(f"\nSaved {base}.json — take the stick back to Tech Station.")
