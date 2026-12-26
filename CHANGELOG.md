@@ -2,10 +2,25 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.54.2
+## 3.55.1
 - Fixed: **the diagnostics stick said BitLocker was "off" when it couldn't tell.** That happened when Windows gave no answer, on a locked drive, and when a live Linux couldn't see the PC's drive at all. Now it says **couldn't tell: check by hand**, in the report, in Toolkit stick and at the top of the job
 - A drive that's encrypted with the lock paused (or not finished) isn't "off" any more either, because it can lock itself again
 - Reports you already have are read the new way too. To get the new check on your stick, press **Update the kit on the stick**
+
+## 3.55.0
+- **Your own TV channels.** In **TV setup** you can add one for a network, with everything it aired (Cartoon Network, FOX, whatever is in your Kodi library), or for any show. Networks get a number from 20, shows from 40, and they keep it
+- Every channel can be switched off, also Cartoons, Comedy, Movies, Late Night and the ones your biggest shows get by themselves. What's on the other channels doesn't change
+- Dramas are on the channels you add. On the ones that are there by themselves they still aren't. Shockumentaries aren't on any
+
+## 3.54.1
+- Fixed: **a backup could say "Backed up" when the drive had filled up halfway.** Same when the drive switched to read-only or dropped out. Now it says what went wrong, and "Last backup" stays at the last one that really finished
+- **A backup that didn't finish cleans up after itself.** What it had copied stayed behind on the drive, hidden, and could leave too little room for the next one
+- One file that can't be read still doesn't stop the rest. But if your own drive has read errors, it says so, and keeps all your old versions
+- Removing old versions no longer freezes the window
+
+## 3.54.0
+- **The TV speaks English now, also when a file starts with another language.** It took whatever the file calls its default. It skips commentary, and it's the same for channels you watch in Kodi. If there's no English in it you get the original, and on the TV tab the English subtitles that come with it, also if you have them off
+- **TV setup**: pick another language, or whatever the file says. If a file has its tracks mixed up, pick the right one there while it's on, and it's kept for that file. It's the new **Setup** button on the set, holding □ in the guide, O on a keyboard, or **Settings → TV setup**
 
 ## 3.53.2
 - Fixed: **L2 or R2 switched the TV off when it was on the full screen.** They went to the next tab, and the TV goes off when you leave it. On the full screen they do nothing now while the TV is on. OPTIONS or ○ leaves the full screen, and there they switch tabs like everywhere else

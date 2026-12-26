@@ -13,12 +13,14 @@ from contextlib import closing
 from xml.sax.saxutils import escape
 
 import kodi
+import mpvlib
 import sysutil as su
 
 MORNING = 5                       # a TV day starts at this hour, so nothing changes while you watch at night
 CARTOON, FUNNY, SCARY = {"animation", "anime", "cartoon"}, {"comedy", "sitcom"}, {"horror", "thriller", "mystery"}
 FEW_SHOWS, FEW_MOVIES = 2, 6      # fewer than this is no channel
 A_LOT, ALL_DAY = 40, 3            # a show with this many episodes can have a channel of its own. The biggest ones, no more than this many
+NET, SHOW = range(20, 40), range(40, 100)  # the numbers for channels you add yourself
 LONG = 35 * 60                    # longer than this and a show gets one episode at a time, else two
 GUESS = {"episode": 25 * 60, "movie": 100 * 60}  # how long it is, if nobody knows
 SHORTEST = 60
@@ -34,6 +36,7 @@ SHOCK_FOLDER = re.compile(r"/(shock\W*u?m[ea]nt\w*|shock\W+(doc\w*|films?|movies
 SHOCK = re.compile(r"\b(faces of (death(?! 2026)|gore)|traces of death|taboos of death|banned (from tv|in america)|death scenes|true gore|shocking asia)\b", re.I)
 SUBS = (".srt", ".ass", ".ssa", ".sub", ".idx", ".smi", ".vtt")
 SENDER = "techstation"
+SPEAK = "en"                      # the language to hear, until you pick another in TV setup
 # What the buttons do while the TV is on, and only in full screen video. The rest stays the way it is in Kodi
 KEYS = {"up": ("up", "pageup"), "down": ("down", "pagedown"), "off": ("escape", "backspace", "browser_back"), "last": ("tab",)}
 PAD = {"up": ("up", "rightbumper"), "down": ("down", "leftbumper"), "off": ("b",), "last": ("y",), "over": ("x",), "info": ("start",), "": ("back", "guide")}
@@ -52,11 +55,33 @@ def shock(t):
     return t["kind"] == "movie" and any(SHOCK.search(" ".join(re.split(r"[\W_]+", n))) for n in names)
 
 
-def channels(lib):
-    """[(number, name, shows or movies)]. A number never means something else on another day. A show is on one of the first ones only.
-    Dramas aren't on unless there's nothing else: an episode from halfway would tell you too much."""
+def _playable(lib):
     shows = [(s, [e for e in s["episodes"] if e["season"] and plain(e) and not shock(e)]) for s in lib["shows"]]
-    shows = [(s, eps) for s, eps in shows if eps]
+    return [(s, eps) for s, eps in shows if eps]
+
+
+def key(name):
+    return " ".join(name.lower().split())
+
+
+def _networks(shows):
+    """{key: (name, its shows)}"""
+    out = {}
+    for x in shows:
+        for name in x[0].get("networks", ()):
+            out.setdefault(key(name), (name, []))[1].append(x)
+    return out
+
+
+def picks():
+    """What you chose in TV setup. off: numbers of our own channels, and shows that don't get one by themselves. nets, shows: the ones you added.
+    numbers: {"net:hbo": 20}, also of what's off again, so it comes back where it was."""
+    mine = su.conf_get("tv_channels") or {}
+    return {"off": mine.get("off", []), "nets": mine.get("nets", []), "shows": mine.get("shows", []), "numbers": mine.get("numbers", {})}
+
+
+def _own(shows, lib):
+    """(the channels there are by themselves, and {show key: number} of the big shows with one)"""
     cartoons = [x for x in shows if x[0]["genres"] & CARTOON]
     funny = [x for x in shows if x[0]["genres"] & FUNNY and x not in cartoons]
     movies = [m for m in lib["movies"] if plain(m) and not shock(m)]
@@ -67,7 +92,64 @@ def channels(lib):
     out += [(n, name, some) for n, name, some in ((8, "Movies", movies), (9, "Late Night", [m for m in movies if m["genres"] & SCARY]))
             if len(some) >= FEW_MOVIES]
     # (one show that is all of a channel already doesn't need another)
-    return out + [(11 + i, x[0]["title"], [x]) for i, x in enumerate(sorted(big, key=lambda x: x[0]["id"])) if not (out and out[0][2] == [x])]
+    return out, [(11 + i, x[0]["title"], [x]) for i, x in enumerate(sorted(big, key=lambda x: x[0]["id"])) if not (out and out[0][2] == [x])]
+
+
+def channels(lib):
+    """[(number, name, shows or movies)]. A number never means something else on another day. A show is on one of the first ones only.
+    Dramas aren't on those unless there's nothing else: an episode from halfway would tell you too much. On what you add yourself they are."""
+    mine, shows = picks(), _playable(lib)
+    own, big = _own(shows, lib)
+    out = [c for c in own if c[0] not in mine["off"]] + [c for c in big if key(c[1]) not in mine["off"] and key(c[1]) not in mine["shows"]]
+    nets, by_name = _networks(shows), {}
+    for x in shows:
+        by_name.setdefault(key(x[0]["title"]), (x[0]["title"], []))[1].append(x)
+    for kind, some, there in (("net", mine["nets"], nets), ("show", mine["shows"], by_name)):
+        out += [(mine["numbers"][f"{kind}:{k}"], *there[k]) for k in some if k in there and f"{kind}:{k}" in mine["numbers"]]
+    return sorted(out, key=lambda c: c[0])
+
+
+def choices(lib):
+    """For TV setup: {"own", "net", "show": [(key, name, what's in it, its number or None if it's off)]}"""
+    mine, shows = picks(), _playable(lib)
+    own, big = _own(shows, lib)
+    on = {(("net:" if n in NET else "show:") + key(name)): n for n, name, _some in channels(lib) if n > 9}
+    nets = sorted(_networks(shows).items(), key=lambda x: (-len(x[1][1]), x[0]))
+    names = {}
+    for s, eps in shows:
+        names[key(s["title"])] = s["title"], names.get(key(s["title"]), ("", 0))[1] + len(eps)
+    return {"own": [(n, name, f"{len(some)} {'movies' if n in (8, 9) else 'shows'}", None if n in mine["off"] else n) for n, name, some in own],
+            "net": [(k, name, f"{len(some)} show{'s' * (len(some) > 1)}", on.get("net:" + k)) for k, (name, some) in nets],
+            "show": [(k, name, f"{many} episode{'s' * (many > 1)}", on.get("show:" + k)) for k, (name, many) in sorted(names.items(), key=lambda x: kodi.sort_name(x[1][0]))]}
+
+
+def choose(lib, kind, k, on):
+    """A channel on or off. Its number, or None: it's off, or there's no number left for it."""
+    mine = picks()
+    if on and k in mine["off"]:
+        mine["off"].remove(k)
+    if kind == "own":
+        mine["off"] += [k] * (not on)
+    else:
+        some, name = mine["nets" if kind == "net" else "shows"], f"{kind}:{k}"
+        if k in some:
+            some.remove(k)
+        by_itself = kind == "show" and k in [key(c[1]) for c in _own(_playable(lib), lib)[1]]
+        if not on and kind == "show":
+            mine["off"].append(k)  # (or a big one comes back by itself)
+        elif on and not by_itself:
+            taken, room = {n for x, n in mine["numbers"].items() if x != name}, NET if kind == "net" else SHOW
+            if name not in mine["numbers"]:
+                n = next((n for n in room if n not in taken), None)
+                if n is None:  # then the number of one that's off
+                    old = next((x for x in mine["numbers"] if x.startswith(kind + ":") and x.split(":", 1)[1] not in some), None)
+                    if old is None:
+                        return None
+                    n = mine["numbers"].pop(old)
+                mine["numbers"][name] = n
+            some.append(k)
+    su.conf_set("tv_channels", mine)
+    return next((c[3] for c in choices(lib)[kind] if c[0] == k), None)
 
 
 def lengths(lib):
@@ -127,25 +209,34 @@ def _folder():
 
 
 def _day(lib, t):
-    """The plan of that day. Kept once it's made: a new movie, or an episode that turns out longer, would change all that comes after."""
+    """The plan of that day. Kept once it's made: a new movie, or an episode that turns out longer, would change all that comes after. Other
+    channels in TV setup only change those."""
     name, start, end = day_of(t)
+    mine, was = {k: v for k, v in picks().items() if k != "numbers"}, {}
     path = os.path.join(_folder(), name + ".json")
     try:
         with open(path) as f:
-            kept = {int(n): (title, [(float(a), float(b), k, int(i)) for a, b, k, i in row]) for n, (title, row) in json.load(f).items()}
+            told = json.load(f)
+            picked = told.pop("picks", {"off": [], "nets": [], "shows": []})
+            kept = {int(n): (title, [(float(a), float(b), k, int(i)) for a, b, k, i in row]) for n, (title, row) in told.items()}
         off = {(x["kind"], x["id"]) for x in lib["movies"] + [e for s in lib["shows"] for e in s["episodes"]] if shock(x)}
         if kept and not any((k, i) in off for _title, row in kept.values() for _a, _b, k, i in row):  # (made before you put it in that folder)
+            if picked == mine:
+                return kept
+            was = kept
+        elif not kept and picked == mine:  # (you switched them all off)
             return kept
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     new = plan(lib, name, start, end)
+    new.update({n: was[n] for n in new if n in was and was[n][0] == new[n][0]})
     try:
         os.makedirs(_folder(), exist_ok=True)
         for old in os.listdir(_folder()):
             if old[:10] < day_of(t - 86400)[0]:
                 os.remove(os.path.join(_folder(), old))
         with open(path + ".new", "w") as f:
-            json.dump(new, f)
+            json.dump({"picks": mine, **new}, f)
         os.replace(path + ".new", path)
     except OSError as e:
         print("tv guide:", e)
@@ -352,6 +443,19 @@ class Television(Tuner):
         ch = self.channel(self.n)
         self.say(f"{self.n} · {ch['title'] if ch else 'TV'}", called(x, show), (show or x)["poster"])
 
+    def speak(self):
+        """The language you picked in TV setup, if the file has it."""
+        want = su.conf_get("tv_audio", SPEAK)
+        try:
+            r = kodi.ask("Player.GetProperties", playerid=1, properties=["audiostreams", "currentaudiostream"]) if want else {}
+            some = [{"type": "audio", "id": s["index"], "lang": s.get("language"), "title": s.get("name"), "default": s.get("isdefault"), "visual-impaired": s.get("isimpaired")}
+                    for s in r.get("audiostreams") or []]
+            which, _foreign = mpvlib.audio(some, want)
+            if which is not None and which != (r.get("currentaudiostream") or {}).get("index"):
+                kodi.ask("Player.SetAudioStream", playerid=1, stream=which)
+        except kodi.Trouble as e:  # then it's what Kodi picked
+            print("tv, language:", e)
+
     # -------------------------------------------------------- what comes in
     def key(self, what):
         """A button. False switches it off."""
@@ -377,6 +481,7 @@ class Television(Tuner):
                 self.now = self.next
             self.playing, self.late_at, self.quiet_at, self.fails = True, None, None, 0
             kodi.drop_keys()  # it has read them by now
+            self.speak()
             if self.banner:
                 self.banner = False
                 self.show_banner()
