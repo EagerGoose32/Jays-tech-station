@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.6
+- Fixed: **Wi-Fi Hub and Phone Keys could lose all their settings after one failed read**, and Phone Keys made a new PIN, so your phone couldn't connect any more. If their settings can't be read now, they're left alone, and the receiver keeps trying
+- A damaged settings file is kept next to the new one
+- Fixed: what you changed in Wi-Fi Hub while it was swapping adapters was put back when the swap was done
+
 ## 3.56.1
 - Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
 - Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one

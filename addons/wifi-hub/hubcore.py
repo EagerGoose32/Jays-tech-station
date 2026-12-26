@@ -11,6 +11,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -41,27 +42,83 @@ BT_MODE_LABEL = {"onboard": "Onboard Bluetooth only", "usb": "USB adapter Blueto
 
 
 # ---------------------------------------------------------------- config
-def load_config():
+_last = {}  # the settings we last read or saved
+_told = -1e9  # when we last said that saving went wrong
+
+
+def read_config():
+    """The settings. An OSError if the file is there but can't be read, a ValueError if it's damaged. Never save the defaults
+    over it because of the first one."""
+    global _last
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.loads(CONFIG_PATH.read_text()))
-    except (OSError, ValueError):
-        pass
+        got = json.loads(CONFIG_PATH.read_text())
+    except FileNotFoundError:
+        return cfg
+    if not isinstance(got, dict):
+        raise ValueError("not a list of settings")
+    cfg.update(got)
+    _last = dict(cfg)
     return cfg
 
 
+def load_config():
+    """The settings, or what we last knew if they can't be read right now."""
+    try:
+        return read_config()
+    except (OSError, ValueError):
+        return {**DEFAULTS, **_last}
+
+
+def keep_damaged():
+    """Keep a damaged settings file next to the new one."""
+    changed = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(CONFIG_PATH.stat().st_mtime))
+    n = 1
+    while True:
+        kept = CONFIG_PATH.with_name(f"{CONFIG_PATH.name}.damaged-{changed}" + (f"-{n}" if n > 1 else ""))
+        try:
+            os.link(CONFIG_PATH, kept)
+            return kept
+        except FileExistsError:
+            if kept.samefile(CONFIG_PATH):  # kept already, but the save after it didn't work
+                return kept
+            n += 1
+
+
 def save_config(cfg):
+    global _last
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, indent=2))
     os.replace(tmp, CONFIG_PATH)
+    _last = dict(cfg)
 
 
 def update_config(**changes):
-    cfg = load_config()
-    cfg.update(changes)
-    save_config(cfg)
+    """Change some settings. If that can't be saved, the file stays as it is and you get a notification."""
+    kept = None
+    try:
+        try:
+            cfg = read_config()
+        except ValueError:
+            kept, cfg = keep_damaged(), load_config()
+        cfg.update(changes)
+        save_config(cfg)
+    except OSError as e:
+        couldnt_save(e)
+        return {**load_config(), **changes}
+    if kept:
+        log(f"the settings file was damaged. It's kept as {kept.name}")
     return cfg
+
+
+def couldnt_save(e):
+    global _told
+    text = f"Your settings file can't be read or saved right now ({e.strerror or e}). It's left as it was."
+    if time.monotonic() - _told > 300:  # the watcher tries every few seconds
+        _told = time.monotonic()
+        log(text)
+        threading.Thread(target=notify, args=("Wi-Fi Hub couldn't save that", text)).start()  # can take seconds
 
 
 def other_role(role):
@@ -517,10 +574,11 @@ def swap_to(role, remember=True, progress=None):
         if other_known and not other_hosting:
             run(["nmcli", "device", "set", other, "managed", "no"])
 
-        if remember:
-            cfg["preferred"] = role
-        cfg["last_conn"] = conn or cfg.get("last_conn")
-        save_config(cfg)
+        # only what changed here: a swap takes a while, and you may have changed something else meanwhile
+        changes = {"preferred": role} if remember else {}
+        if conn:
+            changes["last_conn"] = conn
+        update_config(**changes)
         return True, f"Now on {ROLE_LABEL[role]} ({target})."
 
 
@@ -676,7 +734,13 @@ def bt_power_on(hci):
 
 def bt_note_off(address, off):
     """Remembers that you switched a radio off (or on again) yourself, so the watcher leaves it that way."""
-    mine = dict(load_config().get("bt_off") or {})
+    try:
+        cfg = read_config()
+    except ValueError:
+        cfg = load_config()
+    except OSError as e:  # saving a list we can't see would forget the other radios
+        return couldnt_save(e)
+    mine = dict(cfg.get("bt_off") or {})
     if off:
         mine[address] = time.time()
     elif mine.pop(address, None) is None:

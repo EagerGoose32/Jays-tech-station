@@ -144,7 +144,8 @@ class Radios(unittest.TestCase):
                       "onboard": {"hci": "hci2", "rfkill": 2, "soft": False, "hard": False}}
         self.on, self.cmds, self.works, self.told = {"hci0": True, "hci2": True}, [], True, []
         self.devices = [{"adapter": "hci0", "name": "Wireless Controller", "paired": True, "connected": True}]
-        for name, fake in (("load_config", lambda: dict(self.cfg)), ("update_config", lambda **kw: self.cfg.update(kw)),
+        for name, fake in (("load_config", lambda: dict(self.cfg)), ("read_config", lambda: dict(self.cfg)),
+                           ("update_config", lambda **kw: self.cfg.update(kw)),
                            ("bt_detect", lambda cfg=None: self.radio), ("bluez_info", self.info), ("run", self.run_),
                            ("log", lambda m: self.told.append(m)), ("notify", lambda t, _b: self.told.append(t))):
             p = mock.patch.object(hub, name, fake)
