@@ -1,8 +1,11 @@
 """The shuffle options: which songs, how many, and what comes up more often. Kept as you change them."""
 from gi.repository import Gtk
 
+import fooyin
 import mix
+import players
 import ratings
+import sysutil as su
 import ui
 
 
@@ -30,12 +33,22 @@ class ShuffleOptions:
                     "short, so whole albums can be a few more."), self.often, self.never,
                     ui.setting_row("Mix up the artists", self.spread, "Not the same one twice in a row. Goes by the folders in your music folder.")):
             area.add(row)
+        if fooyin.able():
+            kinds = (("tracks", "By song"), ("albums", "By album"), ("random", "Random"))
+            area.add(Gtk.Separator())
+            area.add(ui.setting_row("The shuffle button in Fooyin", ui.combo(kinds, players.kind(), self._kind), "Random picks any song every time, "
+                                    "so one can come back soon."))
         note = ui.label("“Shuffle these” puts a new list on in your music player. The hearts and stars only count for songs that are files on this "
                         "PC. The shuffle button next to the song is your player's own: it mixes what's on now.", "dim", "small", wrap=True)
         note.set_max_width_chars(58)
         area.add(note)
         d.show_all()
         self._fit()
+
+    @staticmethod
+    def _kind(kind):
+        su.conf_set("shuffle_kind", kind)
+        su.background(lambda: fooyin.switch_kind(kind))
 
     def _fit(self):
         """Only the rows that do something for what you picked."""

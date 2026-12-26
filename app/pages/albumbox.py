@@ -231,20 +231,20 @@ class AlbumBox:
 
     # ------------------------------------------------------------ playing one
     def play(self, a, ask=False):
-        self._put_on(lambda: al.songs(a["path"]), a["name"], f"{a['name']} isn't there any more.", ask)
+        self._put_on(lambda _app: al.songs(a["path"]), a["name"], f"{a['name']} isn't there any more.", ask)
 
     def shuffle(self):
         """Songs your own way (mix.py), in the order they were drawn."""
-        def songs():
+        def songs(app):
             files = mix.make(al.folder())
-            if files:
-                pl.in_order()  # or your player would shuffle them once more
+            if files and app:
+                pl.in_order(app)  # or your player would shuffle them once more
             return files
         self._put_on(songs, "a shuffle", "No songs like that. Try other shuffle options, or check that your music drive is plugged in.",
-                     then=lambda: GLib.timeout_add(4000, lambda: (su.background(pl.in_order), False)[1]))  # one that had to start first
+                     then=lambda app: GLib.timeout_add(4000, lambda: (su.background(lambda: pl.in_order(app)), False)[1]))  # one that had to start first
 
-    def _put_on(self, find, name, none, ask=False, then=lambda: None):
-        """find(): the files, off the GTK thread. none: what to say if there aren't any."""
+    def _put_on(self, find, name, none, ask=False, then=lambda _app: None):
+        """find(which player): the files, off the GTK thread. none: what to say if there aren't any."""
         all_ = al.apps()
         info = None if ask else al.chosen(all_)
         if info is None and not su.FAKE:
@@ -274,8 +274,9 @@ class AlbumBox:
             if why:
                 return self.app.say(why)
             self.played()
-            then()
-        su.background(find, done)
+            then(app)
+        app = info.get_id() if info else ""
+        su.background(lambda: find(app), done)
 
     def shuffle_options(self):
         if ShuffleOptions(self.app.win).run():

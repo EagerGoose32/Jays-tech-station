@@ -247,6 +247,10 @@ class Glide:
     def _draw(self, _w, cr):
         if self.at is None:
             return False
+        x, y, w, h, _r = self._box()
+        seen, m = Gdk.cairo_get_clip_rectangle(cr), ui.px(GLOW) + LINE
+        if not seen[0] or seen[1].x >= x + w + m or seen[1].y >= y + h + m or seen[1].x + seen[1].width <= x - m or seen[1].y + seen[1].height <= y - m:
+            return False  # something else on the page changed, and the ring isn't there
         sc = self.w and self.w.get_ancestor(Gtk.ScrolledWindow)
         if sc and self.t0 is None:  # scrolled half out of sight: so is the ring
             at = sc.translate_coordinates(self.over, 0, 0)

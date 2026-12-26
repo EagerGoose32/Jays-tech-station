@@ -268,12 +268,25 @@ def is_fooyin(info):
     return "fooyin" in (info.get_id() or "").lower()
 
 
+def as_list(files):
+    """A playlist file with these songs. Returns where it is. There's only ever one."""
+    path = os.path.join(GLib.get_user_cache_dir(), "jays-tech-station", "Tech Station.m3u8")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fine = [f for f in files if not re.search("[\n\r\ud800-\udfff]", f)]  # (names a list can't hold)
+    su.write_private(path, "\n".join(["#EXTM3U", *fine, ""]))
+    return path
+
+
 def play(info, files, context=None):
     """The whole album, from the first song. "" or what went wrong."""
     if su.FAKE:
         return ""
     try:
+        if is_fooyin(info):  # it sorts loose files by their name, and leaves a list the way it is
+            files = [as_list(files)]
         info.launch([Gio.File.new_for_path(f) for f in files], context)
+    except OSError as e:
+        return f"Couldn't write the list for {info.get_display_name()}: {e.strerror}"
     except GLib.Error as e:
         return f"Couldn't open {info.get_display_name()}: {e.message}"
     return ""
