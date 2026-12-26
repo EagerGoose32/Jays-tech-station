@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.55.0
+- **Your own TV channels.** In **TV setup** you can add one for a network, with everything it aired (Cartoon Network, FOX, whatever is in your Kodi library), or for any show. Networks get a number from 20, shows from 40, and they keep it
+- Every channel can be switched off, also Cartoons, Comedy, Movies, Late Night and the ones your biggest shows get by themselves. What's on the other channels doesn't change
+- Dramas are on the channels you add. On the ones that are there by themselves they still aren't. Shockumentaries aren't on any
+
 ## 3.54.0
 - **The TV speaks English now, also when a file starts with another language.** It took whatever the file calls its default. It skips commentary, and it's the same for channels you watch in Kodi. If there's no English in it you get the original, and on the TV tab the English subtitles that come with it, also if you have them off
 - **TV setup**: pick another language, or whatever the file says. If a file has its tracks mixed up, pick the right one there while it's on, and it's kept for that file. It's the new **Setup** button on the set, holding □ in the guide, O on a keyboard, or **Settings → TV setup**

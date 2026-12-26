@@ -206,6 +206,45 @@ class Set(V.Home):
         s.subs.set_active(False)
         self.assertEqual((p.cc, self.store["tv_subtitles"], mpv.did[-1]), (False, False, ("subs", False)))
 
+    def test_channels_in_setup(self):
+        from pages import tvsetup
+        p = self.p
+        self.lib["shows"][0]["networks"] = ["FOX"]
+        p.lib = self.lib
+        self.on()
+        s = tvsetup.TvSetup(None, p)
+        self.addCleanup(s.d.destroy)
+        said = lambda k: s.rows[k][0].get_children()[0].get_children()[1].get_text()  # noqa: E731
+        self.assertEqual((said(("net", "fox")), said(("show", "hill"))), ("1 show", "60 episodes · channel 11"))
+        s.rows["net", "fox"][1].set_active(True)
+        self.assertEqual((said(("net", "fox")), [c["id"] for c in tv.guide(self.lib)][-1]), ("1 show · channel 20", 20))
+        s._find("HIL")
+        self.assertEqual([k for (kind, k), r in s.rows.items() if kind == "show" and r[0].get_visible()], ["hill"])
+        with mock.patch.object(tv, "choose", lambda *_a: None):
+            s.rows["show", "mob"][1].set_active(True)
+        self.assertEqual((s.rows["show", "mob"][1].get_active(), said(("show", "mob"))), (False, tvsetup.NO_ROOM))
+        s.rows["own", 4][1].set_active(False)
+        self.assertEqual(p.n, 4)
+        p.rechannel()                                  # the one you were on is gone
+        self.assertEqual(p.n, 5)
+        for (kind, _k), r in s.rows.items():
+            r[1].set_active(False)
+        p.rechannel()
+        self.assertEqual((p.mode, p.wrong), ("blue", self.m.NONE_ON))
+        s.rows["net", "fox"][1].set_active(True)
+        p.rechannel()
+        self.plays()
+        self.assertEqual(p.n, 20)
+
+    def test_the_controller_starts_at_the_top(self):
+        import padnav
+        from pages import tvsetup
+        self.p.lib = self.lib
+        s, nav = tvsetup.TvSetup(None, self.p), padnav.Nav(None)
+        self.addCleanup(s.d.destroy)
+        close = s.d.get_widget_for_response(Gtk.ResponseType.CANCEL)
+        self.assertIs(nav._start(s.d, {close: (0, 500, 9, 9), s.speak: (0, 0, 9, 9)}), s.speak)
+
     def test_the_ways_into_setup(self):
         p, opened = self.p, []
         with mock.patch.object(self.m.tvsetup, "TvSetup", lambda _win, page: opened.append(page) or mock.Mock()):
