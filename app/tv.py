@@ -18,6 +18,8 @@ import sysutil as su
 
 MORNING = 5                       # a TV day starts at this hour, so nothing changes while you watch at night
 CARTOON, FUNNY, SCARY = {"animation", "anime", "cartoon"}, {"comedy", "sitcom"}, {"horror", "thriller", "mystery"}
+HEAVY = {"drama", "crime"}
+OURS = 2                          # one more whenever there's another channel by itself, so it's there today already
 FEW_SHOWS, FEW_MOVIES = 2, 6      # fewer than this is no channel
 A_LOT, ALL_DAY = 40, 3            # a show with this many episodes can have a channel of its own. The biggest ones, no more than this many
 NET, SHOW = range(20, 40), range(40, 100)  # the numbers for channels you add yourself
@@ -88,6 +90,9 @@ def _own(shows, lib):
     out = [(n, name, some) for n, name, some in ((4, "Cartoons", cartoons), (5, "Comedy", funny)) if len(some) >= FEW_SHOWS]
     if not out and shows:
         out = [(3, "Shows", shows)]
+    heavy = [x for x in shows if x[0]["genres"] & HEAVY and x not in cartoons and x not in funny]
+    if len(heavy) >= FEW_SHOWS and heavy != shows:
+        out.append((6, "Drama", heavy))
     big = sorted((x for x in (cartoons + funny or shows) if len(x[1]) >= A_LOT), key=lambda x: (-len(x[1]), x[0]["id"]))[:ALL_DAY]
     out += [(n, name, some) for n, name, some in ((8, "Movies", movies), (9, "Late Night", [m for m in movies if m["genres"] & SCARY]))
             if len(some) >= FEW_MOVIES]
@@ -97,7 +102,7 @@ def _own(shows, lib):
 
 def channels(lib):
     """[(number, name, shows or movies)]. A number never means something else on another day. A show is on one of the first ones only.
-    Dramas aren't on those unless there's nothing else: an episode from halfway would tell you too much. On what you add yourself they are."""
+    Dramas have their own one, so you only land halfway in those if you go there. And they're on what you add yourself."""
     mine, shows = picks(), _playable(lib)
     own, big = _own(shows, lib)
     out = [c for c in own if c[0] not in mine["off"]] + [c for c in big if key(c[1]) not in mine["off"] and key(c[1]) not in mine["shows"]]
@@ -212,12 +217,12 @@ def _day(lib, t):
     """The plan of that day. Kept once it's made: a new movie, or an episode that turns out longer, would change all that comes after. Other
     channels in TV setup only change those."""
     name, start, end = day_of(t)
-    mine, was = {k: v for k, v in picks().items() if k != "numbers"}, {}
+    mine, was = {"ours": OURS, **{k: v for k, v in picks().items() if k != "numbers"}}, {}
     path = os.path.join(_folder(), name + ".json")
     try:
         with open(path) as f:
             told = json.load(f)
-            picked = told.pop("picks", {"off": [], "nets": [], "shows": []})
+            picked = told.pop("picks", None)
             kept = {int(n): (title, [(float(a), float(b), k, int(i)) for a, b, k, i in row]) for n, (title, row) in told.items()}
         off = {(x["kind"], x["id"]) for x in lib["movies"] + [e for s in lib["shows"] for e in s["episodes"]] if shock(x)}
         if kept and not any((k, i) in off for _title, row in kept.values() for _a, _b, k, i in row):  # (made before you put it in that folder)
