@@ -13,6 +13,7 @@ from contextlib import closing
 from xml.sax.saxutils import escape
 
 import kodi
+import mpvlib
 import sysutil as su
 
 MORNING = 5                       # a TV day starts at this hour, so nothing changes while you watch at night
@@ -34,6 +35,7 @@ SHOCK_FOLDER = re.compile(r"/(shock\W*u?m[ea]nt\w*|shock\W+(doc\w*|films?|movies
 SHOCK = re.compile(r"\b(faces of (death(?! 2026)|gore)|traces of death|taboos of death|banned (from tv|in america)|death scenes|true gore|shocking asia)\b", re.I)
 SUBS = (".srt", ".ass", ".ssa", ".sub", ".idx", ".smi", ".vtt")
 SENDER = "techstation"
+SPEAK = "en"                      # the language to hear, until you pick another in TV setup
 # What the buttons do while the TV is on, and only in full screen video. The rest stays the way it is in Kodi
 KEYS = {"up": ("up", "pageup"), "down": ("down", "pagedown"), "off": ("escape", "backspace", "browser_back"), "last": ("tab",)}
 PAD = {"up": ("up", "rightbumper"), "down": ("down", "leftbumper"), "off": ("b",), "last": ("y",), "over": ("x",), "info": ("start",), "": ("back", "guide")}
@@ -352,6 +354,19 @@ class Television(Tuner):
         ch = self.channel(self.n)
         self.say(f"{self.n} · {ch['title'] if ch else 'TV'}", called(x, show), (show or x)["poster"])
 
+    def speak(self):
+        """The language you picked in TV setup, if the file has it."""
+        want = su.conf_get("tv_audio", SPEAK)
+        try:
+            r = kodi.ask("Player.GetProperties", playerid=1, properties=["audiostreams", "currentaudiostream"]) if want else {}
+            some = [{"type": "audio", "id": s["index"], "lang": s.get("language"), "title": s.get("name"), "default": s.get("isdefault"), "visual-impaired": s.get("isimpaired")}
+                    for s in r.get("audiostreams") or []]
+            which, _foreign = mpvlib.audio(some, want)
+            if which is not None and which != (r.get("currentaudiostream") or {}).get("index"):
+                kodi.ask("Player.SetAudioStream", playerid=1, stream=which)
+        except kodi.Trouble as e:  # then it's what Kodi picked
+            print("tv, language:", e)
+
     # -------------------------------------------------------- what comes in
     def key(self, what):
         """A button. False switches it off."""
@@ -377,6 +392,7 @@ class Television(Tuner):
                 self.now = self.next
             self.playing, self.late_at, self.quiet_at, self.fails = True, None, None, 0
             kodi.drop_keys()  # it has read them by now
+            self.speak()
             if self.banner:
                 self.banner = False
                 self.show_banner()

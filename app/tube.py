@@ -271,6 +271,7 @@ class Shape:
         for i, k in enumerate(("up", "down", "louder", "softer", "power")):
             self.keys[k] = (right - (i + 1) * size * 2.1 - (i > 1) * size * 1.2 - (i > 3) * size * 1.2, row, size * 1.7, size)
         self.keys["subs"] = (x + wide * 0.07, row, size * 1.7, size)
+        self.keys["setup"] = (x + wide * 0.07 + size * 4.2, row, size * 1.7, size)
 
     def key_at(self, x, y):
         """The button there, or "tube", or ""."""
@@ -369,6 +370,14 @@ def draw_set(cr, s):
                 cr.move_to(cx - q * r, cy + q * dy)
                 cr.line_to(cx + q * r, cy + q * dy)
             cr.stroke()
+        elif k == "setup":  # two sliders
+            for dy, dx in ((-0.55, -0.6), (0.55, 0.6)):
+                cr.move_to(cx - q * 1.6, cy + q * dy)
+                cr.line_to(cx + q * 1.6, cy + q * dy)
+                cr.stroke()
+                cr.new_sub_path()
+                cr.arc(cx + q * dx, cy + q * dy, q * 0.42, 0, 7)
+                cr.fill()
         else:
             cr.move_to(cx - q, cy)
             cr.line_to(cx + q, cy)
@@ -379,7 +388,7 @@ def draw_set(cr, s):
     font(cr, max(7, h * 0.0165), SANS, False)
     cr.set_source_rgb(0.5, 0.5, 0.53)
     for text, (a, b, kw, _kh), (a2, *_rest) in (("CHANNEL", s.keys["down"], s.keys["up"]), ("VOLUME", s.keys["softer"], s.keys["louder"]),
-                                                       ("SUBTITLES", s.keys["subs"], s.keys["subs"])):
+                                                       ("SUBTITLES", s.keys["subs"], s.keys["subs"]), ("SETUP", s.keys["setup"], s.keys["setup"])):
         cr.move_to((a + a2 + kw) / 2 - cr.text_extents(text).x_advance / 2, b - h * 0.008)
         cr.show_text(text)
     # the cable box

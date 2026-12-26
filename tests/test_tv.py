@@ -169,7 +169,7 @@ class Watching(Home):
     def setUp(self):
         super().setUp()
         K.library(self.top, K.MOVIES, [])
-        self.asked, self.active, self.bad = [], [], set()
+        self.asked, self.active, self.bad, self.sound = [], [], set(), {}
         for obj, name, new in ((kodi, "ask", self.ask), (tv, "link", lambda x, s: x["file"]), (tv, "ready", lambda x: x["id"] not in self.bad), (time, "time", lambda: NOON)):
             p = mock.patch.object(obj, name, new)
             p.start()
@@ -179,7 +179,7 @@ class Watching(Home):
 
     def ask(self, method, _wait=5, **params):
         self.asked.append((method, params))
-        return self.active if method == "Player.GetActivePlayers" else "OK"
+        return self.active if method == "Player.GetActivePlayers" else self.sound if method == "Player.GetProperties" else "OK"
 
     def hears(self, what, **data):
         return self.box.heard({"method": what, "params": {"sender": tv.SENDER if what.startswith("Other.") else "xbmc", "data": data}})
@@ -203,6 +203,22 @@ class Watching(Home):
         self.hears("Player.OnStop", end=True)
         self.hears("Player.OnAVStart")
         self.assertEqual((self.box.now[1], self.box.quiet_at, len(self.opened())), (ch["i"] + 1, None, 1))
+
+    def test_your_language(self):
+        def switched():
+            self.asked.clear()
+            self.hears("Player.OnAVStart")
+            return [p["stream"] for m, p in self.asked if m == "Player.SetAudioStream"]
+        spanish, english = {"index": 0, "language": "spa", "name": "", "isdefault": True}, {"index": 1, "language": "eng", "name": "Stereo", "isdefault": False}
+        self.sound = {"audiostreams": [spanish, english], "currentaudiostream": spanish}
+        self.assertEqual(switched(), [1])
+        self.sound["currentaudiostream"] = english
+        self.assertEqual(switched(), [])
+        with mock.patch.object(su, "conf_get", lambda k, d=None: "" if k == "tv_audio" else d):
+            self.sound["currentaudiostream"] = spanish
+            self.assertEqual(switched(), [])
+        self.sound = {"audiostreams": [], "currentaudiostream": {}}
+        self.assertEqual(switched(), [])
 
     def test_flipping(self):
         self.hears("Player.OnAVStart")
