@@ -105,6 +105,11 @@ def _seconds(text):
     return int(text) if text and str(text).isdigit() else 0
 
 
+def _networks(text):
+    """Who aired it, the way Kodi writes it. Only shows: for a movie Kodi has the film studios there."""
+    return [n for n in dict.fromkeys(" ".join(n.split()) for n in (text or "").split(" / ")) if n]
+
+
 def _genres(text):
     return {g.strip().lower() for g in (text or "").split("/") if g.strip()}
 
@@ -154,10 +159,10 @@ def _shows(c):
         e.update(show=r["idShow"], season=r["season"] or 0, episode=r["episode"] or 0)
         episodes.setdefault(r["idShow"], []).append(e)
     out = []
-    for r in c.execute("SELECT idShow AS id, c00 AS title, c08 AS genre FROM tvshow_view"):
+    for r in c.execute("SELECT idShow AS id, c00 AS title, c08 AS genre, c14 AS studio FROM tvshow_view"):
         mine = sorted(episodes.get(r["id"], []), key=lambda e: (e["season"], e["episode"], e["id"]))
         if mine:
-            out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "genres": _genres(r["genre"]), "episodes": mine, "next": up_next(mine),
+            out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "genres": _genres(r["genre"]), "networks": _networks(r["studio"]), "episodes": mine, "next": up_next(mine),
                         "last": max(e["last"] for e in mine), "added": max(e["added"] for e in mine)})
     return out
 

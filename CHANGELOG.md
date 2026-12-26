@@ -2,11 +2,16 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.54.2
+## 3.55.1
 - Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
 - Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one
 - Fixed: **New customer added the same person again on every save**
 - What you're typing in a job is also saved when you open another one or quit. If saving doesn't work, the job stays open and says why
+
+## 3.55.0
+- **Your own TV channels.** In **TV setup** you can add one for a network, with everything it aired (Cartoon Network, FOX, whatever is in your Kodi library), or for any show. Networks get a number from 20, shows from 40, and they keep it
+- Every channel can be switched off, also Cartoons, Comedy, Movies, Late Night and the ones your biggest shows get by themselves. What's on the other channels doesn't change
+- Dramas are on the channels you add. On the ones that are there by themselves they still aren't. Shockumentaries aren't on any
 
 ## 3.54.1
 - Fixed: **a backup could say "Backed up" when the drive had filled up halfway.** Same when the drive switched to read-only or dropped out. Now it says what went wrong, and "Last backup" stays at the last one that really finished

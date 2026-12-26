@@ -1,5 +1,7 @@
 """python3 -m unittest discover tests   (the TV channels: what's on when, and the buttons, with a pretend Kodi. The tiles need a screen)"""
+import copy
 import datetime as dt
+import json
 import os
 import shutil
 import sqlite3
@@ -22,10 +24,10 @@ import tv  # noqa: E402
 NOON = dt.datetime(2026, 12, 26, 12).timestamp()
 
 
-def show(i, title, genre, n, folder="/nowhere", long=1300):
+def show(i, title, genre, n, folder="/nowhere", long=1300, networks=()):
     eps = [{"kind": "episode", "id": i * 1000 + k, "show": i, "season": 1, "episode": k, "title": f"Part {k}", "file": f"{folder}/{i}-{k}.mkv", "plays": 0,
             "last": "", "at": 0, "of": 0, "added": "", "long": long} for k in range(1, n + 1)]
-    return {"kind": "show", "id": i, "title": title, "genres": {genre} if genre else set(), "episodes": eps, "next": eps[0], "last": "", "added": "", "poster": ""}
+    return {"kind": "show", "id": i, "title": title, "genres": {genre} if genre else set(), "networks": list(networks), "episodes": eps, "next": eps[0], "last": "", "added": "", "poster": ""}
 
 
 def movie(i, genre="", file=None):
@@ -58,6 +60,74 @@ class Guide(Home):
         self.assertEqual(names(library(shows=[show(5, "Mob", "drama", 86)], movies=[])), [(3, "Shows")])  # the same thing twice is no use
         self.assertEqual(names(library(shows=[], movies=[movie(i, file=f"/x/{i}.iso") for i in range(9)])), [])
         self.assertFalse(any(tv.plain({"file": f}) for f in ("smb://nas/x.mkv", "/m/VIDEO_TS/VTS_01_1.VOB", "stack:///a.avi , /b.avi", "/m/x.ISO")))
+
+    def test_your_own_channels(self):
+        store = {}
+        for name, new in (("conf_get", lambda k, d=None: copy.deepcopy(store.get(k, d))), ("conf_set", store.__setitem__)):
+            p = mock.patch.object(su, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        lib = library(shows=[show(1, "Hill", "animation", 60, networks=["FOX"]), show(2, "Toon", "animation", 5, networks=["Cartoon Network", "Adult Swim"]),
+                             show(3, "Bench", "comedy", 9, networks=["fox"]), show(4, "Sofa", "comedy", 9), show(5, "Mob", "drama", 86, networks=["HBO"])])
+        on = lambda: [(c["id"], c["title"]) for c in tv.guide(lib, NOON)]  # noqa: E731
+        first, was = [(4, "Cartoons"), (5, "Comedy"), (8, "Movies"), (9, "Late Night"), (11, "Hill")], {c["id"]: c["row"] for c in tv.guide(lib, NOON)}
+        self.assertEqual(on(), first)
+        some = tv.choices(lib)
+        self.assertEqual([x[1:] for x in some["net"]], [("FOX", "2 shows", None), ("Adult Swim", "1 show", None), ("Cartoon Network", "1 show", None), ("HBO", "1 show", None)])
+        self.assertEqual([(x[0], x[3]) for x in some["show"]], [("bench", None), ("hill", 11), ("mob", None), ("sofa", None), ("toon", None)])
+        self.assertEqual([x[3] for x in some["own"]], [4, 5, 8, 9])
+
+        self.assertEqual((tv.choose(lib, "net", "hbo", True), tv.choose(lib, "net", "fox", True), tv.choose(lib, "show", "sofa", True)), (20, 21, 40))
+        self.assertEqual(on(), first + [(20, "HBO"), (21, "FOX"), (40, "Sofa")])  # a drama too: you asked for it
+        now = {c["id"]: c["row"] for c in tv.guide(lib, NOON)}
+        self.assertEqual({n: now[n] for n in was}, was)                          # the rest of today stays
+        self.assertEqual({s["title"] for *_x, s in now[21]}, {"Hill", "Bench"})
+        self.assertEqual({s["title"] for *_x, s in now[40]}, {"Sofa"})
+
+        self.assertIsNone(tv.choose(lib, "net", "hbo", False))
+        self.assertEqual(tv.choose(lib, "net", "adult swim", True), 22)          # not the number of HBO
+        self.assertEqual(tv.choose(lib, "net", "hbo", True), 20)                 # which has it again
+        self.assertIsNone(tv.choose(lib, "show", "hill", False))                 # one that's there by itself
+        self.assertIsNone(tv.choose(lib, "own", 5, False))
+        self.assertEqual([n for n, _t in on()], [4, 8, 9, 20, 21, 22, 40])
+        self.assertEqual((tv.choose(lib, "show", "hill", True), tv.choose(lib, "own", 5, True)), (11, 5))
+        self.assertEqual({c["id"]: c["row"] for c in tv.guide(lib, NOON)}[5], was[5])
+
+        gone = {**lib, "shows": [s for s in lib["shows"] if s["title"] not in ("Sofa", "Mob")]}  # not in Kodi any more
+        self.assertFalse({20, 40} & {n for n, _name, _some in tv.channels(gone)})
+        for f in ("/m/Mondo/a.mkv",):
+            bad = library(shows=[show(1, "Real", "", 3, networks=["X"])])
+            for e in bad["shows"][0]["episodes"]:
+                e["file"] = f
+            self.assertEqual((tv.choices(bad)["net"], tv.choices(bad)["show"]), ([], []))
+
+        for n in (4, 5, 8, 9):
+            tv.choose(lib, "own", n, False)
+        for kind, k in (("net", "hbo"), ("net", "fox"), ("net", "adult swim"), ("show", "sofa"), ("show", "hill")):
+            tv.choose(lib, kind, k, False)
+        self.assertEqual((on(), on()), ([], []))
+
+    def test_no_numbers_left(self):
+        store = {}
+        with mock.patch.object(su, "conf_get", lambda k, d=None: copy.deepcopy(store.get(k, d))), mock.patch.object(su, "conf_set", store.__setitem__):
+            lib = library(shows=[show(1, "All", "", 3, networks=[f"N{i:02}" for i in range(22)])])
+            self.assertEqual([tv.choose(lib, "net", f"n{i:02}", True) for i in range(21)], [*range(20, 40), None])
+            tv.choose(lib, "net", "n05", False)
+            self.assertEqual((tv.choose(lib, "net", "n20", True), tv.choose(lib, "net", "n05", True)), (25, None))
+            self.assertEqual(len({n for n, *_x in tv.channels(lib)}), len(tv.channels(lib)))
+
+    def test_a_plan_from_before(self):
+        """Made by a version that didn't have your own channels: it's kept."""
+        lib = library()
+        was = tv.guide(lib, NOON)[0]["row"]
+        path = os.path.join(tv._folder(), "2026-12-26.json")
+        with open(path) as f:
+            old = json.load(f)
+        del old["picks"], old["5"]
+        with open(path, "w") as f:
+            json.dump(old, f)
+        self.assertEqual([c["id"] for c in tv.guide(lib, NOON)], [4, 8, 9, 11])
+        self.assertEqual(tv.guide(lib, NOON)[0]["row"], was)
 
     def test_a_day(self):
         name, start, end = tv.day_of(NOON)

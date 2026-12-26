@@ -33,6 +33,7 @@ SLEEP = (0, 30, 60, 90)      # minutes
 LAST_MINUTE = 60
 KEPT = 300                   # so many files can have a sound track you picked yourself
 WARN = "STILL WATCHING? PRESS ANY BUTTON"
+NONE_ON = "All channels are off. Switch some on in Setup."
 SURE = 3                     # seconds in which a second ○ switches it off
 
 
@@ -123,7 +124,7 @@ class TvPage(ui.Page):
             return self._nothing("One thing is missing. In a terminal: sudo apt install libmpv2")
         nums = [c["id"] for c in tv.guide(self.lib)]
         if not nums:
-            return self._nothing("There are no channels yet. They're made of the shows and movies in your Kodi library.")
+            return self._nothing(NONE_ON if self.lib and tv.picks()["off"] else "There are no channels yet. They're made of the shows and movies in your Kodi library.")
         if self.n not in nums:
             self.n = nums[0]
         self.tune(self.n)
@@ -416,7 +417,19 @@ class TvPage(ui.Page):
         """TV setup. What's on goes on behind it, so you hear what you change."""
         self.pressed, self.guide = time.monotonic(), None
         self._redraw()
-        GLib.idle_add(lambda: (tvsetup.TvSetup(self.app.win, self).run(), False)[1])  # (it only returns once you close it)
+        GLib.idle_add(lambda: (tvsetup.TvSetup(self.app.win, self).run(), self.rechannel(), False)[-1])  # (it only returns once you close it)
+
+    def rechannel(self):
+        """You're back from TV setup, maybe with other channels."""
+        if not self.on or not self.lib:
+            return
+        nums = [c["id"] for c in tv.guide(self.lib)]
+        if not nums:
+            self._nothing(NONE_ON)
+        elif self.n not in nums:
+            self.tune(nums[0])
+        elif self.mode == "blue":
+            self.tune(self.n)
 
     def speak(self, want):
         """The language to hear, from now on."""
