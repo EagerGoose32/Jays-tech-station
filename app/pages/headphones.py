@@ -787,7 +787,13 @@ class HeadphonesPage(ui.Page):
         self.searching = None
         if not self.d.get("Connected"):
             self.searching = adapter = bt.adapter_of(self.path)
-            su.background(lambda: bt.search(adapter, True), lambda r: isinstance(r, Exception) and self._say(bt.explain(r)))
+
+            def started(r):
+                if not self.finding:  # stopped before it had even started, so that "stop" may have come too early
+                    su.background(lambda: bt.search(adapter, False))
+                elif isinstance(r, Exception):
+                    self._say(bt.explain(r))
+            su.background(lambda: bt.search(adapter, True), started)
         self.finding = GLib.timeout_add(1000, self._listen)
 
     def _stop_finding(self):

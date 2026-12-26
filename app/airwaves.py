@@ -2,6 +2,7 @@
 import os
 import re
 
+import btdev as bt
 import sysutil as su
 
 ENGLISH = {"LC_ALL": "C.UTF-8", "LANGUAGE": ""}  # so the answers can be read, with ’ and é left alone
@@ -100,6 +101,15 @@ def look():
         n = next((n for n in nets if n["on"]), None)
         on = n and {"name": n["name"], "dbm": None, "signal": n["signal"], "band": " / ".join(n["bands"]), "channel": 0}
     return {"card": card, "on": on, "nets": [n for n in nets if not n["on"] and not (on and on["name"] and n["name"] == on["name"])]}
+
+
+def ears():
+    """Are Bluetooth headphones or a speaker connected? Not on the GTK thread."""
+    try:
+        return any(d.get("Connected") and bt.plays_sound(d) for d in (i.get(bt.DEV) or {} for i in bt.objects().values()))
+    except Exception as e:  # noqa: BLE001  (no Bluetooth here)
+        print("lab headphones:", e)
+        return False
 
 
 def scan(iface):

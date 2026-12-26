@@ -8,7 +8,7 @@ import sysutil as su
 import ui
 
 FEW = 6      # networks, until you ask for all of them
-AGAIN = 60   # seconds between scans while you're looking. More often gets in the way of Bluetooth on the same card
+AGAIN = 60   # seconds between scans while you're looking
 
 
 class AirBox(Gtk.Box):
@@ -47,7 +47,8 @@ class AirBox(Gtk.Box):
         ui.hideable(self)  # until we know there's Wi-Fi
 
     def refresh(self):
-        """Every few seconds while the Lab shows. Only asks what's known already. Now and then it really scans."""
+        """Every few seconds while the Lab shows. Only asks what's known already. Now and then it really scans, but Wi-Fi and Bluetooth
+        are often one card with one antenna, so not behind your back, and never while you listen to something over Bluetooth."""
         if self._looking:
             return
         self._looking = True
@@ -57,9 +58,18 @@ class AirBox(Gtk.Box):
             if isinstance(r, Exception):
                 return print("lab wi-fi:", r)
             self.show_seen(r)
-            if r and r["card"] and not self.scanning and (self._scanned is None or time.monotonic() - self._scanned > AGAIN):
+            if r and r["card"] and not r.get("ears") and self.in_front() and not self.scanning and (self._scanned is None or time.monotonic() - self._scanned > AGAIN):
                 self.scan()
-        su.background(aw.look, done)
+
+        def work():
+            seen = aw.look()
+            return seen and dict(seen, ears=aw.ears())
+        su.background(work, done)
+
+    def in_front(self):
+        """Minimized, or behind something else, the Lab still counts as showing. That's not looking."""
+        top = self.get_toplevel()
+        return isinstance(top, Gtk.Window) and top.is_active()
 
     def scan(self):
         if self.scanning or not (self.seen and self.seen["card"]):
@@ -105,7 +115,9 @@ class AirBox(Gtk.Box):
         nets = self.seen["nets"] if self.seen else []
         n = sum(x["points"] if x["name"] == aw.HIDDEN else 1 for x in nets)
         self.count.set_text(f"{n} other network{'s' if n != 1 else ''} in range, strongest first" if n else "Listening…" if self.scanning else
-                            "Nobody else in range." if self.seen and self.seen["card"] else "")
+                            "Nobody else in range." if self.seen and self.seen["card"] and self._scanned is not None else "")
+        if self.seen and self.seen["card"] and self.seen.get("ears") and not self.scanning:
+            self.count.set_text(" · ".join(x for x in (self.count.get_text(), "scans only when you ask, so your Bluetooth sound doesn't stutter") if x))
         self.count.set_visible(bool(self.count.get_text()))
 
     def _more(self):

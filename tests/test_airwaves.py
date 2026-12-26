@@ -68,6 +68,7 @@ class Box(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.box = AirBox(types.SimpleNamespace(open_page=None))
+        self.box.in_front = lambda: True
 
     def net(self, name, signal=50, **kw):
         return {"name": name, "signal": signal, "bands": ["5"], "points": 1, "open": False, "on": False, **kw}
@@ -114,6 +115,57 @@ class Box(unittest.TestCase):
         self.assertEqual(len(self.jobs), 1)
         self.jobs.pop()[1](OSError("a failed scan"))
         self.assertTrue(self.box.scan_btn.get_sensitive())
+
+    def test_leaves_the_radio_alone(self):
+        """One card for Wi-Fi and Bluetooth: a scan makes your music stutter."""
+        seen = {"card": "in0", "on": None, "nets": []}
+        self.box.in_front = lambda: False        # minimized, with the Lab open
+        self.box.refresh()
+        self.jobs.pop()[1](seen)
+        self.assertEqual(self.jobs, [])
+        self.box.in_front = lambda: True         # headphones on
+        self.box.refresh()
+        self.jobs.pop()[1](dict(seen, ears=True))
+        self.assertEqual(self.jobs, [])
+        self.assertIn("only when you ask", self.box.count.get_text())
+        self.box.scan_btn.clicked()              # but you're the boss
+        self.assertEqual(len(self.jobs), 1)
+        self.jobs.pop()[1](True)
+        self.jobs.pop()[1](seen)                 # headphones off again
+        self.assertNotIn("only when you ask", self.box.count.get_text())
+
+    def test_minimized_isnt_in_front(self):
+        del self.box.in_front
+        self.assertFalse(self.box.in_front())
+
+    def test_knows_when_you_listen_over_bluetooth(self):
+        sink = "0000110b-0000-1000-8000-00805f9b34fb"
+        for d, want in (({"Connected": True, "UUIDs": [sink]}, True), ({"Connected": False, "UUIDs": [sink]}, False),
+                        ({"Connected": True, "Name": "Wireless Controller"}, False)):
+            with mock.patch.object(aw.bt, "objects", lambda d=d: {"/org/bluez/hci0": {}, "/org/bluez/hci0/dev_1": {aw.bt.DEV: d}}):
+                self.assertEqual(aw.ears(), want)
+        with mock.patch.object(aw.bt, "objects", side_effect=OSError("no bluetooth")):
+            self.assertFalse(aw.ears())
+
+
+@unittest.skipUnless(SCREEN, "needs a screen")
+class Searching(unittest.TestCase):
+    def test_a_stop_that_came_too_early_still_counts(self):
+        """Stopping before the search had started left the radio searching until you quit."""
+        from pages import bluetooth, headphones
+        for page, go, stop in ((bluetooth, bluetooth.BluetoothPage.search, "stop_search"), (headphones, headphones.HeadphonesPage._find, "_stop_finding")):
+            jobs, did = [], []
+            me = mock.MagicMock(finding=None, busy={}, _round=0, d={}, searching=None)
+            with mock.patch.object(page.su, "background", lambda work, done=None: jobs.append((work, done))), \
+                    mock.patch.object(page.bt, "search", lambda _r, on: did.append(on)), \
+                    mock.patch.object(page.bt, "adapter_of", lambda p: p), mock.patch.object(page.GLib, "timeout_add", lambda *_a: 7):
+                go(me)
+                work, done = jobs.pop()
+                me.finding = None                # you left the page
+                work()
+                done(None)
+                jobs.pop()[0]()
+                self.assertEqual(did, [True, False], stop)
 
 
 if __name__ == "__main__":
