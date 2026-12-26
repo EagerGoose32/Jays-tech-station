@@ -18,12 +18,13 @@ COVER, BIG = 176, 240  # pixels, and when there's plenty of room
 NONE = 96          # and without a cover: no need for a big empty square
 SHORT, LONG = 56, 130  # the volume slider
 NOTE = 56          # and the drawing when there is none
-SETTLE = 200       # ms: a new song comes as several changes in a row
+SETTLE = 60        # ms: a new song comes as several changes in a row
 GLOW = 0.42        # how strongly the cover shines through the card, at most
 BASE = (31, 24, 27)  # the card without it, the same as .card
 BRIGHTEST = 52     # of 255: any lighter and the small text gets hard to read
 SLICES, GREY = 24, 0.012  # hues we tell apart, and how little color still counts as black and white
-LOOP_SAYS = {"None": "Loop is off", "Playlist": "Loops all of it", "Track": "Loops this song"}
+LOOP_SAYS = {"None": "Loop is off", "Playlist": "Loops all of it", "Album": "Loops this album", "Track": "Loops this song"}
+SHUFFLE_SAYS = {"tracks": "Shuffle is on: by song", "albums": "Shuffle is on: by album", "random": "Shuffle is on: random, so a song can come back soon"}
 MOST = 50e6        # pixels in a cover before we refuse to open it
 
 
@@ -103,7 +104,7 @@ class Cover(Gtk.DrawingArea):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
         self.set_size_request(COVER, COVER)
         self.wants, self.without = COVER, None  # how big it should be, and how big when there's no cover (None: the same)
-        self.full = self.pix = None  # (as big as it can get, and the size it has now)
+        self.full = self.pix = self._ready = None  # (as big as it can get, the size it has now, and that the way the screen wants it)
         self.bare = False            # we looked, and there is none
         self.note = ui.Icon("music", NOTE)
         self.connect("draw", self._draw)
@@ -126,6 +127,7 @@ class Cover(Gtk.DrawingArea):
         px = self.get_size_request()[0] * self.get_scale_factor()
         self.pix = self.full if self.full is None or self.full.get_width() <= px else \
             self.full.scale_simple(px, px, GdkPixbuf.InterpType.HYPER)
+        self._ready = self.pix and Gdk.cairo_surface_create_from_pixbuf(self.pix, 1, None)
         self.queue_draw()
 
     def _draw(self, w, cr):
@@ -143,7 +145,7 @@ class Cover(Gtk.DrawingArea):
             return
         k = a.width / self.pix.get_width()
         cr.scale(k, k)
-        Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
+        cr.set_source_surface(self._ready, 0, 0)
         cr.paint()
 
 
@@ -237,7 +239,7 @@ class PlayerBox:
         for w in (self.artist, self.album):
             ui.hideable(w)
         self.back = self._button("skip-back", "Previous", lambda: self._ask(lambda n: pl.skip(n, False)))
-        self.play = self._button("pause", "Pause", lambda: self._ask(pl.toggle), 24)
+        self.play = self._button("pause", "Pause", self._toggle, 24)
         self.next = self._button("skip-forward", "Next", lambda: self._ask(pl.skip))
         keys = ui.hbox(self.back, self.play, self.next, gap=4)
         self.volume = VolumeRow(sound, pick_here=False) if sound else None
@@ -403,11 +405,7 @@ class PlayerBox:
                 w.set_visible(bool(text))
             for w in (self.title, self.album):  # long ones are cut off
                 w.set_tooltip_text(w.get_text())
-            word = "Pause" if playing else "Play"
-            if self.play.get_tooltip_text() != word:
-                self.play.set_tooltip_text(word)
-                ui.describe(self.play, word)
-                self.play.icon.change("pause" if playing else "play")
+            self._say_play(playing)
             self.play.set_sensitive(p["toggle"])
             self.back.set_sensitive(p["back"])
             self.next.set_sensitive(p["next"])
@@ -429,11 +427,13 @@ class PlayerBox:
     def _modes(self, p):
         """Shuffle and loop, if this player has them."""
         on, how = p["shuffle"], p["loop"]
-        for b, there, lit, words in ((self.shuffle, on is not None, on, "Shuffle is on" if on else "Shuffle is off"),
+        for b, there, lit, words in ((self.shuffle, on is not None, on, SHUFFLE_SAYS.get(p["kind"], "Shuffle is on") if on else
+                                      "Shuffle is off, or on Random: Fooyin doesn't say right away" if p["unsure"] else "Shuffle is off"),
                                      (self.loop, how is not None, how not in (None, "None"), LOOP_SAYS.get(how, ""))):
             b.set_visible(there)
             ctx = b.get_style_context()
             (ctx.add_class if lit else ctx.remove_class)("on")
+            (ctx.add_class if b is self.shuffle and p["unsure"] else ctx.remove_class)("maybe")
             if there and b.get_tooltip_text() != words:
                 b.set_tooltip_text(words)
                 ui.describe(b, words)
@@ -477,15 +477,32 @@ class PlayerBox:
         self.app.say("Covers from the web are on. The Privacy page can turn them off again.")
 
     # ------------------------------------------------------------ the buttons
+    def _say_play(self, playing):
+        word = "Pause" if playing else "Play"
+        if self.play.get_tooltip_text() != word:
+            self.play.set_tooltip_text(word)
+            ui.describe(self.play, word)
+            self.play.icon.change("pause" if playing else "play")
+
+    def _toggle(self):
+        """The button turns over right away, and once the player answers for real. (Space and △ get here too, also when it can't.)"""
+        if self.now and self.now["toggle"]:
+            self._say_play(not self.now["playing"])
+            self._ask(pl.toggle)
+
     def _shuffle(self):
         if self.now and self.now["shuffle"] is not None:
             on = not self.now["shuffle"]
+            self.now.update(shuffle=on, kind=pl.kind() if on and self.now["kind"] else "", unsure=False)
+            self._modes(self.now)  # right away, and once it answers for real
             self._ask(lambda name: pl.shuffle(name, on))
 
     def _loop(self):
         """Off, all of it, this song, and round again."""
         if self.now and self.now["loop"]:
-            how = pl.LOOPS[(pl.LOOPS.index(self.now["loop"]) + 1) % len(pl.LOOPS)]
+            all_ = self.now["loops"]
+            how = self.now["loop"] = all_[(all_.index(self.now["loop"]) + 1) % len(all_)] if self.now["loop"] in all_ else "None"
+            self._modes(self.now)
             self._ask(lambda name: pl.loop(name, how))
 
     def _ask(self, what):

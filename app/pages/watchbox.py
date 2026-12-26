@@ -79,13 +79,10 @@ class Poster(Gtk.Button):
         if self.pix is not None:
             if self._fits is None:  # made smaller once and well, instead of roughly on every draw
                 s = w.get_scale_factor()
-                self._fits = self.pix.scale_simple(a.width * s, a.height * s, GdkPixbuf.InterpType.BILINEAR)
-            k = a.width / self._fits.get_width()
-            cr.save()
-            cr.scale(k, k)
-            Gdk.cairo_set_source_pixbuf(cr, self._fits, 0, 0)
+                small = self.pix.scale_simple(a.width * s, a.height * s, GdkPixbuf.InterpType.BILINEAR)
+                self._fits = Gdk.cairo_surface_create_from_pixbuf(small, s, None)
+            cr.set_source_surface(self._fits, 0, 0)
             cr.paint()
-            cr.restore()
         else:  # no picture: its name, on a card
             Gdk.cairo_set_source_rgba(cr, Gdk.RGBA(0.2, 0.155, 0.17, 1))
             cr.paint()
@@ -698,11 +695,14 @@ class WatchBox:
 def quiet_music():
     """Pause what's playing: two soundtracks at once is no fun. Not on the GTK thread."""
     try:
-        for p in players.everyone():
-            if p["playing"] and OURS not in p["name"].lower():
-                players.toggle(p["name"])
+        some = [p["name"] for p in players.everyone() if p["playing"] and OURS not in p["name"].lower()]
     except GLib.Error as e:
-        print("pause for the movie:", e)
+        return print("pause for the movie:", e)
+    for name in some:  # one that won't doesn't keep the others going
+        try:
+            players.pause(name)
+        except GLib.Error as e:
+            print("pause for the movie:", name, e)
 
 
 def window_of_kodi():

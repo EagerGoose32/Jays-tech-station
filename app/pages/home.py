@@ -66,8 +66,7 @@ class HomePage(ui.Page):
         self._greeting, self._last_hello, self._left = None, None, 0  # (the hello, its part of the day), the one before, when you left
         head = ui.vbox(self.hello, self.say_btn, self.live, gap=3)
         ui.cls(self.body, "lamp").set_spacing(ROOMY[0][0])
-        self.light = Gtk.CssProvider()  # the lamps in the cover's colors, while there's music. Empty: the time of day
-        self.body.get_style_context().add_provider(self.light, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        self.light = ui.Light(self.body)  # in the cover's colors while there's music, or else the time of day
         self._lit = self._cover_colors = self._poster_colors = None
         self.weather = WeatherBox(app)
         self.shelf = Shelf(app, self._rearrange)
@@ -160,7 +159,7 @@ class HomePage(ui.Page):
         colors = (self._poster_colors or self._cover_colors) if su.conf_get("home_glow", True) else None
         if colors != self._lit:
             self._lit = colors
-            self.light.load_from_data(ui.lamps(*colors) if colors else b"")
+            self.light.set(ui.lamps(*colors) if colors else b"")
 
     def _turn(self, to_albums):
         """Turn the music card over: the song on one side, your albums on the other. The keyboard and the controller go along."""
@@ -185,10 +184,7 @@ class HomePage(ui.Page):
         now = time.time()
         self._show_hello()
         self._show_say()  # every time: Home can stay open past midnight
-        ctx, light = self.body.get_style_context(), daily.part()
-        for part in daily.PARTS:
-            if ctx.has_class(part) != (part == light):
-                (ctx.add_class if part == light else ctx.remove_class)(part)
+        self.light.set(part=daily.part())
         self.weather.tick()
         self.watch.look()
         notes, vitals = list(self.app.vitals.notes), self.app.vitals

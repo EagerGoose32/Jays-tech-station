@@ -9,6 +9,7 @@ import urllib.parse
 
 from gi.repository import Gio, GLib
 
+import fooyin
 import privacy
 import sysutil as su
 
@@ -51,16 +52,20 @@ def seconds(v):
 
 def local(url):
     """The file behind file://… on this PC, or ""."""
-    at = urllib.parse.urlsplit(url)
+    try:
+        at = urllib.parse.urlsplit(url)
+    except ValueError:  # not an address at all
+        return ""
     return urllib.parse.unquote(at.path) if at.scheme == "file" and at.netloc in ("", "localhost") else ""
 
 
 def track(meta):
     """{title, artist, album, album_artist, year, length, cover, file} from what a player says about the song. "" or 0 = didn't say."""
     get = meta.get
-    title, url = words(get("xesam:title")), words(get("xesam:url"))
+    title, url = words(get("xesam:title")), get("xesam:url")
+    url = url if isinstance(url, str) else ""  # exactly as it is: a file can have two spaces in its name
     if not title and url:
-        title = os.path.basename(urllib.parse.unquote(urllib.parse.urlsplit(url).path))
+        title = os.path.basename(urllib.parse.unquote(url.split("?")[0].split("#")[0]))
     year = words(get("xesam:contentCreated"))[:4]
     return {"title": title, "artist": words(get("xesam:artist")), "album": words(get("xesam:album")),
             "album_artist": words(get("xesam:albumArtist")), "year": year if year.isdigit() and year != "0000" else "",
@@ -85,10 +90,11 @@ def player(name, props, app, now=None):
             "read": time.time() if now is None else now, "rate": rate if isinstance(rate, float) and rate > 0 else 1.0,
             "toggle": bool(can and props.get("CanPause" if playing else "CanPlay", True)),
             "next": bool(can and props.get("CanGoNext")), "back": bool(can and props.get("CanGoPrevious")),
-            "raise": bool(app.get("CanRaise")),
+            "raise": bool(app.get("CanRaise")), "desktop": words(app.get("DesktopEntry")),
             # None: this player can't, or doesn't say
             "shuffle": props["Shuffle"] if can and isinstance(props.get("Shuffle"), bool) else None,
-            "loop": props["LoopStatus"] if can and props.get("LoopStatus") in LOOPS else None}
+            "loop": props["LoopStatus"] if can and props.get("LoopStatus") in LOOPS else None,
+            "loops": LOOPS, "kind": "", "unsure": False}  # (only Fooyin has more to say: fooyin.py)
 
 
 def position(p, now=None):
@@ -125,6 +131,11 @@ def everyone():
         except GLib.Error:
             app = {}
         out.append(player(name, props, app))
+        if fooyin.mine(name):
+            try:
+                fooyin.complete(out[-1], call(BUS[0], BUS[2], "GetNameOwner", GLib.Variant("(s)", (name,)), path=BUS[1])[0])
+            except GLib.Error:
+                pass
     return out
 
 
@@ -150,22 +161,34 @@ class Watcher:
     """Tells you when a player opens, closes, changes song, pauses or jumps."""
 
     def __init__(self, changed):
-        self.changed, self.subs, self.bus = changed, [], None
+        self.changed, self.subs, self.bus, self.files = changed, [], None, []
+
+    def _said(self, _bus, sender, _path, iface, _signal, args):
+        if iface == PROPS:
+            fooyin.heard(sender, args.unpack()[1])
+        self.changed()
 
     def start(self):
         if su.FAKE or self.subs:
             return
+        for path in fooyin.files():  # part of what it's doing is only in there
+            if os.path.exists(path):
+                m = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                m.connect("changed", lambda *_: self.changed())
+                self.files.append(m)
         self.bus = bus()
         none, space = Gio.DBusSignalFlags.NONE, Gio.DBusSignalFlags.MATCH_ARG0_NAMESPACE
         for sender, iface, signal, path, arg, flags in (
                 (BUS[0], BUS[2], "NameOwnerChanged", BUS[1], NAME, space),
                 (None, PROPS, "PropertiesChanged", PATH, PLAYER, none), (None, PLAYER, "Seeked", PATH, None, none)):
-            self.subs.append(self.bus.signal_subscribe(sender, iface, signal, path, arg, flags, lambda *_a: self.changed()))
+            self.subs.append(self.bus.signal_subscribe(sender, iface, signal, path, arg, flags, self._said))
 
     def stop(self):
         for s in self.subs:
             self.bus.signal_unsubscribe(s)
-        self.subs = []
+        for m in self.files:
+            m.cancel()
+        self.subs, self.files = [], []
 
 
 # ------------------------------------------------------------------ controlling them. Not on the GTK thread either
@@ -181,18 +204,33 @@ def show(name):
     call(name, NAME, "Raise")
 
 
+def pause(name):
+    call(name, PLAYER, "Pause")
+
+
 def shuffle(name, on):
+    if fooyin.mine(name) and fooyin.choose(kind=kind() if on else ""):
+        return
     call(name, PROPS, "Set", GLib.Variant("(ssv)", (PLAYER, "Shuffle", GLib.Variant("b", on))))
 
 
+def kind():
+    """What the shuffle button does in Fooyin. Other players only know one kind."""
+    k = su.conf_get("shuffle_kind", "tracks")
+    return k if k in fooyin.KINDS else "tracks"
+
+
 def loop(name, how):
+    if fooyin.mine(name) and fooyin.choose(loop=how):
+        return
     call(name, PROPS, "Set", GLib.Variant("(ssv)", (PLAYER, "LoopStatus", GLib.Variant("s", how))))
 
 
-def in_order():
-    """Shuffle off everywhere: for a list that's shuffled already."""
+def in_order(app):
+    """Shuffle off in this player (its menu entry): for a list that's shuffled already. The others aren't our business."""
+    app = app.lower().removesuffix(".desktop")
     for p in everyone():
-        if p["shuffle"]:
+        if p["shuffle"] and (app == p["desktop"].lower() or app.split(".")[-1] == p["name"].lower().split(".")[3]):
             shuffle(p["name"], False)
 
 

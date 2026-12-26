@@ -7,6 +7,7 @@ import os
 import re
 import weakref
 
+import cairo
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 import sysutil as su
@@ -54,7 +55,8 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .night { background-color: #0d090b; }
 .rooms button { padding: 5px 17px; }
 .rooms button.here { background: #c9252d; border-color: #e5484d; color: #ffffff; }
-.lamp { padding: 26px 30px 30px 30px; transition: background-image 900ms ease; }
+.lamp { padding: 26px 30px 30px 30px; }
+.page.lamp { background-color: transparent; }  /* or it would cover the light (Light, below) */
 /* two lamps: one by the hello, one low on the other side in your accent color. The first follows the time of day */
 .lamp.evening { background-image: radial-gradient(1200px 560px at 20% 0px, rgba(255, 150, 90, 0.17), rgba(255, 120, 90, 0.07) 50%, rgba(255, 110, 90, 0)),
   radial-gradient(1100px 620px at 86% 100%, rgba(229, 72, 77, 0.11), rgba(229, 72, 77, 0.04) 55%, rgba(229, 72, 77, 0)); }
@@ -166,6 +168,7 @@ button.mode { padding: 7px; min-width: 0; min-height: 0; }
 button.mode .icon { color: #9d8c8b; }
 button.mode.on { background: rgba(255, 235, 225, 0.13); }
 button.mode.on .icon { color: #ff9a9d; }
+button.mode.maybe { box-shadow: inset 0 0 0 1px rgba(255, 235, 225, 0.22); }
 button.love, button.star { background: transparent; border: none; padding: 5px 4px; border-radius: 9px; }
 button.love { margin-right: 8px; }
 button.love .icon, button.star .icon { color: #9d8c8b; }
@@ -281,6 +284,72 @@ def lamps(one, two, by_cover=False):
     d, e, f = glow(two, 0.15, 0.055, 0)
     return zoomed((f".lamp {{ background-image: radial-gradient({'1300px 820px at 22% 30%' if by_cover else '1200px 600px at 20% 0px'}, {a}, {b} 50%, {c}), "
             f"radial-gradient(1100px 640px at 86% 100%, {d}, {e} 55%, {f}); }}").encode())
+
+
+class Light:
+    """The lamps behind a room. They're big and soft, and slow to work out, so that's done once, small, and stretched from then on.
+    Straight from the style sheet, all of it would be worked out again whenever anything on the page moves."""
+    SMALL, FADE = 6, 420  # how much smaller, and ms from one color to the next
+
+    def __init__(self, room):
+        self.room, self.css, self.part = room, b"", ""
+        self._made = self._was = self._t0 = None  # ((what for), the picture), the one it fades away from, and since when
+        room.connect("draw", self._draw)
+
+    def set(self, css=None, part=None):
+        """css: from lamps(), or b"" for the time of day. part: which one that is (daily.PARTS)."""
+        css, part = self.css if css is None else css, self.part if part is None else part
+        if (css, part) == (self.css, self.part):
+            return
+        self.css, self.part = css, part
+        if self._made and self.room.get_mapped() and Gtk.Settings.get_default().get_property("gtk-enable-animations"):
+            self._was, first = self._made, self._t0 is None
+            self._t0 = self.room.get_frame_clock().get_frame_time() / 1000
+            if first:
+                self.room.add_tick_callback(self._step)
+        self.room.queue_draw()
+
+    def _far(self):
+        """How far it has faded, 0 to 1."""
+        return min(1, (self.room.get_frame_clock().get_frame_time() / 1000 - self._t0) / self.FADE)
+
+    def _step(self, *_):
+        self.room.queue_draw()
+        if self._far() < 1:
+            return True
+        self._t0 = self._was = None
+        return False
+
+    def _picture(self, w, h):
+        import sysutil as su
+        key = w, h, self.css, self.part, ZOOM, su.conf_get("accent", "red")
+        if not self._made or self._made[0] != key:
+            look = cls(Gtk.Box(), "lamp", *[self.part] * bool(self.part))  # never shown: it only knows what a lamp looks like
+            own = Gtk.CssProvider()
+            own.load_from_data(self.css)
+            look.get_style_context().add_provider(own, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            pic = cairo.ImageSurface(cairo.FORMAT_ARGB32, -(-w // self.SMALL) + 1, -(-h // self.SMALL) + 1)
+            cr = cairo.Context(pic)
+            cr.scale(1 / self.SMALL, 1 / self.SMALL)
+            Gtk.render_background(look.get_style_context(), cr, 0, 0, w, h)
+            self._made = key, pic
+        return self._made[1]
+
+    def _draw(self, room, cr):
+        """Before the room draws itself, so it's behind everything."""
+        a = room.get_allocation()
+        if a.width < 2 or a.height < 2:
+            return False
+        new, p = self._picture(a.width, a.height), 1 if self._t0 is None else self._far()
+        for (pic, much) in ([(self._was[1], 1 - p)] if self._was else []) + [(new, p)]:
+            if much > 0:
+                cr.save()
+                cr.scale(self.SMALL, self.SMALL)
+                cr.set_source_surface(pic, 0, 0)
+                cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+                cr.paint() if much == 1 else cr.paint_with_alpha(much)
+                cr.restore()
+        return False
 
 
 def themed_css(css=CSS):
