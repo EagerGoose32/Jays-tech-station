@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.54.0
+- **The TV speaks English now, also when a file starts with another language.** It took whatever the file calls its default. It skips commentary, and it's the same for channels you watch in Kodi. If there's no English in it you get the original, and on the TV tab the English subtitles that come with it, also if you have them off
+- **TV setup**: pick another language, or whatever the file says. If a file has its tracks mixed up, pick the right one there while it's on, and it's kept for that file. It's the new **Setup** button on the set, holding □ in the guide, O on a keyboard, or **Settings → TV setup**
+
 ## 3.53.2
 - Fixed: **L2 or R2 switched the TV off when it was on the full screen.** They went to the next tab, and the TV goes off when you leave it. On the full screen they do nothing now while the TV is on. OPTIONS or ○ leaves the full screen, and there they switch tabs like everywhere else
 
