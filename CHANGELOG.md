@@ -2,7 +2,7 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.55.1
+## 3.55.2
 - Fixed: **the diagnostics stick said BitLocker was "off" when it couldn't tell.** That happened when Windows gave no answer, on a locked drive, and when a live Linux couldn't see the PC's drive at all. Now it says **couldn't tell: check by hand**, in the report, in Toolkit stick and at the top of the job
 - A drive that's encrypted with the lock paused (or not finished) isn't "off" any more either, because it can lock itself again
 - Reports you already have are read the new way too. To get the new check on your stick, press **Update the kit on the stick**
