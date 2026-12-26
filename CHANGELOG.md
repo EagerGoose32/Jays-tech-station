@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.53.3
+- Fixed: **a backup could say "Backed up" when the drive had filled up halfway.** Same when the drive switched to read-only or dropped out. Now it says what went wrong, and "Last backup" stays at the last one that really finished
+- **A backup that didn't finish cleans up after itself.** What it had copied stayed behind on the drive, hidden, and could leave too little room for the next one
+- One file that can't be read still doesn't stop the rest. But if your own drive has read errors, it says so, and keeps all your old versions
+- Removing old versions no longer freezes the window
+
 ## 3.53.1
 - **No shockumentaries on the TV channels any more.** Movies in a folder called that (or shock docs, Mondo, snuff, however you spell it) and the well-known series stay off Late Night, Movies and every other channel. Nothing happens to the files, and they're still with your movies in Tech Station and in Kodi
 
