@@ -134,5 +134,118 @@ class Window(unittest.TestCase):
         self.assertTrue(self.win.bt_radios["both"].get_active())
 
 
+class Radios(unittest.TestCase):
+    """Two radios: hci0 on the USB adapter, hci2 built in."""
+    USB, IN = "00:00:00:00:00:01", "00:00:00:00:00:02"
+
+    def setUp(self):
+        self.cfg = dict(hub.DEFAULTS, bt_off={})
+        self.radio = {"usb": {"hci": "hci0", "rfkill": 1, "soft": False, "hard": False},
+                      "onboard": {"hci": "hci2", "rfkill": 2, "soft": False, "hard": False}}
+        self.on, self.cmds, self.works, self.told = {"hci0": True, "hci2": True}, [], True, []
+        self.devices = [{"adapter": "hci0", "name": "Wireless Controller", "paired": True, "connected": True}]
+        for name, fake in (("load_config", lambda: dict(self.cfg)), ("update_config", lambda **kw: self.cfg.update(kw)),
+                           ("bt_detect", lambda cfg=None: self.radio), ("bluez_info", self.info), ("run", self.run_),
+                           ("log", lambda m: self.told.append(m)), ("notify", lambda t, _b: self.told.append(t))):
+            p = mock.patch.object(hub, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(hub.time, "sleep", lambda _s: None)
+        p.start()
+        self.addCleanup(p.stop)
+        self.keeper, self.now = hub.BtKeeper(), 1000.0
+
+    def info(self):
+        return {h: {"address": self.USB if h == "hci0" else self.IN, "powered": on} for h, on in self.on.items()}, self.devices
+
+    def run_(self, cmd, timeout=0):
+        self.cmds.append(cmd)
+        if cmd[1] == "set-property" and self.works:
+            self.on[cmd[3].rsplit("/", 1)[1]] = True
+        if cmd[0] == "rfkill":
+            next(c for c in self.radio.values() if str(c["rfkill"]) == cmd[2])["soft"] = cmd[1] == "block"
+        return 0, "", ""
+
+    def rounds(self, n=1):
+        for _ in range(n):
+            self.now += 3
+            self.keeper.step(self.cfg, self.radio, *self.info(), now=self.now)
+
+    # picking which ones to use
+    def test_both_on_means_both_on(self):
+        self.on["hci0"] = False                     # not blocked, just off
+        self.cfg["bt_off"] = {self.USB: 1.0}
+        self.assertTrue(hub.bt_apply("both")[0])
+        self.assertTrue(self.on["hci0"])
+        self.assertEqual(self.cfg["bt_off"], {})
+
+    def test_says_so_if_it_stays_off_and_keeps_the_other(self):
+        self.on["hci0"], self.works = False, False
+        ok, msg = hub.bt_apply("usb")
+        self.assertFalse(ok)
+        self.assertIn("didn't switch on", msg)
+        self.assertFalse(self.radio["onboard"]["soft"])
+
+    def test_nothing_to_do_does_nothing(self):
+        self.assertTrue(hub.bt_apply("both")[0])
+        self.assertEqual(self.cmds, [])
+
+    def test_only_one(self):
+        self.assertTrue(hub.bt_apply("onboard")[0])
+        self.assertEqual([c["soft"] for c in self.radio.values()], [True, False])
+
+    # one that goes off by itself
+    def test_comes_back_after_the_controller_took_it_down(self):
+        self.rounds(2)
+        self.on["hci0"], self.devices = False, []
+        self.rounds()
+        self.assertFalse(self.on["hci0"])           # maybe it's only starting up
+        self.rounds()
+        self.assertTrue(self.on["hci0"])
+        self.assertIn("Wireless Controller", self.told[-1])
+
+    def test_also_with_another_number(self):
+        self.rounds()
+        del self.on["hci0"]
+        self.rounds()
+        self.on["hci0"] = False
+        self.rounds(2)
+        self.assertTrue(self.on["hci0"])
+
+    def test_off_on_purpose_stays_off(self):
+        def by_hand():
+            hub.bt_note_off(self.USB, True)
+            self.cfg["bt_off"][self.USB] = self.now
+        for why in (by_hand, lambda: self.on.update(hci2=False), lambda: self.radio["usb"].update(soft=True),
+                    lambda: self.cfg.update(bt_mode="onboard")):
+            self.setUp()
+            self.rounds()
+            why()
+            self.on["hci0"] = False
+            self.rounds(5)
+            self.on["hci2"] = True                  # and it's not a surprise later either
+            self.rounds(5)
+            self.assertFalse(self.on["hci0"])
+
+    def test_a_note_goes_away_once_its_on_again(self):
+        self.cfg["bt_off"] = {self.USB: self.now}
+        self.rounds(2)
+        self.assertIn(self.USB, self.cfg["bt_off"])  # written just before it goes off
+        self.rounds(10)
+        self.assertEqual(self.cfg["bt_off"], {})
+
+    def test_gives_up_and_says_so_once(self):
+        self.rounds()
+        self.on["hci0"], self.works = False, False
+        self.rounds(20)
+        self.assertEqual(len([c for c in self.cmds if c[1] == "set-property"]), 3)
+        self.assertEqual(len([t for t in self.told if t == "USB adapter Bluetooth keeps going off"]), 1)
+
+    def test_no_answer_is_not_off(self):
+        self.rounds()
+        self.keeper.step(self.cfg, self.radio, None, [], now=self.now + 3)
+        self.assertEqual(self.cmds, [])
+
+
 if __name__ == "__main__":
     unittest.main()

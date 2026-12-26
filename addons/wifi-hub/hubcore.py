@@ -34,6 +34,7 @@ DEFAULTS = {
     "usb_iface": None,       # optional manual override, e.g. "wlx001122334455"
     "onboard_iface": None,    # optional manual override, e.g. "wlo1"
     "bt_mode": "both",        # Bluetooth: "onboard", "usb" or "both"
+    "bt_off": {},             # radios you switched off yourself: {address: when}
 }
 BT_MODES = ("onboard", "usb", "both")
 BT_MODE_LABEL = {"onboard": "Onboard Bluetooth only", "usb": "USB adapter Bluetooth only", "both": "Both on"}
@@ -659,8 +660,28 @@ def rfkill_set(rfid, block):
 
 
 def bt_power_on(hci):
-    run(["busctl", "set-property", "org.bluez", f"/org/bluez/{hci}",
-         "org.bluez.Adapter1", "Powered", "b", "true"], timeout=8)
+    """Switches a radio on. Returns (whether it's really on now, what went wrong)."""
+    rc, _, err = run(["busctl", "set-property", "org.bluez", f"/org/bluez/{hci}",
+                      "org.bluez.Adapter1", "Powered", "b", "true"], timeout=15)
+    for n in range(10):
+        if n:
+            time.sleep(0.5)
+        adapters = bluez_info()[0]
+        if adapters is None and rc == 0:
+            return True, ""  # it said yes, and there's no way to look
+        if (adapters or {}).get(hci, {}).get("powered"):
+            return True, ""
+    return False, err or "it stays off"
+
+
+def bt_note_off(address, off):
+    """Remembers that you switched a radio off (or on again) yourself, so the watcher leaves it that way."""
+    mine = dict(load_config().get("bt_off") or {})
+    if off:
+        mine[address] = time.time()
+    elif mine.pop(address, None) is None:
+        return
+    update_config(bt_off=mine)
 
 
 def bt_apply(mode=None, progress=None):
@@ -668,6 +689,7 @@ def bt_apply(mode=None, progress=None):
     Never leaves you with zero Bluetooth: if the one you want is missing, the other stays on."""
     say = progress or (lambda m: None)
     cfg = load_config()
+    asked = mode is not None  # you picked it just now. Otherwise it's the watcher, which respects what you switched off
     mode = mode or cfg.get("bt_mode", "both")
     if mode not in BT_MODES:
         return False, f"Unknown Bluetooth mode {mode!r}"
@@ -677,11 +699,16 @@ def bt_apply(mode=None, progress=None):
     want = ["onboard", "usb"] if mode == "both" else [mode]
     want = [r for r in want if b[r]] or [r for r in ("onboard", "usb") if b[r]]
 
+    adapters = bluez_info()[0] or {}
     problems = []
     for role in want:  # switch on first…
         c = b[role]
+        a = adapters.get(c["hci"])
+        if asked and a and a["address"]:
+            bt_note_off(a["address"], False)
         if c["hard"]:
             problems.append(f"{ROLE_SHORT[role]} Bluetooth is hard-blocked (hardware switch/BIOS)")
+            continue
         elif c["soft"]:
             say(f"Turning on {ROLE_SHORT[role]} Bluetooth ({c['hci']})…")
             ok, err = rfkill_set(c["rfkill"], block=False)
@@ -689,8 +716,16 @@ def bt_apply(mode=None, progress=None):
                 problems.append(f"couldn't unblock {c['hci']}: {err}")
                 continue
             time.sleep(1.5)
-            bt_power_on(c["hci"])
+        elif not a or a["powered"] or (not asked and a["address"] in (cfg.get("bt_off") or {})):
+            continue
+        else:  # allowed to be on, but it isn't
+            say(f"Turning on {ROLE_SHORT[role]} Bluetooth ({c['hci']})…")
+        ok, err = bt_power_on(c["hci"])
+        if not ok:
+            problems.append(f"{ROLE_SHORT[role]} Bluetooth ({c['hci']}) didn't switch on: {err}")
     for role in ("onboard", "usb"):  # …then switch off, so there's never a gap
+        if problems:
+            break  # the one you want isn't working, so keep the other
         c = b[role]
         if c and role not in want and not c["soft"] and c["rfkill"] is not None:
             say(f"Turning off {ROLE_SHORT[role]} Bluetooth ({c['hci']})…")
@@ -702,6 +737,66 @@ def bt_apply(mode=None, progress=None):
         return False, "; ".join(problems)
     on = " + ".join(ROLE_SHORT[r] for r in want)
     return True, f"Bluetooth: {on}."
+
+
+class BtKeeper:
+    """Some USB adapters' Bluetooth goes off by itself, for example at the moment a controller disconnects, and nothing in Linux
+    switches it on again. This does. It only steps in when one radio goes off while the other stays on: if they're both off,
+    that was you (or airplane mode). Radios are told apart by address, because their hci number can change."""
+    TRIES, WINDOW = 3, 600   # this many times in this many seconds. After that it's really broken
+    SETTLE = 15              # seconds before a note that you switched it off can be out of date
+
+    def __init__(self):
+        self.on, self.off, self.had = set(), set(), {}   # was on / off last time too / which devices it had
+        self.tried, self.told = {}, set()
+
+    def step(self, cfg, b, adapters, devices, now=None):
+        now = time.time() if now is None else now
+        if adapters is None:          # BlueZ doesn't answer: that says nothing about the radios
+            return
+        mode, mine = cfg.get("bt_mode", "both"), cfg.get("bt_off") or {}
+        seen = [(role, c, adapters[c["hci"]]) for role, c in b.items() if c and adapters.get(c["hci"], {}).get("address")]
+        lit = {a["address"] for _r, _c, a in seen if a["powered"]}
+        for role, c, a in seen:
+            addr = a["address"]
+            if a["powered"]:
+                self.on.add(addr)
+                self.off.discard(addr)
+                names = [d["name"] for d in devices if d["adapter"] == c["hci"] and d["connected"]]
+                if names:
+                    self.had[addr] = (now, names)
+                if addr in mine and now - mine[addr] > self.SETTLE:
+                    bt_note_off(addr, False)      # it's on again, so that note is old
+                continue
+            if addr not in self.on:
+                continue
+            if c["soft"] or c["hard"] or addr in mine or mode not in ("both", role) or not lit - {addr}:
+                self.on.discard(addr)             # off on purpose
+                self.off.discard(addr)
+                continue
+            if addr not in self.off:
+                self.off.add(addr)                # give it one more round: it may be starting up
+                continue
+            self.revive(role, c, addr, now)
+
+    def revive(self, role, c, addr, now):
+        tried = self.tried[addr] = [t for t in self.tried.get(addr, []) if now - t < self.WINDOW]
+        if len(tried) >= self.TRIES:
+            if addr not in self.told:
+                self.told.add(addr)
+                log(f"{ROLE_SHORT[role]} Bluetooth keeps going off, giving up for now")
+                notify(f"{ROLE_SHORT[role]} Bluetooth keeps going off",
+                       "It was switched on again a few times, but it doesn't last. Unplug it and plug it back in."
+                       if role == "usb" else "It was switched on again a few times, but it doesn't last. Restarting the PC may help.")
+            return
+        self.told.discard(addr)
+        tried.append(now)
+        when, names = self.had.get(addr, (0, []))
+        last = f" (last connected: {', '.join(names)}, {now - when:.0f} s ago)" if names else ""
+        ok, err = bt_power_on(c["hci"])
+        log(f"{ROLE_SHORT[role]} Bluetooth ({c['hci']}) went off by itself{last} → " + ("on again" if ok else f"didn't come back: {err}"))
+        if ok:
+            self.off.discard(addr)
 
 
 # ---------------------------------------------------------------- background watcher
@@ -729,6 +824,7 @@ def watch():
     if load_config().get("bt_mode", "both") != "both":
         log(f"bluetooth at start: {bt_apply(progress=log)[1]}")
 
+    keeper = BtKeeper()
     prev_usb = detect()["usb"] is not None
     prev_bt = {r: c["hci"] if c else None for r, c in bt_detect().items()}
     while True:
@@ -746,6 +842,7 @@ def watch():
             if cfg["bt_mode"] == "usb" and not bt_now["usb"]:
                 notify("USB adapter Bluetooth gone", "Switched Bluetooth back to onboard.")
         prev_bt = bt_now
+        keeper.step(load_config(), bt_detect(cfg), *bluez_info())
 
         if prev_usb and not usb_now and cfg["auto_fallback"] and dev["onboard"]:
             st = device_states().get(dev["onboard"], {}).get("state", "")

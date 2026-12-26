@@ -76,6 +76,31 @@ def find_pads():
     return sorted(out, reverse=True)
 
 
+def bt_paths(mac):
+    """Where BlueZ keeps this controller: once for every Bluetooth adapter that knows it."""
+    try:
+        p = subprocess.run(["busctl", "--list", "tree", "org.bluez"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    end = "/dev_" + mac.upper().replace(":", "_")
+    return [x.strip() for x in p.stdout.splitlines() if x.strip().endswith(end)]
+
+
+def bt_connected(path):
+    try:
+        p = subprocess.run(["busctl", "get-property", "org.bluez", path, "org.bluez.Device1", "Connected"],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return p.stdout.strip() == "b true"
+
+
+def off_commands(mac):
+    """bluetoothctl only looks on the first Bluetooth adapter. With two, the pad can be on the other one."""
+    return [["busctl", "call", "org.bluez", p, "org.bluez.Device1", "Disconnect"] for p in bt_paths(mac) if bt_connected(p)] \
+        or [["bluetoothctl", "disconnect", mac]]
+
+
 def who_else(path):
     """Other programs of yours that have the pad open. They can change the light behind our back (Steam does)."""
     out = set()
@@ -511,11 +536,13 @@ class Engine:
         pad = self.pad
         if not pad or not pad["bt"] or not pad["mac"]:
             return self.note("Can only turn the pad off over Bluetooth")
-        self.call(["bluetoothctl", "disconnect", pad["mac"]])
+        for cmd in off_commands(pad["mac"]):
+            self.call(cmd)
         time.sleep(3)
         if self.pad is pad:
             self.note("The controller is still on, trying once more")
-            self.call(["bluetoothctl", "disconnect", pad["mac"]])
+            for cmd in off_commands(pad["mac"]):
+                self.call(cmd)
 
     def call(self, cmd):
         try:

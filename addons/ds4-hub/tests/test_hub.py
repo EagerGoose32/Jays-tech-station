@@ -303,6 +303,19 @@ def test_tries_again_if_the_pad_stays_on(pad, monkeypatch):
     assert len(ran) == 2
 
 
+def test_turns_off_the_pad_on_the_other_bluetooth_adapter(monkeypatch):
+    here, there = "/org/bluez/hci0/dev_AA_BB", "/org/bluez/hci2/dev_AA_BB"
+    on = {there}
+
+    def run(cmd, **_kw):
+        out = f"/org/bluez\n{here}\n{here}/sep1\n{there}\n/org/bluez/hci2/dev_CC_DD\n" if "tree" in cmd else "b " + str(cmd[3] in on).lower()
+        return types.SimpleNamespace(stdout=out + "\n", returncode=0)
+    monkeypatch.setattr(hubd.subprocess, "run", run)
+    assert hubd.off_commands("aa:bb") == [["busctl", "call", "org.bluez", there, "org.bluez.Device1", "Disconnect"]]
+    on.clear()
+    assert hubd.off_commands("aa:bb") == [["bluetoothctl", "disconnect", "aa:bb"]]
+
+
 def test_holding_ps_turns_it_off(pad, monkeypatch):
     core.save_json(core.CONFIG, {"rules": [{"id": "x", "enabled": True, "actions": [{"type": "off"}],
                                            "trigger": {"type": "button", "buttons": ["ps"], "mode": "hold", "hold": 3}}]})

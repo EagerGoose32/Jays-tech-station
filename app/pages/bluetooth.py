@@ -513,12 +513,19 @@ class BluetoothPage(ui.Page):
         su.background(work, done)
 
     def _power(self, path, on):
+        core, address = self.wifi_core, self.radios.get(path, {}).get("address")
+
+        def work():
+            if address and hasattr(core, "bt_note_off"):
+                core.bt_note_off(address, not on)  # first, or its watcher thinks the radio broke and switches it on again
+            bt.set_prop(path, bt.ADAPTER, "Powered", GLib.Variant("b", on))
+
         def done(r):
             if isinstance(r, Exception):
                 self.status(bt.explain(r))
                 self._radio_key = None  # put the switch back to what's true
             self.refresh()
-        su.background(lambda: bt.set_prop(path, bt.ADAPTER, "Powered", GLib.Variant("b", on)), done)
+        su.background(work, done)
 
     def shutdown(self):
         self.stop_search()

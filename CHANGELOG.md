@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.46.2
+- **If a USB adapter's Bluetooth goes off by itself, it comes back.** On some adapters that happens the moment a controller switches off, and nothing in Linux switched it on again. Wi-Fi Hub's watcher does now, within about 10 seconds. If it keeps happening it stops trying and tells you. A radio you switched off yourself stays off. What makes the adapter do this isn't known yet: each time goes in `~/.cache/wifi-hub/watch.log`, with what was connected
+- Fixed: **"Both on" said it worked while one of the radios was still off.** It only looked if the radio was blocked, not if it was on. Now it switches it on, checks, and says so if it doesn't work. Then the other radio stays on too, so you're not left without Bluetooth
+- Fixed: **with two Bluetooth adapters, DS4 Hub's "turn the controller off" could ask the wrong one,** and the controller stayed on. It asks the one the controller is on now
+
 ## 3.46.1
 - Fixed: **the Wi-Fi page said your Bluetooth was off and nothing was paired, with your headphones playing.** The tool it asked gives up as soon as anything nearby broadcasts a certain kind of message, and many things do. It asks Bluetooth itself now. If there's really no answer it says that, instead of "powered off"
 - Fixed: **Scan often didn't find anything.** It looked at the results after 3 seconds, while the card was still going round the channels. Now it waits until the card is done
