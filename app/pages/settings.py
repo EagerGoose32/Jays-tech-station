@@ -568,7 +568,10 @@ class SettingsPage(ui.Page):
         fc.destroy()
         if r != Gtk.ResponseType.OK or not path:
             return
-        cfg = dict(su.load_conf())
+        try:
+            cfg = dict(su.conf_file())
+        except (OSError, ValueError) as e:  # better no copy than an empty one
+            return self.status(f"Couldn't read your settings: {e}")
         if not self.with_secrets.get_active():
             for k in SECRETS:
                 if k == "wigle" and isinstance(cfg.get("wigle"), dict):
@@ -611,7 +614,12 @@ class SettingsPage(ui.Page):
             return
         if not self.app.may_stop("Restart Tech Station?", "Restart anyway"):
             return
-        cur = su.load_conf()
+        try:
+            cur = su.conf_file()
+        except OSError as e:
+            return self.status(f"Couldn't read the settings you have now, so nothing changed: {e}")
+        except ValueError:  # damaged. A copy is kept when it's replaced
+            cur = su.load_conf()
         cfg.pop("_tech_hub_settings", None)
         for k in SECRETS:
             if k not in cfg and k in cur:
@@ -619,7 +627,10 @@ class SettingsPage(ui.Page):
         if isinstance(cur.get("wigle"), dict) and cur["wigle"].get("token") and isinstance(cfg.get("wigle"), dict) \
                 and not cfg["wigle"].get("token"):
             cfg["wigle"]["token"] = cur["wigle"]["token"]
-        su.save_conf(cfg)
+        try:
+            su.save_conf(cfg)
+        except OSError as e:
+            return self.status(f"Couldn't load it: {e}")
         self.app.restart()
 
     def reset_all(self):
@@ -631,8 +642,7 @@ class SettingsPage(ui.Page):
                 or not self.app.may_stop("Restart Tech Station?", "Restart anyway"):
             return
         try:
-            if os.path.exists(su.CONF_PATH):
-                shutil.copy2(su.CONF_PATH, su.CONF_PATH + f".before-reset-{dt.date.today().isoformat()}")
+            su.keep_conf("before-reset")  # each reset its own copy
             su.save_conf({})
         except OSError as e:
             return self.status(f"Couldn't reset: {e}")

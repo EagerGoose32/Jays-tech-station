@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.4
+- Fixed: **your settings could all be wiped by one failed read.** If the settings file couldn't be read for a moment, the next thing you changed was saved over everything else. Now the file is left alone, and Tech Station goes on with the settings it already knew. What you change meanwhile is saved once the file can be read again, if you don't quit before that
+- **A damaged settings file is kept**, next to the new one, instead of being written over. You get a notification when something's wrong with your settings
+- Fixed: **updating could do the same**, and with a full drive it could leave the settings file cut off. It also left the file readable for other users of the PC until the next change
+- Two resets on one day each keep their own copy of the old settings. Before, the second one replaced the first
+- Saving a copy of your settings no longer gives you an empty one when they can't be read
+
 ## 3.56.1
 - Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
 - Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one
