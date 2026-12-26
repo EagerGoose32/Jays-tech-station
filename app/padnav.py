@@ -16,7 +16,7 @@ AGAIN, FASTER = 380, 110  # ms: holding a direction repeats, first after a momen
 CHECK = 1000              # ms: pads that come and go, and whether we're still in front
 TICK, SPEED = 16, 22      # ms and pixels per tick for the right stick
 MOVES = ("up", "down", "left", "right")
-TABS = ("l2", "r2", "start")  # these do the same everywhere
+TABS = ("l2", "r2", "start")  # these do the same everywhere (but see _for_tv)
 TEXT = (Gtk.Entry, Gtk.TextView)
 CLICKS = (Gtk.Button, Gtk.Switch, Gtk.ComboBox, Gtk.Scale, Gtk.SpinButton, Gtk.TreeView, Gtk.ListBoxRow, Gtk.Expander, *TEXT)
 WHOLE = (Gtk.ComboBox, Gtk.SpinButton, Gtk.TreeView, Gtk.Button, Gtk.Entry, Gtk.TextView)  # what's inside isn't its own stop
@@ -269,7 +269,7 @@ class Nav:
             return
         self._put_mouse_away()
         tv = self._tv()
-        if tv and key not in TABS:  # it's on: the pad is the remote, from the first press
+        if tv and self._for_tv(key):  # it's on: the pad is the remote, from the first press
             self.on, self.pad = True, pad
             if key in tv.HELD:  # a tap or a hold
                 self._hold = self._hold or (GLib.timeout_add(tv.HOLD, self._held_down), key)
@@ -321,7 +321,7 @@ class Nav:
         if top is None or not self.on:
             return
         tv = self._tv()
-        if tv and key not in TABS:
+        if tv and self._for_tv(key):
             tv.remote(key)
             return self._show()
         dim = getattr(self.win, "dim", None)
@@ -714,6 +714,10 @@ class Nav:
         page = getattr(self.win, "pages", {}).get("tv") if self.win else None
         there = page is not None and getattr(page, "on", False) and page.visible and self.front() is self.win and not self.picker and not self.held
         return page if there and self.win.view.get_visible_child_name() == "pages" else None
+
+    def _for_tv(self, key):
+        """While the TV is on, is this button for its remote? L2 and R2 too on a full screen: they'd leave the tab, and that switches it off."""
+        return key not in TABS or key != "start" and getattr(self.win, "full", False)
 
     def _watch(self):
         """The movies and shows on this page. Only Home and Media have them."""

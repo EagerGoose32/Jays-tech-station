@@ -8,6 +8,9 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - One file that can't be read still doesn't stop the rest. But if your own drive has read errors, it says so, and keeps all your old versions
 - Removing old versions no longer freezes the window
 
+## 3.53.2
+- Fixed: **L2 or R2 switched the TV off when it was on the full screen.** They went to the next tab, and the TV goes off when you leave it. On the full screen they do nothing now while the TV is on. OPTIONS or ○ leaves the full screen, and there they switch tabs like everywhere else
+
 ## 3.53.1
 - **No shockumentaries on the TV channels any more.** Movies in a folder called that (or shock docs, Mondo, snuff, however you spell it) and the well-known series stay off Late Night, Movies and every other channel. Nothing happens to the files, and they're still with your movies in Tech Station and in Kodi
 
