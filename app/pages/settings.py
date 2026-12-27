@@ -33,7 +33,7 @@ TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "P
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
                 ("scanlab", "Scan Lab: something spotted nearby"), ("memory", "Memory is almost full"),
                 ("space", "Drive is getting full, and what's filling it"),
-                ("update", "New version of Tech Station"),
+                ("tv", "Something starts on the TV that you wanted a reminder of"), ("update", "New version of Tech Station"),
                 ("tray", "What came of something you clicked in the tray menu")]
 
 
@@ -115,7 +115,7 @@ class SettingsPage(ui.Page):
         self.sw_calm = ui.switch(su.conf_get("calm", False), lambda v: self._loading or (su.conf_set("calm", v), ui.keep_still()))
         x.pack_start(ui.setting_row("Less movement and flicker", self.sw_calm, "Nothing glides or fades, and the TV shows a still screen instead of static. Goes by itself if your "
                                     "desktop has animations off."), False, False, 0)
-        x.pack_start(ui.setting_row("Subtitles on the TV", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv")).run()), "On or off, your own subtitle files, "
+        x.pack_start(ui.setting_row("Subtitles on the TV", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv"), "subtitles").run()), "On or off, your own subtitle files, "
                                     "the language, how big, and which color."), False, False, 0)
         b.pack_start(c, False, False, 0)
 
@@ -177,7 +177,7 @@ class SettingsPage(ui.Page):
         x.pack_start(ui.setting_row("TV tab", self.sw_tv, "Next to Media: an old TV with channels made of your own shows and movies. Shows up by itself "
                                     "if you have a Kodi library."), False, False, 0)
         x.pack_start(ui.setting_row("TV setup", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv")).run()), "Which channels there "
-                                    "are, also by network or for one show, and which language it speaks. Also on the TV itself, and in its guide."), False, False, 0)
+                                    "are, also by network or for one show, and which language it speaks. Also in the TV's own menu."), False, False, 0)
         self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
         x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
                                     "of."), False, False, 0)

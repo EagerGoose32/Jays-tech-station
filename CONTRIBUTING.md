@@ -29,7 +29,7 @@ python3 app/techstation.py
 | `app/mix.py`, `app/pages/shufflebox.py` | Shuffling your own way: which songs and in what order, and the window with the options |
 | `app/kodi.py`, `app/pages/watchbox.py` | The movies and shows on Home and Media: reading Kodi's library (never writing to it), and asking Kodi to play |
 | `app/tv.py` | The TV channels: which there are, what's on when (worked out from the date, nothing runs for it), and flipping while Kodi plays |
-| `app/pages/tvset.py`, `app/pages/tvsetup.py`, `app/tube.py`, `app/mpvlib.py` | The TV tab and its setup: the page and its remote, drawing the set and what's on its screen (640 by 480), and mpv handing us the pictures. A channel's logo comes from `tv.logo()`. No real networks' logos in here, please: people can add their own |
+| `app/pages/tvset.py`, `app/pages/tvmenu.py`, `app/pages/tvsetup.py`, `app/tube.py`, `app/mpvlib.py` | The TV tab, its own menu and its setup: the page and its remote, drawing the set and what's on its screen (640 by 480, or as wide as yours), and mpv handing us the pictures. A channel's logo comes from `tv.logo()`. No real networks' logos in here, please: people can add their own |
 | `app/subhunt.py` | Subtitles from the internet for episodes without any, next to the video, and putting them inside it without changing anything else |
 | `app/gamepad.py`, `app/padnav.py` | Game controllers: reading them, and moving the ring. Normal GTK buttons, switches, sliders and lists work by themselves; something you draw yourself needs to be focusable |
 | `app/pages/padfix.py` | A DualShock 4 that's only half paired: the notice and the repair (`half_paired()` and `pair_again()` in `app/btdev.py`) |

@@ -1,8 +1,8 @@
-"""TV setup: which language you hear, which subtitles you see and how, what's on now, the picture, and which channels there are. Kept as you
-change it."""
+"""TV setup, in three tabs: which channels there are, which subtitles you see and how, and the sound and the picture. Kept as you change it.
+What you change while you watch is also in the TV's own menu (tvmenu.py)."""
 import os
 
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 import kodi
 import mpvlib
@@ -12,6 +12,7 @@ import sysutil as su
 import tv
 import ui
 
+TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEP = 0.5      # seconds the subtitles move when you press − or +
 MANY = 10       # with more shows than this you can search
 NO_ROOM = "All the numbers are taken. Switch another one off first."
@@ -20,28 +21,36 @@ AS_IS = "file"  # (a dropdown needs a name for "whatever the file says")
 
 
 class TvSetup:
-    def __init__(self, parent, page):
+    def __init__(self, parent, page, tab="channels"):
         self.page = page
         d = self.d = Gtk.Dialog(title="TV setup", transient_for=parent, modal=True, resizable=False)
         d.add_button("Close", Gtk.ResponseType.CANCEL)
-        area = ui.vbox(gap=14)
-        area.set_margin_end(16)  # (room for the scroll bar)
         d.get_content_area().set_border_width(18)
-        d.get_content_area().set_spacing(12)
-        scroll = ui.scrolled(area)
+        d.get_content_area().set_spacing(14)
         high = parent.get_allocated_height() if parent else 700
-        scroll.set_size_request(ui.px(600), max(360, min(ui.px(640), int(high * 0.8))))
-        d.get_content_area().pack_start(scroll, True, True, 0)
+        self.stack, areas = Gtk.Stack(), []
+        for name, title in TABS:
+            area = ui.vbox(gap=14)
+            area.set_margin_end(16)  # (room for the scroll bar)
+            scroll = ui.scrolled(area)
+            scroll.set_size_request(ui.px(600), max(330, min(ui.px(600), int(high * 0.72))))
+            self.stack.add_titled(scroll, name, title)
+            areas.append(area)
+        tabs = Gtk.StackSwitcher(stack=self.stack, halign=Gtk.Align.CENTER)
+        d.get_content_area().pack_start(tabs, False, False, 0)
+        d.get_content_area().pack_start(self.stack, True, True, 0)
+        d.flip = self._flip  # (L1 and R1: padnav.py)
+        d.connect("key-press-event", self._key)
+        channels, subs, area = areas
+        self._subtitles(subs)
         area.add(ui.label("Sound", "h"))
         langs = [(k, name) for k, (name, _codes, _called) in mpvlib.LANGUAGES.items()] + [(AS_IS, "Whatever the file says")]
         self.speak = ui.combo(langs, su.conf_get("tv_audio", tv.SPEAK) or AS_IS, self._speak)
-        d.start_at = self.speak
         area.add(ui.setting_row("Language", self.speak, "If a movie or episode has it. If it doesn't, you get the original. English also gets you English subtitles then, "
                                 "if there are any."))
         self.now, self.holder = None, Gtk.Box()
         self.row = ui.hideable(ui.setting_row("What's on now", self.holder, "Still the wrong language? Then its tracks are mixed up. Pick another, and it's kept for this file."))
         area.add(self.row)
-        self._subtitles(area)
         area.add(ui.label("Picture", "h"))
         self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS,
                             lambda k: page.fit("" if k == AS_IS else k))
@@ -53,14 +62,28 @@ class TvSetup:
                                 "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel."))
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
-        area.add(self.lists)
+        channels.add(self.lists)
         self.lib, self.open, self.rows = None, True, {}
         d.show_all()
+        self.stack.set_visible_child_name(tab)
+        d.start_at = tabs.get_children()[[name for name, _title in TABS].index(tab)]
         self._tracks()
         if page.lib:
             self._channels(page.lib)
         else:  # (from Settings, before the TV was ever open)
             su.background(kodi.read, lambda r: self.open and self._channels(None if isinstance(r, Exception) else r))
+
+    def _flip(self, by):
+        kids = self.stack.get_children()
+        self.stack.set_visible_child(kids[(kids.index(self.stack.get_visible_child()) + by) % len(kids)])
+
+    def _key(self, _w, ev):
+        """Ctrl+Page Up and Page Down, like tabs everywhere."""
+        by = {Gdk.KEY_Page_Up: -1, Gdk.KEY_Page_Down: 1}.get(ev.keyval)
+        if by and ev.state & Gdk.ModifierType.CONTROL_MASK:
+            self._flip(by)
+            return True
+        return False
 
     @staticmethod
     def _logo_folder():
@@ -70,31 +93,11 @@ class TvSetup:
     # ------------------------------------------------------------ subtitles
     def _subtitles(self, area):
         page = self.page
-        area.add(ui.label("Subtitles", "h"))
+        area.add(ui.label("Always", "h"))
         self.subs = ui.switch(page.cc, page.want_subs)
-        area.add(ui.setting_row("Show subtitles", self.subs, "On everything that has them. The button on the TV does the same."))
+        area.add(ui.setting_row("Show subtitles", self.subs, "On everything that has them. Also in the TV's own menu, and a button on the set."))
         area.add(ui.setting_row("Get missing ones from the internet", ui.switch(page.getting, page.want_getting), "For episodes that don't have any. It tells a "
                                 "subtitle site (Gestdown) which episode, and puts the file next to the video, so Kodi has it too. Movies aren't on there."))
-        # what's on now
-        self.pick, self.pick_holder = None, Gtk.Box()
-        self.file = ui.button("Choose a file…", self._choose_file, tip="A subtitle file you downloaded, wherever it is")
-        self.pick_said = ui.label("", "dim", "small", wrap=True)
-        self.hunt = ui.button("", self._hunt)
-        self.inside = ui.button("Put them inside the video…", self._put_inside, tip="So they go wherever the video goes")
-        self.shift_said = ui.label("", x=0.5)
-        self.shift_said.set_width_chars(15)
-        self.sooner, self.later = ui.button("−", lambda: self._shift(-STEP)), ui.button("+", lambda: self._shift(STEP))
-        ui.describe(self.sooner, "Subtitles half a second sooner")
-        ui.describe(self.later, "Subtitles half a second later")
-        self.sub_row = ui.hideable(ui.vbox(
-            ui.setting_row("Which ones, for what's on now", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
-                           "It's kept for this movie or episode."),
-            ui.hbox(self.hunt, self.inside), self.pick_said,
-            ui.setting_row("Timing", ui.hbox(self.sooner, self.shift_said, self.later), "If they come before or after somebody talks. Kept for this one, on the TV tab."), gap=14))
-        area.add(self.sub_row)
-        self.sub_none = ui.hideable(ui.label("Put a channel on, and here you can choose a subtitle file for what's on.", "dim", "small", wrap=True))
-        area.add(self.sub_none)
-        # always
         self.first = ui.combo([(BEST, "Whatever fits best"), ("file", "Separate files first"), ("inside", "Those in the video first")], su.conf_get("tv_sub_first", "") or BEST,
                               lambda k: self._read("tv_sub_first", "" if k == BEST else k))
         area.add(ui.setting_row("If there are more", self.first, "Separate files are .srt, .ass and the like, next to the video or in a folder called Subs."))
@@ -106,6 +109,26 @@ class TvSetup:
         area.add(ui.setting_row("Size", self.size, "On the TV tab. Kodi has its own size and look, in its settings."))
         self.look = ui.combo([(k, name) for k, (name, _n) in page.sub_looks.items()], su.conf_get("tv_sub_look", "box"), lambda k: page.restyle("tv_sub_look", k))
         area.add(ui.setting_row("Look", self.look))
+        # what's on now
+        area.add(ui.label("What's on now", "h"))
+        self.pick, self.pick_holder = None, Gtk.Box()
+        self.file = ui.button("Choose a file…", self._choose_file, tip="A subtitle file you downloaded, wherever it is")
+        self.pick_said = ui.label("", "dim", "small", wrap=True)
+        self.hunt = ui.button("", self._hunt)
+        self.inside = ui.button("Put them inside the video…", self._put_inside, tip="So they go wherever the video goes")
+        self.shift_said = ui.label("", x=0.5)
+        self.shift_said.set_width_chars(15)
+        self.sooner, self.later = ui.button("−", lambda: self._shift(-STEP)), ui.button("+", lambda: self._shift(STEP))
+        ui.describe(self.sooner, "Subtitles half a second sooner")
+        ui.describe(self.later, "Subtitles half a second later")
+        self.sub_row = ui.hideable(ui.vbox(
+            ui.setting_row("Which ones", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
+                           "It's kept for this movie or episode."),
+            ui.hbox(self.hunt, self.inside), self.pick_said,
+            ui.setting_row("Timing", ui.hbox(self.sooner, self.shift_said, self.later), "If they come before or after somebody talks. Kept for this one, on the TV tab."), gap=14))
+        area.add(self.sub_row)
+        self.sub_none = ui.hideable(ui.label("Switch the TV on, and here you can choose a subtitle file for what's on.", "dim", "small", wrap=True))
+        area.add(self.sub_none)
 
     def _read(self, key, value):
         self.page.read(key, value)
@@ -226,7 +249,6 @@ class TvSetup:
         for w in self.lists.get_children():
             w.destroy()
         some = tv.choices(lib) if lib else {"own": [], "net": [], "show": []}
-        self.lists.add(ui.label("Channels", "h"))
         self.order, self.spots = ui.vbox(gap=6), {}
         self.back = ui.button("Put them all back", self._put_back)
         self.back.set_halign(Gtk.Align.START)
@@ -238,19 +260,28 @@ class TvSetup:
             self.lists.add(ui.vbox(ui.label("Which ones there are", "b"), ui.label("Off doesn't delete anything.", "dim", "small", wrap=True), gap=2))
         if not some["own"] and not some["show"]:
             self.lists.add(ui.label("They're made of the shows and movies in your Kodi library, and there's nothing in it yet.", "dim", "small", wrap=True))
+        into = self.lists
         for kind, title, more in (("own", "", ""), ("net", "By network", "Everything of yours that was on it, dramas too."),
                                   ("show", "One show, all day", "In order, and round again.")):
             if title and some["show"]:
                 if kind == "net" and not some["net"]:
                     more = "Kodi doesn't know who aired your shows. It looks that up when you refresh a show there."
-                self.lists.add(ui.vbox(ui.label(title, "b"), ui.label(more, "dim", "small", wrap=True), gap=2))
+                if kind == "show" and len(some[kind]) > MANY:  # (a long list: only if you want it)
+                    fold = Gtk.Expander(label=f"{title} ({len(some[kind])} to pick from)")
+                    into = ui.vbox(gap=14)
+                    into.set_margin_top(12)
+                    fold.add(into)
+                    self.lists.add(fold)
+                    into.add(ui.label(more, "dim", "small", wrap=True))
+                else:
+                    into.add(ui.vbox(ui.label(title, "b"), ui.label(more, "dim", "small", wrap=True), gap=2))
             if kind == "show" and len(some["show"]) > MANY:
                 find = Gtk.SearchEntry(placeholder_text="Find a show")
                 find.aside = True  # (the controller doesn't start in it)
                 find.connect("search-changed", lambda w: self._find(w.get_text()))
-                self.lists.add(find)
+                into.add(find)
             for k, name, what, n in some[kind]:
-                self.lists.add(self._row(kind, k, name, what, n))
+                into.add(self._row(kind, k, name, what, n))
         self.lists.show_all()
 
     def _row(self, kind, k, name, what, n):

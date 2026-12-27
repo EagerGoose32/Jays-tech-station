@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.62.0
+- **The TV has its own menu.** □ (O on the keyboard, or MENU on the set) puts it on the TV's screen, over what's on: subtitles and which ones, their timing, the sound track, the shape of the picture, the sleep timer, start from the beginning. You see and hear what you change right away
+- **In the guide you can go to any show, not only to a channel.** ◀ and ▶ go from show to show. On one that comes later, ✕ plays it now and □ reminds you when it starts: on the TV if it's on, with a notification if it isn't. Long titles get two lines, and what's on now is a bit lighter
+- **✕ is pause now, and △ is the guide.** It says so once. Hold △ for the last channel. On the keyboard nothing moved: Enter or G is the guide, Space is pause. □ was the info, and that's at the top of the menu now (I on the keyboard still shows it on its own)
+- **The mouse works on the TV's screen**: click a show in the guide to go there, and again to watch it. The set has a GUIDE button, and the cable box has a real one for pause
+- **TV setup has three tabs**: Channels, Subtitles, and Sound & picture. L1 and R1 switch them. The long list with one show per channel is folded up
+- In a narrow window the TV's speakers get slimmer, so the picture stays bigger. On a big window the picture and its letters are as sharp as on a full screen
+
 ## 3.61.0
 - **Put your TV channels in the order you want.** In **TV setup → Channels**, "Your lineup" has every channel that's on, with ▲ and ▼. Move one and it trades numbers with the one next to it. The TV, the guide and Home all go by it
 - What's on moves along with the channel, and what you're watching just goes on. "Put them all back" gives every channel its old number

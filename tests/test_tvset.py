@@ -153,7 +153,7 @@ class Set(V.Home):
         self.assertEqual([f for f, _at in mpv.files[1:]], [self.m.NOISE])  # one bit of hiss, and only the last one is looked up
         self.plays()
         self.assertEqual(len(mpv.files), 3)
-        p.remote("north")
+        p.remote("north", held=True)
         self.plays()
         self.assertEqual((p.n, p.before), (4, 9))
         old = p._playing
@@ -167,10 +167,10 @@ class Set(V.Home):
         p, mpv = self.p, self.on()
         p.remote("right")
         self.assertIn(("volume", 64), mpv.did)
-        p.remote("west")
+        p.remote("info")
         self.assertIn("banner", p.until)
         p.compose()
-        p.remote("west")
+        p.remote("info")
         self.assertNotIn("banner", p.until)
         p.remote("west", held=True)
         self.assertEqual(mpv.files[-1], (mpv.files[0][0], 0.0))
@@ -178,31 +178,259 @@ class Set(V.Home):
     def test_guide(self):
         p = self.p
         self.on()
-        p.remote("open")
+        p.remote("north")
         self.assertEqual([r[0] for r in p.guide["rows"]], [4, 5, 8, 9, 11])
         p.compose()
+        now, first = p._cell(), p.guide["first"]
+        self.assertTrue(now[0] <= time.time() < now[1])
         p.remote("left")                                 # not before now
-        self.assertEqual(p.guide["start"], p.guide["first"])
-        for _ in range(60):
+        self.assertEqual((p._cell(), p.guide["start"]), (now, first))
+        was = now
+        for _ in range(90):                              # one show at a time, and you always see the one you're on. Tomorrow's too
             p.remote("right")
-        self.assertTrue(p.guide["start"] == p.guide["first"] + 24 * tube.HALF and all(r[2] for r in p.guide["rows"]))  # tomorrow too
+            cell, start = p._cell(), p.guide["start"]
+            self.assertTrue(cell[0] == was[1] or cell == was, (was, cell))
+            self.assertTrue(start <= cell[0] < start + 3 * tube.HALF or cell == now)
+            was = cell
+        self.assertEqual(p._cell(), was)
+        self.assertTrue(first + 24 * tube.HALF < was[0] < first + 28 * tube.HALF)
         p.compose()
-        p.remote("west")
-        p.remote("north")
-        self.assertEqual((p.sleep, p.cc, self.store["tv_subtitles"]), (30, False, False))
+        for _ in range(90):
+            p.remote("left")
+        self.assertEqual((p._cell(), p.guide["start"]), (now, first))  # and all the way back
         p.remote("down")
         p.remote("down")
         p.remote("open")
         self.assertEqual((p.guide, p.n), (None, 8))
         self.plays()
-        p.remote("open")
+        p.remote("north")
         p.remote("back")
         self.assertTrue(p.on and not p.guide and "message" not in p.until)
+        p.remote("north")
+        p.remote("north")                                # the same button closes it
+        self.assertIsNone(p.guide)
+
+    def test_play_something_later_now(self):
+        p, mpv = self.p, self.on()
+        p.remote("north")
+        p.remote("down")
+        p.remote("right")
+        p.remote("right")
+        cell = p._cell()
+        p.compose()
+        self.assertIn("Play it now", p.hint(("✕", "○", "□", "△"), "OPTIONS"))
+        p.remote("open")
+        self.assertEqual((p.guide, p.n, p.before), (None, 5, 4))
+        self.plays()
+        self.assertEqual((mpv.files[-1], p.shifted), ((cell[2]["file"], 0.0), True))
+        self.assertIn("banner", p.until)
+        row, i = p.now
+        p._heard("over", p._playing)                     # and then what comes after that
+        self.plays()
+        self.assertEqual(p.now[0][p.now[1]][0], row[i][1])
+        p.remote("up")
+        self.plays()
+        self.assertFalse(p.shifted)                      # another channel is live again
+        p.remote("north")
+        p.remote("right")
+        self.bad = {p._cell()[2]["id"]}                  # it's gone
+        p.remote("open")
+        self.assertTrue(T.until(lambda: p.mode == "blue"))
+        self.assertIn("isn't there", p.wrong)
+        p._again = 0
+        p._second()                                      # and then it's what's on
+        self.plays()
+        self.assertFalse(p.shifted)
+
+    def test_reminders(self):
+        p, told = self.p, []
+        self.on()
+        p.app.notify = lambda *a, **k: told.append((a, k))
+        p.remote("north")
+        p.remote("west")                                 # that's on already
+        self.assertEqual(p.marks, [])
+        p.remote("down")
+        p.remote("right")
+        cell = p._cell()
+        p.remote("west")
+        self.assertEqual([(m["n"], m["at"]) for m in self.store["tv_reminders"]], [(5, cell[0])])
+        p.compose()
+        p.remote("west")
+        self.assertEqual(self.store["tv_reminders"], [])
+        p.remote("west")
+        p._look_at_marks()
+        self.assertEqual(len(p.marks), 1)                # not yet
+        soon = lambda: p.marks[0].update(at=time.time() + 5, to=time.time() + 1300)  # noqa: E731
+        with mock.patch.object(p, "_still", lambda _m: True):
+            soon()
+            p._look_at_marks()
+            self.assertIsNone(p.offer)                   # not over the guide
+            p.remote("back")
+            p._look_at_marks()
+            self.assertEqual((p.offer["n"], p.marks, self.store["tv_reminders"]), (5, [], []))
+            p.compose()
+            p.remote("right")                            # the rest of the buttons just work
+            self.assertTrue(p.offer)
+            p.remote("open")
+            self.assertEqual((p.n, p.offer, p.paused), (5, None, False))
+            self.plays()
+            for close in (lambda: p.remote("back"), lambda: (p.until.pop("offer"), p.compose())):
+                p.remind(4, cell)
+                soon()
+                p._look_at_marks()
+                self.assertTrue(p.offer)
+                close()
+                self.assertEqual((p.offer, p.n, p.words.startswith("PRESS")), (None, 5, False))
+            p.remind(5, cell)
+            soon()
+            p._look_at_marks()
+            self.assertIsNone(p.offer)                   # you're there
+            p.switch_off()
+            p.remind(9, cell)
+            p.renumbered({9: 4, 4: 9})                   # the channel moved
+            soon()
+            p._look_at_marks()
+            self.assertEqual((told[-1][0][2].split(" of")[0], told[-1][1], p.n, self.store["tv_last"]), ("On channel 4", {"page": "tv"}, 4, 4))
+            p.remind(5, cell)
+            p.marks[0].update(at=time.time() - 4000, to=time.time() - 2000)
+            p._look_at_marks()                           # your PC was asleep
+        self.assertEqual((len(told), p.marks), (1, []))
+        p.remind(5, cell)
+        self.assertTrue(p._still(p.marks[0]))
+        p.marks[0]["id"] = -1                            # something else is on there now
+        self.assertFalse(p._still(p.marks[0]))
+
+    def test_menu(self):
+        p, mpv = self.p, self.on()
+        rows = lambda: [r[0] for r in p.menu.rows]  # noqa: E731
+        value = lambda k: next(r[2] for r in p.menu.rows if r[0] == k)  # noqa: E731
+        go = lambda k: setattr(p.menu, "at", rows().index(k))  # noqa: E731
+        p.remote("west")
+        self.assertEqual((rows(), value("subs")), (["subs", "timing", "sleep", "over", "setup"], "On"))
+        p.compose()
+        p.remote("open")
+        self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", ["subs", "sleep", "over", "setup"], False))
+        p.remote("left")
+        p.remote("down")
+        p.remote("left")
+        p.remote("left")
+        self.assertEqual((value("timing"), self.store["tv_subs"]["/m/a.mkv"]["shift"], p.level), ("1 s sooner", -1, 60))  # (not the volume)
+        mpv.tracks = [{"type": "audio", "id": 1, "lang": "spa"}, {"type": "audio", "id": 2, "lang": "eng"}, {"type": "sub", "id": 1, "lang": "eng"},
+                      {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
+        self.win.full = True
+        p._second()
+        self.assertEqual(rows(), ["subs", "which", "timing", "track", "shape", "sleep", "over", "setup"])
+        self.assertEqual(p.menu.rows[p.menu.at][0], "timing")  # you stay where you were
+        go("track")
+        p.remote("right")
+        self.assertEqual((mpv.track, value("track")), (2, "English"))
+        go("which")
+        p.remote("right")
+        p.remote("right")                                # before the first one is there
+        self.assertIn("SDH", value("which"))
+        self.assertTrue(T.until(lambda: p.menu._going is None and self.store["tv_subs"]["/m/a.mkv"].get("pick") == 2))
+        p.remote("right")
+        self.assertEqual(value("which"), "Automatic")
+        go("shape")
+        p.remote("right")
+        self.assertEqual((self.store["tv_fit"], value("shape")), ("zoom", "Zoomed in"))
+        go("sleep")
+        p.remote("right")
+        p.remote("right")
+        p.remote("left")
+        self.assertEqual((p.sleep, value("sleep")), (30, "30 minutes"))
+        p.compose()
+        self.win.full = False
+        go("over")
+        p.remote("right")                                # nothing to change there
+        self.assertTrue(p.menu)
+        p.remote("open")
+        self.assertEqual((p.menu, mpv.files[-1][1], p.shifted), (None, 0.0, True))
+        self.plays()
+        p.remote("west")
+        p.remote("north")                                # to the guide, and that's over it
+        self.assertTrue(p.guide and p.menu is None)
+        p.remote("menu")
+        self.assertTrue(p.menu and p.guide is None)
+        p.remote("west")
+        self.assertIsNone(p.menu)
+        p.remote("west")
+        p.remote("back")
+        self.assertTrue(p.menu is None and p.on)
+        p.remote("west")
+        p.pressed -= 100
+        p._second()
+        self.assertIsNone(p.menu)
+        p.remote("west")
+        p.tune(5)                                        # nothing plays yet
+        p.menu.fill()
+        p.compose()
+        self.assertEqual(rows(), ["subs", "sleep", "setup"])
+
+    def test_the_mouse_on_the_screen(self):
+        p = self.p
+        self.on()
+        def click(x, y, kind=Gdk.EventType.BUTTON_PRESS):
+            a, b, w, h = p._form().tube
+            p._click(None, types.SimpleNamespace(x=a + x * w / p.w, y=b + y * h / tube.H, type=kind, button=1))
+        def on(what):
+            p.compose()
+            x, y, w, h = next(r for r, k in p._spots if k == what)
+            click(x + w / 2, y + h / 2)
+        def button(what):
+            x, y, w, h = p._form().keys[what]
+            p._click(None, types.SimpleNamespace(x=x + w / 2, y=y + h / 2, type=Gdk.EventType.BUTTON_PRESS, button=1))
+        button("guide")
+        later = p.guide["rows"][1][2][-1]
+        on((1, later[0]))
+        self.assertEqual((p.guide["at"], p._cell(), p.n), (1, later, 4))
+        on((1, later[0]))                                # and once more
+        self.assertEqual((p.guide, p.n), (None, 5))
+        self.plays()
+        button("guide")
+        on((0, None))
+        on((0, None))
+        self.assertEqual(p.n, 4)
+        self.plays()
+        button("guide")
+        p._wheel(None, types.SimpleNamespace(direction=Gdk.ScrollDirection.DOWN))
+        self.assertEqual((p.guide["at"], p.level), (1, 60))
+        button("guide")
+        self.assertIsNone(p.guide)
+        button("menu")
+        on((0, 1))
+        self.assertFalse(p.cc)
+        on((0, -1))
+        self.assertTrue(p.cc)
+        click(p.w - 5, tube.H - 5)                       # next to it
+        self.assertTrue(p.menu is None and p.on and not self.win.full)
+
+    def test_sharper_on_a_big_set(self):
+        p = self.p
+        self.on()
+        self.assertEqual(p.sharp, 1)
+        with mock.patch.object(self.m, "BIG", 100):
+            p._shape = None
+            p._form()
+            self.assertEqual((p.w, p.sharp, p.compose().get_width()), (640, 1.5, 960))
+            self.store["tv_fit"] = "zoom"                # that's only for a full screen
+            p._fit()
+            self.assertIn(("panscan", 0), p.player.did[-2:])
+
+    def test_it_says_once_that_the_buttons_changed(self):
+        self.store["tv_last"] = 4
+        self.p.app.nav = types.SimpleNamespace(on=True, pad=None, follow=lambda: None)
+        self.on()
+        self.assertIn("PAUSES NOW", self.p.words)
+        self.p.switch_off()
+        self.p.words = ""
+        self.on()
+        self.assertEqual(self.p.words, "")
 
     def test_subtitles(self):
         p, mpv = self.p, self.on()
         self.assertTrue(p.cc and mpv.options["subs"])    # on, unless you say no
-        p.remote("north", held=True)
+        p.captions()
         self.assertEqual((p.cc, p.words, mpv.did[-1], p.n), (False, "SUBTITLES OFF", ("subs", False), 4))
         x, y, w, h = p._form().keys["subs"]
         p._click(None, types.SimpleNamespace(x=x + w / 2, y=y + h / 2, type=Gdk.EventType.BUTTON_PRESS, button=1))
@@ -349,7 +577,19 @@ class Set(V.Home):
         s, nav = tvsetup.TvSetup(None, self.p), padnav.Nav(None)
         self.addCleanup(s.d.destroy)
         close = s.d.get_widget_for_response(Gtk.ResponseType.CANCEL)
-        self.assertIs(nav._start(s.d, {close: (0, 500, 9, 9), s.speak: (0, 0, 9, 9)}), s.speak)
+        first = s.d.start_at
+        self.assertEqual(first.get_children()[0].get_text(), "Channels")
+        self.assertIs(nav._start(s.d, {close: (0, 500, 9, 9), first: (0, 0, 9, 9)}), first)
+        for by, there in ((1, "subtitles"), (1, "picture"), (1, "channels"), (-1, "picture")):  # L1 and R1
+            s.d.flip(by)
+            self.assertEqual(s.stack.get_visible_child_name(), there)
+        nav.on, nav.front = True, lambda: s.d
+        self.addCleanup(setattr, nav, "on", False)
+        nav.do("r1")
+        self.assertEqual(s.stack.get_visible_child_name(), "channels")
+        again = tvsetup.TvSetup(None, self.p, "subtitles")
+        self.addCleanup(again.d.destroy)
+        self.assertEqual(again.stack.get_visible_child_name(), "subtitles")
 
     def test_the_ways_into_setup(self):
         p, opened = self.p, []
@@ -359,13 +599,15 @@ class Set(V.Home):
                 n, opened[:] = len(opened), []
                 return n
             self.on()
-            p.remote("open")
             p.remote("west")
-            self.assertEqual((p.sleep, came()), (30, 0))
-            p.remote("west", held=True)                # □ held, in the guide
-            self.assertEqual((p.guide, came(), p.on), (None, 1, True))
+            p.remote("up")                             # the last one in the menu
+            self.assertEqual(came(), 0)
+            p.remote("open")
+            self.assertEqual((p.menu, came(), p.on), (None, 1, True))
             ev = types.SimpleNamespace(state=0, keyval=Gdk.KEY_o)
-            self.assertTrue(p.key(ev))
+            self.assertTrue(p.key(ev) and p.menu)      # on: the menu
+            p.switch_off()
+            self.assertTrue(p.key(ev))                 # off: there's no screen to put it on
             self.assertEqual(came(), 1)
 
     def test_subtitles_only_because_its_foreign(self):
@@ -374,9 +616,9 @@ class Set(V.Home):
         mpv = self.on()
         mpv.foreign = True
         self.assertTrue(self.p._subs())
-        self.p.remote("north", held=True)              # off, for this one
+        self.p.captions()                              # off, for this one
         self.assertEqual((self.p._subs(), self.p.words, self.store["tv_subtitles"]), (False, "SUBTITLES OFF", False))
-        self.p.remote("north", held=True)
+        self.p.captions()
         self.assertEqual((self.p._subs(), self.store["tv_subtitles"]), (True, True))
 
     def test_a_tap_or_a_hold(self):
@@ -525,7 +767,7 @@ class Set(V.Home):
         paused = lambda: [v for k, v in (x for x in mpv.did if len(x) == 2) if k == "pause"][-1]  # noqa: E731
         def space():
             return p.key(types.SimpleNamespace(keyval=Gdk.KEY_space, state=Gdk.ModifierType(0)))
-        p.remote("open", held=True)
+        p.remote("open")
         self.assertEqual((p.paused, paused(), p.shifted, p.guide), (True, "yes", True, None))
         self.assertTrue(T.until(lambda: p._k > 2))        # it won't sit still
         p.compose()
@@ -538,9 +780,9 @@ class Set(V.Home):
         self.assertEqual((p.paused, paused()), (True, "yes"))
         p.remote("open")                                  # a tap: on again, not the guide
         self.assertEqual((p.paused, paused(), p.guide, p.words), (False, "no", None, "PLAY"))
-        p.remote("open")
+        p.remote("north")
         self.assertTrue(p.guide)
-        p.remote("open", held=True)                       # in the guide it's just ✕
+        p.remote("open")                                  # in the guide that's "watch"
         self.assertEqual((p.guide, p.paused), (None, False))
         self.assertTrue(space() and p.paused and space() and not p.paused)
         space()
@@ -825,7 +1067,7 @@ class Set(V.Home):
         self.assertEqual([round(v) for v in p._form().tube], [0, 0, a.width, a.height])
         self.assertEqual(p.w, tube.wide_for(a.width, a.height))
         self.assertIn(("size", round(p.w * 1.5), 720), mpv.did)
-        p.remote("open")
+        p.remote("north")
         self.assertEqual(p.compose().get_width(), round(p.w * 1.5))
         p.remote("back")
         for how, asked in (("zoom", ("panscan", 1)), ("stretch", ("keepaspect", "no")), ("", ("keepaspect", "yes"))):
@@ -851,6 +1093,19 @@ class Set(V.Home):
         self.assertTrue(T.until(lambda: p.n == 11))
         key("m")
         self.assertIn(("mute", "yes"), p.player.did)
+        self.plays()
+        key("Return")                                    # Enter and G are the guide, Space is pause
+        self.assertTrue(p.guide and not p.paused)
+        key("Escape")
+        key("g")
+        key("Right")
+        key("r")
+        self.assertEqual(len(p.marks), 1)
+        key("g")
+        key("i")
+        self.assertTrue(p.guide is None and "banner" in p.until)
+        key("Tab")
+        self.assertEqual(p.n, 4)
 
     def test_no_flicker(self):
         self.store["calm"] = True
@@ -878,7 +1133,7 @@ class Set(V.Home):
 
 class Drawing(unittest.TestCase):
     def test_any_size(self):
-        for w, h, bare in ((420, 300, False), (1920, 1000, False), (1920, 1080, True), (700, 1200, True)):
+        for w, h, bare in ((420, 300, False), (700, 900, False), (1920, 1000, False), (1920, 1080, True), (700, 1200, True)):
             s = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
             shape = tube.Shape(w, h, bare)
             tube.draw_set(cairo.Context(s), shape)
@@ -892,11 +1147,13 @@ class Drawing(unittest.TestCase):
         for w, h, wide in ((1920, 1080, 854), (2560, 1440, 854), (1920, 1200, 768), (3440, 1440, 1146), (1024, 768, 640), (1080, 1920, 640), (5120, 1080, tube.MOST)):
             self.assertEqual(tube.wide_for(w, h), wide)
             pic = cairo.ImageSurface(cairo.FORMAT_RGB24, wide, tube.H)
-            cr, rows = cairo.Context(pic), [(n, f"Channel {n}", [(0, 9000, "Something", False)]) for n in range(9)]
+            cr, rows = cairo.Context(pic), [(n, f"Channel {n}", [(0, 9000, "Something", False, True)]) for n in range(9)]
             tube.guide(cr, lambda cr: tube.static(cr), rows, 8, 0, 60, ("Something", "about", "now"), [("X", "WATCH")], True, wide)
             pic.flush()
             data, at = bytes(pic.get_data()), lambda x, y: y * pic.get_stride() + x * 4  # noqa: E731
             self.assertNotEqual(data[at(wide - 30, 440):][:3], data[at(wide - 2, 440):][:3])  # the grid goes on to the right edge
+            red = [y for y in range(0, tube.H, 2) for x in range(0, wide, 2) if data[at(x, y) + 2] > 200 and data[at(x, y) + 1] < 120]
+            self.assertTrue(red and max(red) < 220)       # where we are now is only on the line with the times
             for draw in (lambda: tube.blue(cr, "NO SIGNAL", "why", wide), lambda: tube.calm(cr, "ONE MOMENT", wide), lambda: tube.power(cr, 0.5, wide),
                          lambda: tube.banner(cr, 1, "a", "b", "c", "d", "e", wide), lambda: tube.volume(cr, 50, w=wide), lambda: tube.number(cr, 1, "a", wide)):
                 draw()

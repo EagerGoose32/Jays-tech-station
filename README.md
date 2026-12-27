@@ -19,14 +19,16 @@ It's made for people who are **new to Linux**: everything a button does is expla
 ![The TV tab: a cartoon on channel 4, with subtitles and the channel's logo in the corner](docs/screenshots/tv.png)
 
 - **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, or add one for any show or network.
-- **A real schedule.** Everything has its time, and it goes on while you're not watching. The guide shows what's on now and what's next.
+- **A real schedule.** Everything has its time, and it goes on while you're not watching. The guide shows what's on now and what's next. Go to something later and play it right away, or get a reminder when it starts.
 - **It feels like one**: static between channels, a cable box with green digits, a logo in the corner, and stripes over the picture when you fast forward.
 - **But you can do what you couldn't in 2003**: pause, rewind, skip a show, or start it from the beginning.
+- **Its own menu**, on its own screen: subtitles, sound track, sleep timer and more, while the show goes on behind it.
 - **Subtitles** from the video or your own files, in the size and color you like, and moved if they're too early or late. An episode has none? It can look them up on the internet and keep them next to the video (off until you switch it on).
 - **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer switches it off.
 
 <p>
   <img src="docs/screenshots/tv-guide.png" width="49%" alt="The TV guide: what's on now and next on every channel">
+  <img src="docs/screenshots/tv-menu.png" width="49%" alt="The TV's own menu, over a cartoon: subtitles, subtitle timing, sleep timer">
   <img src="docs/screenshots/tv-forward.png" width="49%" alt="Fast forward, with stripes over the picture like a VCR">
 </p>
 
@@ -38,18 +40,20 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | Switch it on | ✕ | Enter |
 | Change the channel | ▲ ▼ | ▲ ▼, or type its number |
 | Volume | ◀ ▶ | ◀ ▶, M for mute |
-| Guide | ✕ | Enter or G |
-| Pause | hold ✕ | Space |
+| Guide | △ | Enter or G |
+| In the guide: play it now / remind me | ✕ / □ | Enter / R |
+| Menu | □ | O |
+| Pause | ✕ | Space |
 | Next show / back to the beginning | R1 / L1 | N / P |
 | Fast forward / rewind | hold R1 / L1 | L / J (10 seconds) |
-| What's on | □ | I |
+| What's on | □ (at the top of the menu) | I |
 | Start it over | hold □ | R |
-| Last channel | △ | Tab |
-| Subtitles | hold △ | S |
+| Last channel | hold △ | Tab |
+| Subtitles | □, first line | S |
 | Full screen | OPTIONS | F11 |
 | Off | ○ twice | Esc twice |
 
-With the mouse, press the buttons on the set and the cable box.
+With the mouse, press the buttons on the set and the cable box, or click right on the guide and the menu.
 
 </details>
 
