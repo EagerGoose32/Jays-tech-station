@@ -9,6 +9,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 import kodi
 import mpvlib
+import subhunt
 import sysutil as su
 import tube
 import tv
@@ -47,6 +48,7 @@ WIND = 200                   # ms between two pictures while you wind
 GEARS = ((0, 20), (2, 60), (5, 180))  # held for so many seconds: so many times as fast
 SHAKE = 120                  # ms between two pictures of a tape on pause
 DIM = 5 * 60                 # seconds on pause without a button: the picture goes dark, and your screen may switch off
+HUNT = 4                     # seconds on an episode without subtitles before we look for them online. (Flipping past isn't watching)
 LANDS = 3                    # seconds a jump gets, before we ask for the next one anyway
 SURE = 3                     # seconds in which a second ○ switches it off
 
@@ -90,6 +92,8 @@ class TvPage(ui.Page):
         self._aim, self._landing = 0.0, 0 # where we jumped to, and when to stop waiting for the picture there (0: it's there)
         self._fresh_one = False           # another file starts, so "playing" isn't about a jump
         self._hello = False               # say what it is once it plays
+        self._hunter = self._hunting = 0  # the timer, and are we looking right now
+        self.putting = None               # subhunt.PutInside while it's at work
         self.paused = self._dark = False  # _dark: for so long that your screen may go off
         self._shake = 0                   # its timer
         self.logos = su.conf_get("tv_logos", True)
@@ -122,6 +126,9 @@ class TvPage(ui.Page):
     def shutdown(self):
         """The app is closing. mpv has to be gone before Python is."""
         self._stay()
+        if self.putting:
+            self.putting.stop()  # (your video stays as it was)
+            self.putting.over.wait(3)
         p, self.player, self.on = self.player, None, False
         if p:
             t = threading.Thread(target=p.close, args=(1,), daemon=True)
@@ -343,6 +350,7 @@ class TvPage(ui.Page):
             self.mode, self._late, self._fails = "video", 0, 0
             self._tell()
             self._find_logo()
+            self._hunt_soon()
             if self.changed:
                 self.changed()
             return self._redraw()
@@ -499,6 +507,84 @@ class TvPage(ui.Page):
             self.say("FROM THE START")
             self.shifted = True
             self._start(*self.now)
+
+    # ------------------------------------------------------------ subtitles from the internet
+    @property
+    def getting(self):  # (the Privacy page has a switch for it too)
+        return bool(su.conf_get("tv_sub_get", False))
+
+    def _hunt_soon(self):
+        if self._hunter:
+            GLib.source_remove(self._hunter)
+            self._hunter = 0
+        if self.getting and self._subs() and self.player.sub is None and self.now[0][self.now[1]][3]:
+            self._hunter = GLib.timeout_add(HUNT * 1000, self._hunt_now)
+
+    def _hunt_now(self):
+        self._hunter = 0
+        if self.on and self.mode == "video" and self.now and self.player and self.player.sub is None and self._subs():
+            self.hunt()
+        return False
+
+    def hunt(self, another=False, then=None):
+        """Subtitles for this episode from the internet, next to the video. another: those it has aren't right. then(what went wrong, or ""): it was you
+        who asked, so you hear it either way."""
+        p = self.player
+        if not p or self.mode != "video" or self._fresh_one or self._hunting:
+            return then and then("Still looking…" if self._hunting else "There's nothing on right now.")
+        row, i = self.now
+        x, show = row[i][2:4]
+        read, long = tv.reading(), p.long
+        self._hunting = True
+
+        def look():
+            f = subhunt.find(x, show, long, read["want"], read["sounds"], another)
+            if not f:
+                return None
+            if p is not self.player or p.path != x["file"]:
+                return f, False
+            if another:
+                p.shift(0)  # (that was for the last ones)
+            return f, p.look_again(f) and (not another or p.show(f))  # (your choice: then it stays with this episode)
+
+        def found(r):
+            self._hunting = False
+            still = p is self.player and p.path == x["file"] and self.now is not None and self.now[0][self.now[1]][2] is x
+            if isinstance(r, Exception) and not isinstance(r, subhunt.Trouble):
+                print("tv, subtitles:", repr(r))
+                r = subhunt.Trouble("Something went wrong while looking for subtitles.")
+            if isinstance(r, tuple) and still:
+                if another:
+                    self._keep_subs(p)
+                if r[1]:
+                    self.say("FOUND SUBTITLES")
+                self._redraw(True)
+            if then:
+                then(str(r) if isinstance(r, Exception) else "" if r else "Nobody seems to have subtitles for this one.")
+            elif isinstance(r, Exception):
+                print("tv, subtitles:", r)
+            if self.on and not still and self.mode == "video" and not self._fresh_one:
+                self._hunt_soon()
+        su.background(look, found)
+
+    def want_getting(self, on):
+        su.conf_set("tv_sub_get", on)
+        if self.on and self.mode == "video" and self.player and not self._fresh_one:
+            self._hunt_soon()
+
+    def put_inside(self, then):
+        """What's shown now goes inside the video itself. then(what to tell you), once it's done."""
+        p = self.player
+        which = p.reads()[0]
+        job = self.putting = subhunt.PutInside(p.path, which, tv.reading()["want"], p.own.get(p.path, {}).get("shift", 0))
+
+        def done(r):
+            self.putting = None
+            if isinstance(r, Exception) and not isinstance(r, subhunt.Trouble):
+                print("tv, subtitles inside:", repr(r))
+                r = "That didn't work, so your video is as it was."
+            then(str(r) if r else "Done: they're inside the video now.")
+        su.background(job.run, done)
 
     # ------------------------------------------------------------ pause
     def pause(self):
@@ -802,7 +888,8 @@ class TvPage(ui.Page):
         if self.guide:
             pass  # (it says so there)
         elif self.cc and self.player and self.mode == "video" and self.player.sub is None:
-            self.say("NO SUBTITLES FOR THIS ONE")
+            self.say("LOOKING FOR SUBTITLES" if self.getting and self.now[0][self.now[1]][3] else "NO SUBTITLES FOR THIS ONE")
+            self._hunt_soon()
         else:
             self.say(f"SUBTITLES {'ON' if self.cc else 'OFF'}")
         self._redraw(True)  # the light of its button too

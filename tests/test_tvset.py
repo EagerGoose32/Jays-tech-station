@@ -76,6 +76,11 @@ class Fake:
             self.tracks.append({"type": "sub", "id": 9, "external": True, "external-filename": pick})
         return True
 
+    def look_again(self, file):
+        self.did.append(("look again", file))
+        self.sub = 9
+        return True
+
     def shift(self, secs):
         self.own[self.path] = {**self.own.get(self.path, {}), "shift": secs}
 
@@ -591,8 +596,94 @@ class Set(V.Home):
             for sharp in (1, 1.5):
                 s = tube.badge(n, name, sharp)
                 self.assertTrue(any(s.get_data()))
+                a, b = (bytes(tube.badge(n, x, sharp).get_data())[:int(38 * sharp) * s.get_stride()] for x in ("I", "J"))
+                self.assertEqual(a, b)                    # the name doesn't change the shape: no line from one to the other
                 for room in ((0, 0, 640, 480), (0, 60, 640, 360), (106, 0, 640, 480)):
                     tube.bug(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 853, 480)), s, room, n % 2, n)
+
+    def test_missing_subtitles(self):
+        import subhunt
+        asked, answer = [], [None]
+        def find(x, show, long, lang, sounds, another):
+            asked.append((x["id"], show["title"], long, lang, another))
+            if isinstance(answer[0], Exception):
+                raise answer[0]
+            return answer[0]
+        for obj, name, new in ((self.m, "HUNT", 0.02), (subhunt, "find", find)):
+            q = mock.patch.object(obj, name, new)
+            q.start()
+            self.addCleanup(q.stop)
+        p, plain = self.p, Fake.__init__
+        def bare(self_, *a, **k):
+            plain(self_, *a, **k)
+            self_.sub = None
+        with mock.patch.object(Fake, "__init__", bare):
+            p.remote("open")
+        self.plays()
+        mpv = p.player
+        now = lambda: p.now[0][p.now[1]]  # noqa: E731
+        mpv.path = now()[2]["file"]
+        T.until(lambda: False, 0.2)
+        self.assertEqual(asked, [])                       # off until you say so
+        answer[0] = "/m/new.en.srt"
+        p.want_getting(True)
+        self.assertTrue(T.until(lambda: p.words == "FOUND SUBTITLES"))
+        self.assertEqual((asked, mpv.did[-1], self.store["tv_sub_get"]), ([(now()[2]["id"], now()[3]["title"], 1300.0, "en", False)], ("look again", "/m/new.en.srt"), True))
+        p._hunt_soon()                                    # it has them now
+        self.assertEqual(p._hunter, 0)
+        mpv.sub, said = None, []
+        p.want_subs(False)                                # you don't want any
+        p._hunt_soon()
+        self.assertEqual(p._hunter, 0)
+        p.captions()
+        self.assertEqual(p.words, "LOOKING FOR SUBTITLES")
+        answer[0] = subhunt.Trouble("no internet")        # by itself it keeps that to itself
+        self.assertTrue(T.until(lambda: len(asked) == 2 and not p._hunting))
+        self.assertEqual(p.words, "LOOKING FOR SUBTITLES")
+        p.hunt(True, said.append)                         # but if you asked, you hear it
+        self.assertTrue(T.until(lambda: said))
+        answer[0] = None
+        p.hunt(False, said.append)
+        p.hunt(False, said.append)
+        self.assertTrue(T.until(lambda: len(said) == 3))
+        self.assertEqual(said, ["no internet", "Still looking…", "Nobody seems to have subtitles for this one."])
+        mpv.own[mpv.path], answer[0] = {"shift": 2}, "/m/new.en.srt"
+        p.hunt(True, said.append)
+        self.assertTrue(T.until(lambda: len(said) == 4))
+        self.assertEqual((said[-1], self.store["tv_subs"][mpv.path]), ("", {"pick": "/m/new.en.srt", "shift": 0}))
+        answer[0] = "/m/late.srt"                         # you flipped away meanwhile
+        p.words = ""
+        p.hunt(False)
+        p.tune(5)
+        self.assertTrue(T.until(lambda: not p._hunting))
+        self.assertNotEqual(p.words, "FOUND SUBTITLES")
+        p.want_getting(False)
+        self.assertTrue(T.until(lambda: p.mode != "snow" or p._playing))
+
+    def test_missing_subtitles_in_setup(self):
+        import privacy
+        import subhunt
+        p, mpv = self.p, self.on()
+        mpv.path = p.now[0][p.now[1]][2]["file"]
+        s = self.m.tvsetup.TvSetup(None, p)
+        self.addCleanup(s.d.destroy)
+        self.assertEqual((s.hunt.get_visible(), s.hunt.get_label(), s.inside.get_visible()), (True, "Look on the internet", False))
+        with mock.patch.object(privacy, "why_not", lambda _s: "Not allowed"):
+            s.hunt.clicked()
+        self.assertEqual(s.pick_said.get_text(), "Not allowed.")
+        got = os.path.splitext(mpv.path)[0] + ".en.srt"
+        with mock.patch.object(subhunt, "find", lambda *a: got):
+            s.hunt.clicked()
+            self.assertTrue(T.until(lambda: "Watch a bit" in s.pick_said.get_text()))
+        mpv.tracks, mpv.sub, mpv.near = [{"type": "sub", "id": 1, "external": True, "external-filename": got}], got, [got]
+        with mock.patch.object(subhunt, "known", lambda: {mpv.path: {"file": got}}):
+            s._sub_list()
+        self.assertEqual((s.hunt.get_label(), s.inside.get_visible()), ("Try others from the internet", True))
+        ran = []
+        with mock.patch.object(self.m.tvsetup.ui, "confirm", lambda *a, **k: True), mock.patch.object(subhunt.PutInside, "run", lambda job: ran.append((job.subs, job.shift))):
+            s.inside.clicked()
+            self.assertTrue(T.until(lambda: "inside the video now" in s.pick_said.get_text()))
+        self.assertEqual((ran, p.putting), ([(got, 0)], None))
 
     def test_the_buttons_on_the_box(self):
         p, mpv = self.p, self.on()
@@ -943,6 +1034,11 @@ class RealMpv(unittest.TestCase):
             self.assertTrue(said("mine") and float(p._get("sub-delay")) == -1.5)
             self.assertTrue(p.show(None) and said("folder"))
             self.assertEqual(p.own, {film: {"shift": -1.5}})
+            late = words("Film.en.srt", "just got it")       # one that came while it plays
+            self.assertTrue(p.look_again(late) and p.show(late) and said("just got it"))
+            words("Film.en.srt", "another one")              # and then other words in it
+            self.assertTrue(p.look_again(late) and said("another one"))
+            os.remove(late)
             wide = bytearray(128 * 72 * 4)
             self.assertFalse(p.take(wide))
             p.size(128, 72)
