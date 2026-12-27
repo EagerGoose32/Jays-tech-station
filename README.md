@@ -1,12 +1,16 @@
 # Jay's Tech Station
 
-**One friendly app for your Linux PC's hardware.** Drive health, USB sticks, Wi-Fi and your own hotspot, Bluetooth, graphics, power, displays, backups, network and security checks, your Android phone, a Wear OS watch, a VR headset, a gaming mouse, and a repair kit for fixing other people's computers. All in one window, with plain-English explanations instead of terminal commands.
+**One friendly home for your Linux PC.** Look after it, plug things into it, and lean back with it, all in one window and in plain English instead of terminal commands.
 
-**And a TV from 2003**, with channels made of your own shows and movies. [Have a look](#the-tv).
+- **Your PC**: health, drives, backups, power, screens and graphics
+- **What's around it**: Wi-Fi and your own hotspot, Bluetooth, privacy and security checks
+- **What you plug in**: headphones, mouse, keyboard, controller, Android phone, watch, VR headset, Flipper Zero
+- **Your evenings**: your music, movies and shows, and [a TV from 2003](#the-tv) with channels made of them. You can run all of it with a game controller
+- **Other people's PCs**: a repair kit, from check-in to invoice
 
 It's made for people who are **new to Linux**: everything a button does is explained right next to it, anything risky asks first, and nothing needs a terminal after the install.
 
-![Wi-Fi hotspot page](docs/screenshots/wifi-hotspot.png)
+![Home: what's playing, what's connected, your pins, and a door to each category](docs/screenshots/home.png)
 
 > Built and used daily on **Linux Mint 22 (Cinnamon)**. It should work on Ubuntu, Zorin, Pop!_OS and other Debian/Ubuntu-based systems. Other distros: the app runs, but the installer can only install packages with `apt`.
 
@@ -18,12 +22,12 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 ![The TV tab: a cartoon on channel 4, with subtitles and the channel's logo in the corner](docs/screenshots/tv.png)
 
-- **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, or add one for any show or network.
+- **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, add one for any show or network, and put them in your own order.
 - **A real schedule.** Everything has its time, and it goes on while you're not watching. The guide shows what's on now and what's next. Go to something later and play it right away, or get a reminder when it starts.
-- **It feels like one**: static between channels, a cable box with green digits, a logo in the corner, and stripes over the picture when you fast forward.
+- **It feels like one**: static between channels, a cable box with green digits, a logo in the corner (or your own), and stripes over the picture when you fast forward.
 - **But you can do what you couldn't in 2003**: pause, rewind, skip a show, or start it from the beginning.
 - **Its own menu**, on its own screen: subtitles, sound track, sleep timer and more, while the show goes on behind it.
-- **Subtitles** from the video or your own files, in the size and color you like, and moved if they're too early or late. An episode has none? It can look them up on the internet and keep them next to the video (off until you switch it on).
+- **Subtitles** from the video or your own files, in the size and color you like, and moved if they're too early or late. An episode has none? It can look them up on the internet and keep them next to the video, or put them inside it (off until you switch it on).
 - **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer switches it off.
 
 <p>
@@ -65,9 +69,11 @@ With the mouse, press the buttons on the set and the cable box, or click right o
 
 The pages are grouped the way they are on **Home**, the first thing you see. (You can drag them into your own order, rename the categories, pin what you use most, or hide what you don't.)
 
-![Home: what's playing, what's connected, your pins, and a door to each category](docs/screenshots/home.png)
+Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Give the song a heart or stars, and shuffle by them later. When nothing's on, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth or a USB sound cable, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
-Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Give the song a heart or stars, and shuffle by them later. When it's quiet, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth or a USB sound cable, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
+Got a [Kodi](https://kodi.tv) library? Keep going down: **Keep watching**, what's **on TV now**, your shows and your movies, with their posters. Press one and Kodi plays it from where you left off, and you're back here when it's over.
+
+![Further down on Home: what's on TV now, your shows and your movies](docs/screenshots/home-watch.png)
 
 Home is also a small hub for the rest of your PC: volume and brightness, night light and screen moods (Movie, Night, Gaming, Quiet), your own folders and apps (**＋ Add**), and USB drives with an Eject button while they're plugged in. Everything has its own switch in Settings, and nothing you open is written down.
 
@@ -86,6 +92,8 @@ A few tabs sit next to it in the title bar:
 The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
 
 **On the couch?** **F11** (or OPTIONS on a controller) makes it full screen, with everything as big as your screen allows. And it works with a **game controller**: press any button while its window is in front and a ring shows where you are, gliding from button to button. The mouse pointer hides until you touch the mouse. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. For text boxes it points you to **Phone Keys**, so you can type on your phone. It never listens while another program is in front.
+
+**Easier to see and use**: bigger text, strong contrast, and less movement and flicker, each with a switch in Settings. Screen readers know what every button, switch and list is called.
 
 ### System
 
@@ -122,6 +130,7 @@ More on Health: **[docs/health.md](docs/health.md)**.
 | **Scan Lab** (add-on) | Flags body cameras, plate readers, police gear, drones, stray trackers and more in the signals around you, with a score and a reason for each. Plus a live list and map of the **planes overhead**, with police aircraft picked out. **Monitor mode** (with a card that can) hears quiet cameras, Wi-Fi drones and deauth attacks. |
 
 <p>
+  <img src="docs/screenshots/wifi-hotspot.png" width="49%" alt="Wi-Fi: your own hotspot, with a code to join">
   <img src="docs/screenshots/bluetooth.png" width="49%" alt="Bluetooth page: devices, battery, connect and disconnect">
   <img src="docs/screenshots/scan-lab.png" width="49%" alt="Scan Lab: flagged signals nearby (test signals)">
 </p>
@@ -224,7 +233,7 @@ More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 | Page | What it does |
 |---|---|
-| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. |
+| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, strong contrast, less movement, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. |
 
 Search (Ctrl+K) finds any setting on any page.
 
@@ -293,7 +302,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Security tools** can only install the handful of tools listed on it (the root helper has a fixed allowlist); it will never install anything else, and it uses your normal package manager with a password prompt.
 - **Scan Lab names things, not people.** It reads what a gadget broadcasts to tell what it is and who made it. Phones and trackers change their address so they can't be followed, and Tech Station doesn't try to link one address to the next.
 - **One door to the internet.** Everything Tech Station requests itself goes through `app/privacy.py` (or asks it first, for name lookups and port scans), and a test fails if any other file opens its own connection. A VPN that leaks name lookups or IPv6 doesn't count as on. The **Privacy** page shows each thing that may go out, what went out since you opened the app, and lets you allow it always, only while your VPN is on, or never. It isn't a firewall: links open in your browser, updates and add-on installs run in a terminal, and other programs make their own connections.
-- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, album covers for players that stream (from wherever the player says, like Spotify), ISO updates you ask for, and the update check below.
+- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, album covers for players that stream (from wherever the player says, like Spotify), the weather on Home, missing subtitles for the TV (Gestdown gets the show, season and episode), what you type on the Ask tab, ISO updates you ask for, and the update check below. **Privacy → Going online** lists every one of them, and most are off until you switch them on.
 - **The update check is off until you switch it on.** It reads one public file from GitHub once a day (GitHub sees your IP address, like any website you open) and never installs anything by itself.
 
 ---
@@ -310,6 +319,12 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 Start here: **[docs/mouse-drivers.md](docs/mouse-drivers.md)**, and the template in [docs/examples/mouse_driver_template.py](docs/examples/mouse_driver_template.py). Drop your file into `~/.config/jays-tech-station/mice/`, press *Look again* on the Mouse page, done. Working driver? Please open a pull request so everyone with that mouse gets it!
 
 Supported so far: **UtechSmart Venus (wired)**.
+
+---
+
+## What's new
+
+Every version is in **[CHANGELOG.md](CHANGELOG.md)**. When there's a newer one than yours, **Settings → Updates** shows what's in it.
 
 ---
 
