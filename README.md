@@ -2,11 +2,58 @@
 
 **One friendly app for your Linux PC's hardware.** Drive health, USB sticks, Wi-Fi and your own hotspot, Bluetooth, graphics, power, displays, backups, network and security checks, your Android phone, a Wear OS watch, a VR headset, a gaming mouse, and a repair kit for fixing other people's computers. All in one window, with plain-English explanations instead of terminal commands.
 
+**And a TV from 2003**, with channels made of your own shows and movies. [Have a look](#the-tv).
+
 It's made for people who are **new to Linux**: everything a button does is explained right next to it, anything risky asks first, and nothing needs a terminal after the install.
 
 ![Wi-Fi hotspot page](docs/screenshots/wifi-hotspot.png)
 
 > Built and used daily on **Linux Mint 22 (Cinnamon)**. It should work on Ubuntu, Zorin, Pop!_OS and other Debian/Ubuntu-based systems. Other distros: the app runs, but the installer can only install packages with `apt`.
+
+---
+
+## The TV
+
+**Remember when something was just *on*?** The TV tab is a set from around 2003, and its channels are made of the shows and movies you already have. No picking, no scrolling: switch it on and you land in the middle of something.
+
+![The TV tab: a cartoon on channel 4, with subtitles and the channel's logo in the corner](docs/screenshots/tv.png)
+
+- **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, or add one for any show or network.
+- **A real schedule.** Everything has its time, and it goes on while you're not watching. The guide shows what's on now and what's next.
+- **It feels like one**: static between channels, a cable box with green digits, a logo in the corner, and stripes over the picture when you fast forward.
+- **But you can do what you couldn't in 2003**: pause, rewind, skip a show, or start it from the beginning.
+- **Subtitles** from the video or your own files, in the size and color you like, and moved if they're too early or late. An episode has none? It can look them up on the internet and keep them next to the video (off until you switch it on).
+- **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer switches it off.
+
+<p>
+  <img src="docs/screenshots/tv-guide.png" width="49%" alt="The TV guide: what's on now and next on every channel">
+  <img src="docs/screenshots/tv-forward.png" width="49%" alt="Fast forward, with stripes over the picture like a VCR">
+</p>
+
+<details>
+<summary><b>The remote</b>: controller and keyboard</summary>
+
+| | Controller | Keyboard |
+|---|---|---|
+| Switch it on | ✕ | Enter |
+| Change the channel | ▲ ▼ | ▲ ▼, or type its number |
+| Volume | ◀ ▶ | ◀ ▶, M for mute |
+| Guide | ✕ | Enter or G |
+| Pause | hold ✕ | Space |
+| Next show / back to the beginning | R1 / L1 | N / P |
+| Fast forward / rewind | hold R1 / L1 | L / J (10 seconds) |
+| What's on | □ | I |
+| Start it over | hold □ | R |
+| Last channel | △ | Tab |
+| Subtitles | hold △ | S |
+| Full screen | OPTIONS | F11 |
+| Off | ○ twice | Esc twice |
+
+With the mouse, press the buttons on the set and the cable box.
+
+</details>
+
+**What you need:** your shows and movies in [Kodi](https://kodi.tv)'s library, as files on this PC or a drive plugged into it. That's where the TV gets their names and genres. The TV plays them itself, so Kodi doesn't have to be open, and it never changes how far you are in a show there. It doesn't come with anything to watch.
 
 ---
 
@@ -23,7 +70,7 @@ Home is also a small hub for the rest of your PC: volume and brightness, night l
 A few tabs sit next to it in the title bar:
 
 - **Media**: what's playing with a big cover, albums from your own shelf, the posters of your movies and shows (from Kodi), and the players and drives you have to watch with. **Dim the lights** turns the whole screen into the cover, the song and a clock.
-- **TV**: a TV from around 2003, with channels made of your own shows and movies (from Kodi). Something is always on, so you land in the middle of it. With static, a guide, subtitles (also from your own files, or from the internet if an episode has none), a sleep timer, and your controller as the remote. You can pause, skip a show, rewind and fast forward too.
+- **TV**: your own shows and movies as TV channels, on a set from around 2003. [More above](#the-tv).
 - **Lab**: the Wi-Fi around you with how strong each network is, and all your gear in one place, plugged in or not (Flipper Zero, USB Wi-Fi adapters, VR headsets, phones, controllers, ESP32 and Arduino boards, radio sticks, or anything else you add), next to your scanning and tinkering pages, what your last drive found, and your PC's specs to copy when you ask for help.
 - **Ask** (only if you want it): ask Claude about your PC or an error. It runs [Claude Code](https://code.claude.com/docs/en/setup), Anthropic's program, which you install and sign in to yourself. It can answer and search the web, but not open your files or run anything. It only gets what you type and attach, and you can look at that first. Tech Station isn't made or endorsed by Anthropic.
 
