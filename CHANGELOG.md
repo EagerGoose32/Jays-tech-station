@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.4
+- Fixed: **"Sync to stick" could delete every ISO on your toolkit stick.** With "Also delete ISOs from the stick that aren't in the library" ticked and your ISO folder missing (its drive unplugged, say), everything looked like it wasn't in the library. If the folder is missing or empty, nothing is changed now, and it says why
+- **It asks before it deletes**, with the names. New ISOs are copied first, so if a copy fails, nothing is deleted
+- Fixed: one ISO that couldn't be read hid the ones after it, and those could be deleted from the stick too
+- The Toolkit stick page also opens when your ISO folder is on a drive that's unplugged
+
 ## 3.56.3
 - Fixed: **saving a wallet with a name you already used replaced the old one.** Also when you left the name empty twice, or the names only differed in a / or a dot. Now both stay, and the new one becomes "wallet 2"
 - Fixed: **`uninstall.sh --all` deleted your saved wallets** without a word. They stay now, and it says where they are

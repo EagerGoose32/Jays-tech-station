@@ -8,6 +8,7 @@ from gi.repository import GLib, Gtk
 
 import diag
 import drives as dv
+import isosync
 import isoupdate
 import jobs
 import sysutil as su
@@ -54,7 +55,11 @@ class RepairKitPage(ui.Page):
         c, b = ui.card("ISO library")
         row = Gtk.Box(spacing=8)
         self.dir_btn = Gtk.FileChooserButton(title="ISO folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
-        os.makedirs(dv.iso_dir(), exist_ok=True)
+        if not su.conf_get("iso_dir"):  # a folder you picked yourself may be on a drive that's unplugged: leave that alone
+            try:
+                os.makedirs(dv.iso_dir(), exist_ok=True)
+            except OSError:
+                pass  # the page says there's no such folder
         self.dir_btn.set_filename(dv.iso_dir())
         self.dir_btn.connect("file-set", lambda w: (su.conf_set("iso_dir", w.get_filename()), self.refresh()))
         row.pack_start(ui.label("Folder"), False, False, 0)
@@ -96,7 +101,8 @@ class RepairKitPage(ui.Page):
         folder = dv.iso_dir()
         lib = dv.list_isos(folder)
         disk, part, mp = ventoy_mount()
-        on_stick = {f for f, _s, _t in dv.list_isos(mp)} if mp else set()
+        stick = dv.list_isos(mp) if mp else []
+        on_stick = {f.lower() for f, _s, _t in stick}  # (the stick doesn't tell Mint.iso from mint.iso)
 
         b = self.stick_box
         for ch in b.get_children()[2:]:
@@ -112,13 +118,13 @@ class RepairKitPage(ui.Page):
                 b.pack_start(ui.hbox(ui.button("Mount it", lambda: (su.run(["udisksctl", "mount", "-b", part["path"]]),
                                                                      self.refresh()))), False, False, 0)
             else:
-                missing = [f for f, _s, _t in lib if f not in on_stick]
-                extra = sorted(on_stick - {f for f, _s, _t in lib})
+                missing = [f for f, _s, _t in lib if f.lower() not in on_stick]
+                extra = on_stick - {f.lower() for f, _s, _t in lib}
                 b.pack_start(ui.label(f"{len(on_stick)} tools on the stick · {len(missing)} to copy"
                                       + (f" · {len(extra)} only on the stick" if extra else ""), "dim"), False, False, 0)
                 self.prune = Gtk.CheckButton(label="Also delete ISOs from the stick that aren't in the library")
                 sync = ui.button("Sync to stick", lambda: self.sync(mp, folder), "go")
-                sync.set_sensitive(not self.copying and (bool(missing) or bool(extra)))
+                sync.set_sensitive(not self.copying and bool(lib) and (bool(missing) or bool(extra)))
                 b.pack_start(ui.hbox(sync, self.prune), False, False, 0)
                 self.bar = Gtk.ProgressBar(show_text=True, no_show_all=not self.copying)
                 b.pack_start(self.bar, False, False, 0)
@@ -127,13 +133,14 @@ class RepairKitPage(ui.Page):
         for ch in self.lib.get_children():
             self.lib.remove(ch)
         if not lib:
-            self.lib.attach(ui.label(f"No ISOs in {folder} yet.", "dim"), 0, 0, 3, 1)
+            self.lib.attach(ui.label(f"No ISOs in {folder} yet." if os.path.isdir(folder) else
+                                     f"Can't find {folder}. If it's on another drive, plug that in.", "dim"), 0, 0, 3, 1)
         for i, (f, size, mtime) in enumerate(lib):
             self.lib.attach(ui.label(f, "b"), 0, i, 1, 1)
             self.lib.attach(ui.label(su.human(size), "dim"), 1, i, 1, 1)
             self.lib.attach(ui.label(dt.date.fromtimestamp(mtime).isoformat(), "dim", "small"), 2, i, 1, 1)
-            self.lib.attach(ui.label("✔ on stick" if f in on_stick else ("not on stick" if mp else ""),
-                                     "ok" if f in on_stick else "dim", "small"), 3, i, 1, 1)
+            self.lib.attach(ui.label("✔ on stick" if f.lower() in on_stick else ("not on stick" if mp else ""),
+                                     "ok" if f.lower() in on_stick else "dim", "small"), 3, i, 1, 1)
         self.lib.show_all()
         self._fill_diag(mp)
 
@@ -184,44 +191,38 @@ class RepairKitPage(ui.Page):
         self.refresh()
 
     def sync(self, mp, folder):
-        lib = dv.list_isos(folder)
-        on_stick = {f for f, _s, _t in dv.list_isos(mp)}
-        todo = [(f, s) for f, s, _t in lib if f not in on_stick]
-        prune = sorted(on_stick - {f for f, _s, _t in lib}) if self.prune.get_active() else []
-        total = sum(s for _f, s in todo) or 1
-        free = shutil.disk_usage(mp).free
-        if total > free:
-            return self.status(f"Not enough room on the stick: need {su.human(total)}, have {su.human(free)}.")
+        if self.copying:
+            return
         self.copying = True
-        self.bar.show()
+        prune = self.prune.get_active()
+        su.background(lambda: isosync.plan(folder, mp, prune), self._sync_planned)
 
-        def work():
-            for f in prune:
-                os.remove(os.path.join(mp, f))
-            done = 0
-            for f, size in todo:
-                src, dst = os.path.join(folder, f), os.path.join(mp, f + ".part")
-                with open(src, "rb") as a, open(dst, "wb") as b:
-                    while True:
-                        chunk = a.read(8 * 1024 * 1024)
-                        if not chunk:
-                            break
-                        b.write(chunk)
-                        done += len(chunk)
-                        GLib.idle_add(self._progress, f, done, total)
-                    b.flush()
-                    os.fsync(b.fileno())
-                os.replace(dst, os.path.join(mp, f))
-            return len(todo), len(prune)
-
-        def finished(res):
+    def _sync_planned(self, plan):
+        if isinstance(plan, Exception):
+            return self._synced(plan)
+        if plan.delete and not self._ok_to_delete(plan):
             self.copying = False
-            if isinstance(res, Exception):
-                self.status(f"Copy stopped: {res}")
-            else:
-                self.status(f"Stick synced: {res[0]} copied" + (f", {res[1]} removed." if res[1] else "."))
-            self.refresh()
-        su.background(work, finished)
+            return self.status("Nothing was changed on the stick.")
+        self.bar.show()
+        su.background(lambda: isosync.run(plan, lambda *a: GLib.idle_add(self._progress, *a)), self._synced)
+
+    def _ok_to_delete(self, plan):
+        n = len(plan.delete)
+        names = [f"• {f} ({su.human(s)})" for f, s, _t in plan.delete[:10]] + ([f"…and {n - 10} more"] if n > 10 else [])
+        return ui.confirm(self.app.win, f"Delete {n} file{'s' if n != 1 else ''} from the stick?",
+                          f"Not in your library ({plan.folder}):\n\n" + "\n".join(names)
+                          + "\n\nThis can't be undone. New ISOs are copied first.",
+                          ok="Sync and delete", danger=True)
+
+    def _synced(self, res):
+        self.copying = False
+        if isinstance(res, isosync.CantSync):
+            self.status(str(res))
+        elif isinstance(res, Exception):
+            self.status(f"Sync stopped: {res}")
+        else:
+            self.status(f"Stick synced: {res[0]} copied" + (f", {res[1]} deleted." if res[1] else "."))
+        self.refresh()
 
     def _progress(self, name, done, total):
         self.bar.set_fraction(done / total)
