@@ -57,6 +57,7 @@ python3 app/techstation.py
 * **Never risk data without asking.** Destructive actions need a clear confirmation, and must re-check what they're about to touch.
 * **Root stays tiny.** New root actions go in the helper as a fixed verb with validated arguments, never a shell string.
 * **No phoning home.** Nothing gets uploaded unless the user presses a button that says so.
+* **For everyone.** A control needs a name a screen reader can say: `ui.setting_row()` gives it one, `ui.describe()` does it by hand. Letters need a contrast of 4.5 to 1. If it moves or flickers, ask `ui.calm()` first.
 * **New version?** Change `VERSION` in `app/techstation.py` and add what's new at the top of `CHANGELOG.md`. The update check reads that file, and a test makes sure they match.
 * **What you press comes first.** Nothing slow on the GTK thread, and big soft backgrounds go through `ui.Light`, which works them out once.
 * Run `python3 -m pyflakes app root/jays-tech-station-helper` before sending a PR.

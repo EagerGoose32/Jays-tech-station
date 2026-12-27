@@ -22,8 +22,15 @@ LOUD = "lavfi=[aformat=channel_layouts=stereo,dynaudnorm=f=300:g=9:p=0.7:m=6]"  
 # Everything leaves as the same plain stereo, through PulseAudio's door (PipeWire has one too). Straight into PipeWire, stereo was silent on a PC with
 # JamesDSP and Bluetooth headphones, and only mono came through. The comma: or else whatever mpv finds
 SOUND = {"ao": "pulse,", "audio_channels": "stereo", "audio_format": "float", "audio_samplerate": 48000}
-CC = {"sub_font": "DejaVu Sans Mono", "sub_font_size": 40, "sub_ass_override": "force", "sub_color": "#FFFFFF", "sub_back_color": "#FF000000",
-      "sub_border_size": 0, "sub_shadow_offset": 3, "sub_margin_y": 40}
+# How the subtitles look. Large ones are for the couch
+CC = {"sub_font": "DejaVu Sans Mono", "sub_ass_override": "force", "sub_margin_y": 40}
+SUB_SIZES = {"normal": ("Normal", 40), "large": ("Large", 54), "huge": ("Huge", 70)}
+BOX = {"sub_border_size": 0, "sub_shadow_offset": 3, "sub_back_color": "#FF000000"}
+SUB_LOOKS = {"box": ("White on black", {"sub_color": "#FFFFFF", **BOX}), "yellow": ("Yellow on black", {"sub_color": "#FFE14D", **BOX}),
+             "edge": ("White with a black edge", {"sub_color": "#FFFFFF", "sub_border_size": 3.5, "sub_shadow_offset": 0, "sub_back_color": "#00000000"})}
+# On a full screen: a show that isn't the shape of your screen
+FITS = {"": ("The way it was made", "THE WAY IT WAS MADE"), "zoom": ("Zoomed in, no bars", "ZOOMED IN"), "stretch": ("Stretched, no bars", "STRETCHED")}
+SHARP = 1.5                  # so much sharper on a full screen: 720 lines
 SNOW, STEP = 55, 25          # ms between two pictures of snow, and of the picture opening
 OPEN, SHUT = 0.45, 0.32      # seconds
 SHOWN = {"number": 3, "volume": 2, "banner": 6, "message": 3}
@@ -43,6 +50,8 @@ class TvPage(ui.Page):
     icon = "video-display"
     HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles (padnav.py)
     HELD = ("west", "north")
+    sub_sizes, sub_looks, fits = SUB_SIZES, SUB_LOOKS, FITS  # (for TV setup)
+    changed = None                # TV setup is open: it wants to know when something else is on
 
     def __init__(self, app):
         super().__init__(app)
@@ -69,7 +78,8 @@ class TvPage(ui.Page):
         self._k = self._snows = 0
         self._shape = self._set = self._glass = None
         self.pixels = bytearray(tube.W * tube.H * 4)
-        self.video = cairo.ImageSurface.create_for_data(self.pixels, cairo.FORMAT_RGB24, tube.W, tube.H)
+        self.w, self.sharp = tube.W, 1    # how wide the picture is (it's always tube.H high), and how many pixels one of those is
+        self.video = self._fresh = cairo.ImageSurface.create_for_data(self.pixels, cairo.FORMAT_RGB24, tube.W, tube.H)
         self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, tube.W, tube.H)
         self.work = queue.Queue()
         self._worker = None
@@ -111,17 +121,19 @@ class TvPage(ui.Page):
     def switch_on(self):
         if self.on:
             return
-        self.on, self._anim, self.mode, self.wrong = True, (True, time.monotonic()), "snow", ""
+        self.on, self._anim, self.mode, self.wrong = True, None if ui.calm() else (True, time.monotonic()), "snow", ""
         self.pressed, self.sleep, self.sleep_at, self._fails, self.guide, self.now, self.mute = time.monotonic(), 0, 0, 0, None, None, False
         GLib.timeout_add(STEP, self._moving)
         self._bars()
         self._stay_awake(True)
         threading.Thread(target=quiet_music, daemon=True).start()
         try:
-            self.player = mpvlib.Player(tube.W, tube.H, self._picture, self._told, volume=self.level, subs=self.cc, speak=su.conf_get("tv_audio", tv.SPEAK), mine=su.conf_get("tv_tracks", {}), **SOUND, **CC)
+            self.player = mpvlib.Player(*self._pixels(), self._picture, self._told, volume=self.level, subs=self.cc, speak=su.conf_get("tv_audio", tv.SPEAK),
+                                        mine=su.conf_get("tv_tracks", {}), read=tv.reading(), own=su.conf_get("tv_subs", {}), **SOUND, **CC, **self._sub_style())
         except OSError as e:
             print("tv:", e)
             return self._nothing("One thing is missing. In a terminal: sudo apt install libmpv2")
+        self._fit()
         nums = [c["id"] for c in tv.guide(self.lib)]
         if not nums:
             return self._nothing(NONE_ON if self.lib and tv.picks()["off"] else "There are no channels yet. They're made of the shows and movies in your Kodi library.")
@@ -143,7 +155,8 @@ class TvPage(ui.Page):
             threading.Thread(target=p.close, daemon=True).start()
         self._stay_awake(False)
         self._bars()
-        self._anim = None if quick else (False, time.monotonic())
+        ui.describe(self.area, "TV", "Enter switches it on")
+        self._anim = None if quick or ui.calm() else (False, time.monotonic())
         if self._anim:
             GLib.timeout_add(STEP, self._moving)
         su.conf_set("tv_last", self.n)
@@ -171,7 +184,37 @@ class TvPage(ui.Page):
             win.full_bar.set_visible(self._full() and not bare)
             win.bottom.set_visible(not bare)
         self._shape = None
+        self._canvas()
         self.area.queue_draw()
+
+    def _pixels(self):
+        return round(self.w * self.sharp), round(tube.H * self.sharp)
+
+    def _canvas(self):
+        """The picture is 640 by 480 on the set. On a full screen it's as wide as that, and sharper."""
+        a, bare = self.area.get_allocation(), self._full() and self.on
+        w, sharp = (tube.wide_for(a.width, a.height), SHARP) if bare else (tube.W, 1)
+        if (w, sharp) == (self.w, self.sharp):
+            return
+        self.w, self.sharp = w, sharp
+        wide, high = self._pixels()
+        self.pixels = bytearray(wide * high * 4)
+        self._fresh = cairo.ImageSurface.create_for_data(self.pixels, cairo.FORMAT_RGB24, wide, high)  # (the old one stays until this one has a picture)
+        self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, wide, high)
+        if self.player:
+            self.player.size(wide, high)
+        self._fit()
+
+    def _fit(self):
+        """What happens to a show with another shape than your screen. On the set it's always all of it."""
+        how = su.conf_get("tv_fit", "") if self.sharp != 1 else ""
+        if self.player:
+            self.player.put("panscan", 1 if how == "zoom" else 0)
+            self.player.put("keepaspect", "no" if how == "stretch" else "yes")
+
+    def fit(self, how):
+        su.conf_set("tv_fit", how)
+        self._fit()
 
     def rearrange(self):  # (the window calls this when a full screen comes or goes)
         if self.visible:
@@ -209,7 +252,8 @@ class TvPage(ui.Page):
                 self.player.put("af", "")
                 self._playing = 0
                 self.player.play(NOISE)
-        self._snows = self._snows or GLib.timeout_add(SNOW, self._snowing)
+        if not ui.calm():
+            self._snows = self._snows or GLib.timeout_add(SNOW, self._snowing)
 
     def tune(self, n, over=None):
         """over: a (row, which one) to start from its beginning."""
@@ -244,6 +288,7 @@ class TvPage(ui.Page):
     def _nothing(self, why):
         """NO SIGNAL. Looks again by itself, for when you plug the drive in."""
         self.mode, self.wrong, self.now, self._playing, self._late = "blue", why, None, 0, 0
+        ui.announce(self.area, f"No signal. {why}")
         if self.player:
             self.player.do("stop")
             self._again = time.monotonic() + AGAIN
@@ -258,6 +303,9 @@ class TvPage(ui.Page):
             return  # about the snow, or something we aren't waiting for any more
         if what == "playing":
             self.mode, self._late, self._fails = "video", 0, 0
+            self._tell()
+            if self.changed:
+                self.changed()
             return self._redraw()
         self._playing = 0
         if what == "bad":
@@ -446,6 +494,49 @@ class TvPage(ui.Page):
             su.conf_set("tv_tracks", dict([*mine.items(), (path, track)][-KEPT:]))
             self._redraw(True)
 
+    def _sub_style(self):
+        size, look = (some.get(su.conf_get(k, ""), next(iter(some.values())))[1] for k, some in (("tv_sub_size", SUB_SIZES), ("tv_sub_look", SUB_LOOKS)))
+        return {"sub_font_size": size, **look}
+
+    def restyle(self, key, value):
+        """The subtitles' size or look."""
+        su.conf_set(key, value)
+        if self.player:
+            for k, v in self._sub_style().items():
+                self.player.put(k.replace("_", "-"), v)
+
+    def read(self, key, value):
+        """Which subtitles you'd rather have, from now on: a setting from tv.READ."""
+        su.conf_set(key, value)
+        if self.player:
+            self.player.want_read(**tv.reading())
+        self._redraw(True)
+
+    def show_subs(self, pick, then=lambda ok: None):
+        """These subtitles for what's on now: a file, or the number of what's inside it. Kept for this movie or episode. None: whatever is best."""
+        p = self.player
+        if not p or self.mode != "video":
+            return then(False)
+
+        def done(ok):
+            ok = ok is True
+            if ok:
+                self._keep_subs(p)
+                if pick is not None and not self.cc and p is self.player:
+                    self.want_subs(True)
+                self._redraw(True)
+            then(ok)
+        su.background(lambda: p.show(pick), done)
+
+    def shift_subs(self, secs):
+        if self.player and self.mode == "video":
+            self.player.shift(secs)
+            self._keep_subs(self.player)
+
+    @staticmethod
+    def _keep_subs(p):
+        su.conf_set("tv_subs", dict(list(p.own.items())[-KEPT:]))
+
     def _subs(self):
         """Are there subtitles now? Also if it's only because this one is in another language."""
         return self.cc or bool(self.player and self.player.foreign)
@@ -492,8 +583,13 @@ class TvPage(ui.Page):
         if name in ("o", "O"):
             self.setup()
             return True
-        if self.on and name in ("m", "M", "c", "C", "s", "S"):
-            if name in "mM":
+        if self.on and name in ("m", "M", "c", "C", "s", "S", "z", "Z"):
+            if name in "zZ":
+                all_ = list(FITS)
+                if self._full():
+                    self.fit(all_[(all_.index(su.conf_get("tv_fit", "")) + 1) % len(all_)])
+                self.say(FITS[su.conf_get("tv_fit", "")][1] if self._full() else "ZOOM: ONLY ON THE FULL SCREEN")
+            elif name in "mM":
                 self.mute = not self.mute
                 self._sound()
             else:
@@ -561,7 +657,23 @@ class TvPage(ui.Page):
 
     def say(self, words):
         self.words = words
+        ui.announce(self.area, words.capitalize())
         self._write("message")
+
+    def _tell(self):
+        """What's on, for a screen reader."""
+        if not self.now:
+            return
+        title, about, _when = self._about(*self._middle())
+        name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "")
+        said = f"Channel {self.n}, {name}: {title}" + (f", {about}" if about else "")
+        ui.describe(self.area, f"TV. {said}", "Arrow up and down for channels, left and right for volume, Enter for the guide")
+        ui.announce(self.area, said)
+
+    def _middle(self):
+        """What's on, in a way _about() finds it."""
+        row, i = self.now
+        return row, (row[i][0] + row[i][1]) / 2
 
     def open_guide(self):
         first = time.time() // tube.HALF * tube.HALF
@@ -595,8 +707,8 @@ class TvPage(ui.Page):
 
     def _show_picture(self):
         self._due = False
-        if self.player and self.mode == "video":
-            self.player.take(self.pixels)
+        if self.player and self.mode == "video" and self.player.take(self.pixels):
+            self.video = self._fresh
             self.video.mark_dirty()
             self._redraw()
         return False
@@ -629,16 +741,22 @@ class TvPage(ui.Page):
     def _inside(self, cr):
         """What the tube shows without anything written over it."""
         if self.mode == "video":
+            cr.save()
+            cr.scale(self.w / self.video.get_width(), tube.H / self.video.get_height())
             cr.set_source_surface(self.video, 0, 0)
             cr.paint()
+            cr.restore()
+        elif self.mode == "snow" and ui.calm():
+            tube.calm(cr, "ONE MOMENT", self.w)
         elif self.mode == "snow":
             tube.static(cr, self._k)
         else:
-            tube.blue(cr, "NO SIGNAL", self.wrong)
+            tube.blue(cr, "NO SIGNAL", self.wrong, self.w)
 
     def compose(self):
-        """The whole screen, 640 by 480."""
+        """The whole screen, 640 by 480, or wider on a full screen."""
         cr, now = cairo.Context(self.screen), time.monotonic()
+        cr.scale(self.sharp, self.sharp)
         self.until = {k: t for k, t in self.until.items() if t > now}
         name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "") if self.guide or "number" in self.until or "banner" in self.until else ""
         if not self.on and not self._anim:
@@ -651,23 +769,23 @@ class TvPage(ui.Page):
             rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s) for a, b, x, s in some]) for n, title, some in g["rows"]]
             tube.guide(cr, self._inside, rows, g["at"], g["start"], t, self._about(g["rows"][g["at"]][2], max(t, g["start"])),
                        [(yes, "WATCH"), (west, f"SLEEP {self.sleep or 'OFF'}"), (north, f"SUBS {'ON' if self._subs() else 'OFF'}"),
-                        ("O" if west == "I" else f"HOLD {west}", "SETUP"), (no, "CLOSE")], weather.fahrenheit())
+                        ("O" if west == "I" else f"HOLD {west}", "SETUP"), (no, "CLOSE")], weather.fahrenheit(), self.w)
         else:
             self._inside(cr)
             if "number" in self.until:
-                tube.number(cr, self.n, name)
+                tube.number(cr, self.n, name, self.w)
             if "banner" in self.until and self.now:
                 row, i = self.now
-                title, about, when = self._about(row, (row[i][0] + row[i][1]) / 2)
-                tube.banner(cr, self.n, name, title, about, when, tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "")
+                title, about, when = self._about(*self._middle())
+                tube.banner(cr, self.n, name, title, about, when, tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
             elif "volume" in self.until or self.mute:
-                tube.volume(cr, self.level, self.mute)
+                tube.volume(cr, self.level, self.mute, self.w)
             if "message" in self.until:
                 tube.message(cr, self.words)
         if self._anim:
             going, since = self._anim
             k = (time.monotonic() - since) / (OPEN if going else SHUT)
-            tube.power(cr, min(1, k) if going else max(0, 1 - k))
+            tube.power(cr, min(1, k) if going else max(0, 1 - k), self.w)
         return self.screen
 
     def _sized(self, _w, a):
@@ -677,6 +795,7 @@ class TvPage(ui.Page):
     def _form(self):
         a = self.area.get_allocation()
         if self._shape is None:
+            self._canvas()
             self._shape, s = tube.Shape(a.width, a.height, bare=self._full() and self.on), self.area.get_scale_factor()
             win = self.area.get_window()
 
@@ -686,7 +805,7 @@ class TvPage(ui.Page):
                 return to
             self._set = made(a.width, a.height, lambda cr: tube.draw_set(cr, self._shape), cairo.CONTENT_COLOR)
             tw, th = self._shape.tube[2:]
-            self._glass = made(tw, th, lambda cr: tube.draw_glass(cr, tw, th), cairo.CONTENT_COLOR_ALPHA)
+            self._glass = made(tw, th, lambda cr: tube.draw_glass(cr, tw, th, self._shape.bare), cairo.CONTENT_COLOR_ALPHA)
         return self._shape
 
     def _draw(self, _w, cr):
@@ -704,8 +823,9 @@ class TvPage(ui.Page):
         cr.clip()
         cr.save()
         cr.translate(x, y)
-        cr.scale(w / tube.W, h / tube.H)
-        cr.set_source_surface(self.compose(), 0, 0)
+        screen = self.compose()
+        cr.scale(w / screen.get_width(), h / screen.get_height())
+        cr.set_source_surface(screen, 0, 0)
         cr.get_source().set_filter(cairo.FILTER_BILINEAR)
         cr.paint()
         cr.restore()

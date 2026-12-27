@@ -1,4 +1,7 @@
-"""TV setup: which language you hear, the sound of what's on now, and which channels there are. Kept as you change it."""
+"""TV setup: which language you hear, which subtitles you see and how, what's on now, the picture, and which channels there are. Kept as you
+change it."""
+import os
+
 from gi.repository import Gtk
 
 import kodi
@@ -7,8 +10,10 @@ import sysutil as su
 import tv
 import ui
 
+STEP = 0.5      # seconds the subtitles move when you press − or +
 MANY = 10       # with more shows than this you can search
 NO_ROOM = "All the numbers are taken. Switch another one off first."
+BEST = "best"   # the subtitles we'd pick
 AS_IS = "file"  # (a dropdown needs a name for "whatever the file says")
 
 
@@ -34,8 +39,12 @@ class TvSetup:
         self.now, self.holder = None, Gtk.Box()
         self.row = ui.hideable(ui.setting_row("What's on now", self.holder, "Still the wrong language? Then its tracks are mixed up. Pick another, and it's kept for this file."))
         area.add(self.row)
-        self.subs = ui.switch(page.cc, page.want_subs)
-        area.add(ui.setting_row("Subtitles", self.subs, "English ones, on everything that has them."))
+        self._subtitles(area)
+        area.add(ui.label("Picture", "h"))
+        self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS,
+                            lambda k: page.fit("" if k == AS_IS else k))
+        area.add(ui.setting_row("Old shows on a full screen", self.fit, "They were made for a square TV, so there's black next to them. Zoomed in cuts off a bit "
+                                "of the top and bottom. Z on a keyboard switches too."))
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
         area.add(self.lists)
@@ -46,6 +55,111 @@ class TvSetup:
             self._channels(page.lib)
         else:  # (from Settings, before the TV was ever open)
             su.background(kodi.read, lambda r: self.open and self._channels(None if isinstance(r, Exception) else r))
+
+    # ------------------------------------------------------------ subtitles
+    def _subtitles(self, area):
+        page = self.page
+        area.add(ui.label("Subtitles", "h"))
+        self.subs = ui.switch(page.cc, page.want_subs)
+        area.add(ui.setting_row("Show subtitles", self.subs, "On everything that has them. The button on the TV does the same."))
+        # what's on now
+        self.pick, self.pick_holder = None, Gtk.Box()
+        self.file = ui.button("Choose a file…", self._choose_file, tip="A subtitle file you downloaded, wherever it is")
+        self.pick_said = ui.label("", "dim", "small", wrap=True)
+        self.shift_said = ui.label("", x=0.5)
+        self.shift_said.set_width_chars(15)
+        self.sooner, self.later = ui.button("−", lambda: self._shift(-STEP)), ui.button("+", lambda: self._shift(STEP))
+        ui.describe(self.sooner, "Subtitles half a second sooner")
+        ui.describe(self.later, "Subtitles half a second later")
+        self.sub_row = ui.hideable(ui.vbox(
+            ui.setting_row("Which ones, for what's on now", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
+                           "It's kept for this movie or episode."),
+            self.pick_said,
+            ui.setting_row("Timing", ui.hbox(self.sooner, self.shift_said, self.later), "If they come before or after somebody talks. Kept for this one, on the TV tab."), gap=14))
+        area.add(self.sub_row)
+        self.sub_none = ui.hideable(ui.label("Put a channel on, and here you can choose a subtitle file for what's on.", "dim", "small", wrap=True))
+        area.add(self.sub_none)
+        # always
+        self.first = ui.combo([(BEST, "Whatever fits best"), ("file", "Separate files first"), ("inside", "Those in the video first")], su.conf_get("tv_sub_first", "") or BEST,
+                              lambda k: self._read("tv_sub_first", "" if k == BEST else k))
+        area.add(ui.setting_row("If there are more", self.first, "Separate files are .srt, .ass and the like, next to the video or in a folder called Subs."))
+        self.lang = ui.combo([(k, name) for k, (name, _codes, _called) in mpvlib.LANGUAGES.items()], tv.reading()["want"], lambda k: self._read("tv_sub_lang", k))
+        area.add(ui.setting_row("Subtitle language", self.lang))
+        self.sounds = ui.switch(tv.reading()["sounds"], lambda on: self._read("tv_sub_sounds", on))
+        area.add(ui.setting_row("Describe sounds too", self.sounds, "Who's talking, and things like [DOOR CREAKS]. Made for deaf and hard of hearing people. Only if there are any like that."))
+        self.size = ui.combo([(k, name) for k, (name, _n) in page.sub_sizes.items()], su.conf_get("tv_sub_size", "normal"), lambda k: page.restyle("tv_sub_size", k))
+        area.add(ui.setting_row("Size", self.size, "On the TV tab. Kodi has its own size and look, in its settings."))
+        self.look = ui.combo([(k, name) for k, (name, _n) in page.sub_looks.items()], su.conf_get("tv_sub_look", "box"), lambda k: page.restyle("tv_sub_look", k))
+        area.add(ui.setting_row("Look", self.look))
+
+    def _read(self, key, value):
+        self.page.read(key, value)
+        self._sub_list()
+
+    def _sub_list(self, trouble=""):
+        """The subtitles of what's on, to pick from."""
+        p = self.page.player
+        on = bool(p and self.page.mode == "video")
+        self.sub_row.set_visible(on)
+        self.sub_none.set_visible(not on)
+        if self.pick:
+            self.pick.destroy()
+            self.pick = None
+        if not on:
+            return
+        now, some = p.reads()
+        mine, self.path = p.own.get(p.path, {}), p.path
+        if some:
+            names = [(k, name if len(name) < 42 else name[:18] + "…" + name[-22:]) for k, name in some]
+            best = next((name for k, name in names if k == now), "") if mine.get("pick") is None else ""
+            self.pick = ui.combo([(BEST, f"Automatic: {best}" if best else "Automatic"), *names], BEST if mine.get("pick") is None else mine["pick"],
+                                 lambda k: self._show(None if k == BEST else next(x for x, _name in some if str(x) == k)))
+            ui.describe(self.pick, "Which subtitles, for what's on now")
+            self.pick_holder.add(self.pick)
+            self.pick.show()
+        self.pick_said.set_text(trouble or ("" if some else "There aren't any with this one yet."))
+        self.pick_said.set_visible(bool(self.pick_said.get_text()))
+        secs = mine.get("shift", 0)
+        self.shift_said.set_text(f"{abs(secs):g} s {'later' if secs > 0 else 'sooner'}" if secs else "As they are")
+        self.subs.set_active(self.page.cc)
+
+    def _same(self):
+        """Is it still the one you're choosing for? The next one can start behind the window."""
+        p = self.page.player
+        if p and self.page.mode == "video" and p.path == self.path:
+            return True
+        self._sub_list()
+        return False
+
+    def _show(self, pick):
+        if self._same():
+            self.page.show_subs(pick, lambda ok: self.open and self._sub_list("" if ok or pick is None else "That one can't be used. Is it a subtitle file?"))
+
+    def _shift(self, by):
+        if self._same():
+            self.page.shift_subs(round(self.page.player.own.get(self.path, {}).get("shift", 0) + by, 1))
+            self._sub_list()
+
+    def _choose_file(self):
+        if not self._same():
+            return
+        d = Gtk.FileChooserDialog(title="Choose a subtitle file", transient_for=self.d, modal=True, action=Gtk.FileChooserAction.OPEN)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ui.cls(d.add_button("Use it", Gtk.ResponseType.OK), "go")
+        d.set_default_response(Gtk.ResponseType.OK)
+        for name, kinds in (("Subtitles", mpvlib.SUBS), ("All files", ("",))):
+            f = Gtk.FileFilter()
+            f.set_name(name)
+            for k in kinds:
+                f.add_pattern("*" + "".join(f"[{c}{c.upper()}]" if c.isalpha() else c for c in k))
+            d.add_filter(f)
+        last = su.conf_get("tv_sub_folder", "")
+        d.set_current_folder(last if last and os.path.isdir(last) else os.path.dirname(self.path))
+        ok, file = d.run() == Gtk.ResponseType.OK, d.get_filename()
+        d.destroy()
+        if ok and file and self.open:
+            su.conf_set("tv_sub_folder", os.path.dirname(file))
+            self._show(file)
 
     # ------------------------------------------------------------ channels
     def _channels(self, lib):
@@ -101,8 +215,9 @@ class TvSetup:
     # ------------------------------------------------------------ sound
 
     def _tracks(self):
-        """The sound tracks of what's on, if there's something to pick."""
+        """The sound tracks of what's on, if there's something to pick, and its subtitles."""
         p = self.page.player
+        self._sub_list()
         some = mpvlib.heard_as(p.tracks) if p and self.page.mode == "video" else []
         self.row.set_visible(len(some) > 1)
         if self.now:
@@ -123,6 +238,7 @@ class TvSetup:
         self._tracks()
 
     def run(self):
+        self.page.changed = lambda: self.open and self._tracks()  # (the next one started)
         self.d.run()
-        self.open = False
+        self.open, self.page.changed = False, None
         self.d.destroy()

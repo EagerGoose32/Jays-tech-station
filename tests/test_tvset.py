@@ -31,7 +31,8 @@ class Fake:
     def __init__(self, _w, _h, _picture, told, **options):
         self.options = options
         self.told, self.asked, self.did, self.files, self.sub = told, 0, [], [], 1
-        self.tracks, self.track, self.path, self.foreign = [], 1, "/m/a.mkv", False
+        self.tracks, self.track, self.path, self.foreign, self.near = [], 1, "/m/a.mkv", False, []
+        self.own, self.bad_file = dict(options.get("own") or {}), "/m/no.srt"
 
     def play(self, path, at=0.0):
         self.asked += 1
@@ -55,8 +56,29 @@ class Fake:
         self.track = track
         return self.path
 
+    def want_read(self, **read):
+        self.did.append(("read", read))
+
+    def reads(self):
+        some = mpvlib.read_as(self.tracks, self.path, [*self.near, self.own.get(self.path, {}).get("pick")])
+        return self.sub, some
+
+    def show(self, pick):
+        if pick == self.bad_file:
+            return False
+        self.own[self.path] = {**self.own.get(self.path, {}), "pick": pick}
+        if isinstance(pick, str) and pick not in [t.get("external-filename") for t in self.tracks]:
+            self.tracks.append({"type": "sub", "id": 9, "external": True, "external-filename": pick})
+        return True
+
+    def shift(self, secs):
+        self.own[self.path] = {**self.own.get(self.path, {}), "shift": secs}
+
+    def size(self, *size):
+        self.did.append(("size", *size))
+
     def take(self, _into):
-        pass
+        return True
 
     def close(self, *_a):
         self.did.append("closed")
@@ -205,6 +227,44 @@ class Set(V.Home):
         self.assertEqual((mpv.track, self.store["tv_tracks"]), (1, {"/m/a.mkv": 1}))
         s.subs.set_active(False)
         self.assertEqual((p.cc, self.store["tv_subtitles"], mpv.did[-1]), (False, False, ("subs", False)))
+
+    def test_which_subtitles(self):
+        from pages import tvsetup
+        p, mpv = self.p, self.on()
+        self.assertEqual((mpv.options["read"], mpv.options["own"], mpv.options["sub_font_size"]), ({"want": "en", "first": "", "sounds": False}, {}, 40))
+        s = tvsetup.TvSetup(None, p)
+        self.addCleanup(s.d.destroy)
+        self.assertTrue(s.sub_row.get_visible() and s.pick is None and s.pick_said.get_visible())  # nothing to pick, but you can bring a file
+        mpv.tracks, mpv.near = [{"type": "sub", "id": 1, "lang": "eng"}, {"type": "sub", "id": 2, "external": True, "external-filename": "/m/Subs/2_English.srt"}], ["/m/Subs/2_English.srt"]
+        s._sub_list()
+        self.assertEqual([x[0] for x in s.pick.get_model()], ["Automatic: English · inside the file", "English · inside the file", "2_English.srt"])
+        p.want_subs(False)
+        s.pick.set_active_id("/m/Subs/2_English.srt")
+        self.assertTrue(T.until(lambda: self.store.get("tv_subs") == {"/m/a.mkv": {"pick": "/m/Subs/2_English.srt"}}))
+        self.assertTrue(T.until(lambda: p.cc and s.subs.get_active()))      # you picked some, so you want to see them
+        s._shift(-0.5)
+        s._shift(-0.5)
+        self.assertEqual((self.store["tv_subs"]["/m/a.mkv"]["shift"], s.shift_said.get_text()), (-1, "1 s sooner"))
+        s._show("/m/no.srt")
+        self.assertTrue(T.until(lambda: "can't be used" in s.pick_said.get_text()))
+        s._show("/downloads/x.srt")
+        self.assertTrue(T.until(lambda: s.pick.get_active_id() == "/downloads/x.srt"))
+        mpv.path = "/m/b.mkv"                          # the next one started behind the window: not for that one
+        s._shift(0.5)
+        self.assertNotIn("/m/b.mkv", mpv.own)
+        s.first.set_active_id("file")
+        s.sounds.set_active(True)
+        s.lang.set_active_id("es")
+        self.assertEqual(mpv.did[-1], ("read", {"want": "es", "first": "file", "sounds": True}))
+        s.size.set_active_id("huge")
+        s.look.set_active_id("yellow")
+        self.assertTrue({("sub-font-size", 70), ("sub-color", "#FFE14D")} <= {x for x in mpv.did if isinstance(x, tuple) and x[0].startswith("sub-")})
+        p.switch_off()
+        again = self.on()
+        self.assertEqual((again.options["sub_font_size"], again.options["read"]["first"], again.options["own"]), (70, "file", self.store["tv_subs"]))
+        p.switch_off()
+        s._tracks()
+        self.assertTrue(s.sub_none.get_visible() and not s.sub_row.get_visible())
 
     def test_channels_in_setup(self):
         from pages import tvsetup
@@ -360,8 +420,20 @@ class Set(V.Home):
         p.rearrange()
         self.win.full_bar.set_visible.assert_called_with(False)
         self.assertTrue(p._form().bare)
+        a, mpv = p.area.get_allocation(), p.player       # all of the screen, for the show and the guide
+        self.assertEqual([round(v) for v in p._form().tube], [0, 0, a.width, a.height])
+        self.assertEqual(p.w, tube.wide_for(a.width, a.height))
+        self.assertIn(("size", round(p.w * 1.5), 720), mpv.did)
+        p.remote("open")
+        self.assertEqual(p.compose().get_width(), round(p.w * 1.5))
+        p.remote("back")
+        for how, asked in (("zoom", ("panscan", 1)), ("stretch", ("keepaspect", "no")), ("", ("keepaspect", "yes"))):
+            self.assertTrue(p.key(types.SimpleNamespace(keyval=Gdk.KEY_z, state=0)))
+            self.assertEqual(self.store["tv_fit"], how)
+            self.assertIn(asked, mpv.did[-2:])
         p.remote("back")                                 # first out of the full screen, and it stays on
         p.rearrange()
+        self.assertEqual((p.w, p.compose().get_width()), (tube.W, tube.W))
         self.win.bottom.set_visible.assert_called_with(True)
         self.assertEqual((self.win.full, p.on, p.words.startswith("PRESS")), (False, True, False))
 
@@ -378,6 +450,21 @@ class Set(V.Home):
         self.assertTrue(T.until(lambda: p.n == 11))
         key("m")
         self.assertIn(("mute", "yes"), p.player.did)
+
+    def test_no_flicker(self):
+        self.store["calm"] = True
+        self.p.remote("open")
+        self.assertEqual((self.p._anim, self.p.mode, self.p._snows), (None, "snow", 0))
+        self.p.compose()
+        self.plays()
+
+    def test_a_screen_reader_hears_whats_on(self):
+        import ui
+        said = []
+        with mock.patch.object(ui, "announce", lambda _w, text: said.append(text)):
+            self.on()
+        self.assertTrue(said[-1].startswith("Channel 4, Cartoons: "), said)
+        self.assertIn(said[-1], self.p.area.get_accessible().get_name())
 
     def test_without_the_library(self):
         with mock.patch.object(mpvlib, "Player", side_effect=OSError("no")):
@@ -396,9 +483,22 @@ class Drawing(unittest.TestCase):
             tube.draw_set(cairo.Context(s), shape)
             tube.lights(cairo.Context(s), shape, True, "12:45")
             x, y, tw, th = shape.tube
-            self.assertTrue(x >= 0 and y >= 0 and x + tw <= w + 1 and y + th <= h + 1 and abs(tw / th - 4 / 3) < 0.01)
+            self.assertTrue(x >= 0 and y >= 0 and x + tw <= w + 1 and y + th <= h + 1 and abs(tw / th - (tube.wide_for(w, h) / 480 if bare else 4 / 3)) < 0.01)
             for k, (a, b, kw, kh) in shape.keys.items():
                 self.assertEqual(shape.key_at(a + kw / 2, b + kh / 2), k)
+
+    def test_as_wide_as_your_screen(self):
+        for w, h, wide in ((1920, 1080, 854), (2560, 1440, 854), (1920, 1200, 768), (3440, 1440, 1146), (1024, 768, 640), (1080, 1920, 640), (5120, 1080, tube.MOST)):
+            self.assertEqual(tube.wide_for(w, h), wide)
+            pic = cairo.ImageSurface(cairo.FORMAT_RGB24, wide, tube.H)
+            cr, rows = cairo.Context(pic), [(n, f"Channel {n}", [(0, 9000, "Something", False)]) for n in range(9)]
+            tube.guide(cr, lambda cr: tube.static(cr), rows, 8, 0, 60, ("Something", "about", "now"), [("X", "WATCH")], True, wide)
+            pic.flush()
+            data, at = bytes(pic.get_data()), lambda x, y: y * pic.get_stride() + x * 4  # noqa: E731
+            self.assertNotEqual(data[at(wide - 30, 440):][:3], data[at(wide - 2, 440):][:3])  # the grid goes on to the right edge
+            for draw in (lambda: tube.blue(cr, "NO SIGNAL", "why", wide), lambda: tube.calm(cr, "ONE MOMENT", wide), lambda: tube.power(cr, 0.5, wide),
+                         lambda: tube.banner(cr, 1, "a", "b", "c", "d", "e", wide), lambda: tube.volume(cr, 50, w=wide), lambda: tube.number(cr, 1, "a", wide)):
+                draw()
 
     def test_long_names_fit(self):
         cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 640, 480))
@@ -430,6 +530,38 @@ class Subtitles(unittest.TestCase):
                               (1, [{"external": True, "external-filename": file + ".English.srt"}]),
                               (None, [{"external": True, "external-filename": file + "0.srt"}])):  # episode 10
             self.assertEqual(self.pick(*tracks), right, tracks)
+
+
+    def test_what_youd_rather_have(self):
+        def out(name):
+            return {"type": "sub", "external": True, "external-filename": name}
+        some = [{"type": "sub", "lang": "eng"}, {"type": "sub", "lang": "eng", "title": "SDH"}, {"type": "sub", "lang": "spa"}, out("/m/A.en.srt"), out("/m/A.es.srt"),
+                out("/m/Subs/2_English.srt"), out("/m/Subs/3_French.srt"), out("/m/A.en.hi.srt")]
+        some = [{**t, "id": i} for i, t in enumerate(some, 1)]
+        near = ["/m/A.en.srt", "/m/A.es.srt", "/m/Subs/2_English.srt", "/m/Subs/3_French.srt", "/m/A.en.hi.srt"]
+        for right, how in ((1, {}), (4, {"first": "file"}), (1, {"first": "inside"}), (2, {"sounds": True}), (8, {"sounds": True, "first": "file"}), (3, {"want": "es"}),
+                           (5, {"want": "es", "first": "file"}), (7, {"want": "fr"}), (None, {"want": "ja"})):
+            self.assertEqual(mpvlib.subtitles(some, "/m/A.mkv", near=near, **how), right, how)
+        self.assertEqual(mpvlib.subtitles(some[5:6], "/m/A.mkv"), None)      # we don't know it's about this one
+        self.assertEqual(mpvlib.read_as(some[:1] + some[5:6], "/m/A.mkv", near), [(1, "English · inside the file"), ("/m/Subs/2_English.srt", "2_English.srt")])
+
+    def test_files_that_belong_to_it(self):
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+
+        def put(*names):
+            for n in names:
+                os.makedirs(os.path.dirname(os.path.join(top, n)), exist_ok=True)
+                open(os.path.join(top, n), "w").close()
+
+        def near(name):
+            return [os.path.relpath(f, top) for f in mpvlib.nearby(os.path.join(top, name))]
+        put("Film/Film.mkv", "Film/Film.srt", "Film/Subs/2_English.srt", "Film/Subs/notes.txt", "Film/Subs/x.idx", "Film/Subs/x.sub")
+        self.assertEqual(near("Film/Film.mkv"), ["Film/Film.srt", "Film/Subs/2_English.srt", "Film/Subs/x.idx"])
+        put("S/S E1.mkv", "S/S E10.mkv", "S/S E10.srt", "S/subtitles/S E1.en.srt", "S/subtitles/other.srt", "S/subtitles/S E10/2_English.srt")
+        self.assertEqual(near("S/S E1.mkv"), ["S/subtitles/S E1.en.srt"])
+        self.assertEqual(near("S/S E10.mkv"), ["S/S E10.srt", "S/subtitles/S E10/2_English.srt"])
+        self.assertEqual((mpvlib.nearby("av://lavfi:x"), near("gone/x.mkv")), ([], []))
 
 
 class Audio(unittest.TestCase):
@@ -485,6 +617,52 @@ class RealMpv(unittest.TestCase):
             self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "spa"))
             play(three)          # and it's kept
             self.assertTrue(until(lambda: p._get("current-tracks/audio/lang") == "spa"))
+        finally:
+            p.close()
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_subtitle_files_and_sizes(self):
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+
+        def words(name, said):
+            f = os.path.join(top, name)
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w") as o:
+                o.write("".join(f"{i + 1}\n00:00:{i:02},000 --> 00:00:{i:02},900\n{said}\n\n" for i in range(20)))
+            return f
+        inside, film = words("in/in.srt", "inside"), os.path.join(top, "Film.mkv")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:duration=20", "-i", inside, "-map", "0", "-map", "1", "-metadata:s:s:0", "language=eng", film], check=True)
+        folder, yours, news = words("Subs/2_English.srt", "folder"), words("elsewhere/mine.srt", "mine"), []
+        p = mpvlib.Player(64, 48, lambda: None, lambda *a: news.append(a), ao="null", subs=True, speak="en")
+
+        def until(ok):
+            end = time.time() + 10
+            while not ok() and time.time() < end:
+                time.sleep(0.02)
+            return ok()
+
+        def play():
+            n = p.play(film)
+            self.assertTrue(until(lambda: ("playing", n) in news))
+        said = lambda what: until(lambda: p._get("sub-text") == what)  # noqa: E731
+        try:
+            play()
+            self.assertTrue(said("inside"))
+            p.want_read(first="file")
+            self.assertTrue(said("folder"))
+            self.assertEqual(p.reads(), (folder, [(1, "English · inside the file"), (folder, "2_English.srt")]))
+            self.assertFalse(p.show(film + ".nothing.srt"))
+            self.assertTrue(p.show(yours) and said("mine"))
+            p.shift(-1.5)
+            play()                # and it's kept
+            self.assertTrue(said("mine") and float(p._get("sub-delay")) == -1.5)
+            self.assertTrue(p.show(None) and said("folder"))
+            self.assertEqual(p.own, {film: {"shift": -1.5}})
+            wide = bytearray(128 * 72 * 4)
+            self.assertFalse(p.take(wide))
+            p.size(128, 72)
+            self.assertTrue(until(lambda: p.take(wide)) and any(wide))
         finally:
             p.close()
 

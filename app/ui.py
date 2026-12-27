@@ -8,7 +8,7 @@ import re
 import weakref
 
 import cairo
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango
 
 import sysutil as su
 
@@ -165,6 +165,8 @@ treeview.view { background: #181114; color: #f4ebe6; }
 treeview.view header button { border-radius: 0; }
 treeview.view:selected { background: #c9252d; }
 infobar { background: transparent; }
+placessidebar, placessidebar list, placessidebar viewport { background: #181114; color: #f4ebe6; }  /* the folders in "Choose a file" */
+placessidebar row:selected { background: #2a2024; }
 .say { font-size: 112%; color: #ff9a9d; }
 button.sayer { background: transparent; border: none; padding: 0; min-height: 0; }
 .swap { background: rgba(0, 0, 0, 0.25); border-radius: 10px; padding: 2px 9px; color: #b8a7a5; }
@@ -213,6 +215,7 @@ button.quiet:disabled .icon { color: #57494d; }
 button.door { background: #1f181b; border: 1px solid transparent; border-radius: 18px; padding: 18px 12px; }
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
+* { outline-color: #ff9a9d; outline-style: solid; outline-width: 2px; -gtk-outline-radius: 9px; }  /* where you are with the Tab key. Only drawn while you use the keyboard */
 button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.chip, button.poster, button.mood, button.outpick, button.sayer, button.love, button.star { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .phone-tip-window { background: transparent; }
 .phone-tip { background: #2f2328; border: 1px solid #ff9a9d; border-radius: 14px; padding: 12px 16px; }
@@ -234,19 +237,42 @@ headerbar entry { background: #130e10; border: 1px solid #3f3238; border-radius:
 .swatch:checked { border-color: #ffffff; }
 """
 
+# White letters go on main and hover, so those can't be too bright (a test checks: 4.5 to 1).
 # Accent colours: (main, bright, hover, dark bg, dark border, light text)
 ACCENTS = {
     "red": ("Red", "#c9252d", "#e5484d", "#dd333b", "#3a1d20", "#4a2529", "#ff9a9d"),
-    "purple": ("Purple", "#6a46e0", "#7b5cff", "#7d5df0", "#241c3d", "#30264f", "#c3b4ff"),
-    "cyan": ("Cyan", "#0b8ea6", "#00c2db", "#10a3bd", "#10303a", "#16404c", "#8ee9f5"),
-    "green": ("Green", "#1f8f53", "#33c27a", "#27a362", "#15301f", "#1d4029", "#9eeec0"),
-    "orange": ("Orange", "#c7611a", "#f08a3c", "#db7228", "#3a2514", "#4c3019", "#ffc699"),
-    "pink": ("Pink", "#c2286f", "#ec4c97", "#d63682", "#3a1a2a", "#4c2237", "#ffa6cf"),
+    "purple": ("Purple", "#6a46e0", "#7b5cff", "#7855ea", "#241c3d", "#30264f", "#c3b4ff"),
+    "cyan": ("Cyan", "#087486", "#00c2db", "#097d92", "#10303a", "#16404c", "#8ee9f5"),
+    "green": ("Green", "#1b7f49", "#33c27a", "#1d874e", "#15301f", "#1d4029", "#9eeec0"),
+    "orange": ("Orange", "#b05314", "#f08a3c", "#bb5a19", "#3a2514", "#4c3019", "#ffc699"),
+    "pink": ("Pink", "#c2286f", "#ec4c97", "#d0307c", "#3a1a2a", "#4c2237", "#ffa6cf"),
     "blue": ("Blue", "#2459c9", "#4a7ef0", "#3069dd", "#18233d", "#1f2e52", "#a9c3ff"),
 }
 SIZES = {"small": ("Small", "9pt"), "normal": ("Normal", None), "large": ("Large", "11.5pt"),
          "larger": ("Larger", "13pt")}
 _providers = []
+
+# "Strong contrast" in Settings: black and white, and an edge around everything you can press
+CONTRAST = """
+window, .page, stack, dialog, messagedialog, dialog .dialog-vbox, messagedialog box, .found, .night { background-color: #000000; color: #ffffff; }
+label, list row label, checkbutton label, radiobutton label, .th-side row { color: #ffffff; }
+.dim, .side-head, headerbar .subtitle, .foot, .swap, button.quiet, scale value, .song-card .side-head { color: #ece4e1; }
+headerbar, .th-side, .foot, .composer { background: #000000; border-color: #b9adb1; }
+.card, .lamp .card, .lamp .card .card, .card .card, button.door, .lamp button.door, .note, .warn, .phone-tip { background: #0d0a0b; border: 1px solid #b9adb1; }
+button, .shelf-item, button.pin, button.small-pin, button.shelf-item, button.chip, button.mood, button.outpick, .chip-pair, .shelf-pair, entry, spinbutton, .composer .typing { border: 1px solid #d8ced1; }
+button { background: #17110f; color: #ffffff; }
+button.album, button.poster, button.cover, button.sayer, button.love, button.star, .chip-pair button, .shelf-pair .shelf-item, spinbutton button, button.group-head { border-color: transparent; }
+button:disabled, button:disabled label, button.go:disabled, button.quiet:disabled .icon { color: #b9adb1; background: #000000; border-color: #7d7276; }
+entry, spinbutton, textview text, textview, treeview.view { background: #000000; color: #ffffff; }
+switch { background: #000000; border: 2px solid #ffffff; }
+switch:checked { background: #c9252d; border-color: #ffffff; }
+scale trough, levelbar trough { background: #4b4145; border: 1px solid #d8ced1; }
+menu, popover, tooltip, tooltip.background { background: #000000; border: 1px solid #ffffff; color: #ffffff; }
+.icon, button.mode .icon, button.love .icon, button.star .icon, .say { color: #ffffff; }
+button.go, button:checked, .rooms button.here { background: #c9252d; border: 2px solid #ffffff; color: #ffffff; }
+.bad { color: #ff9ea1; }
+.th-side row:selected { background: #c9252d; color: #ffffff; }
+"""
 
 # ------------------------------------------------------------------ full screen: everything a bit bigger, instead of small in the middle
 ZOOM = 1.0
@@ -358,8 +384,9 @@ class Light:
 
     def _draw(self, room, cr):
         """Before the room draws itself, so it's behind everything."""
+        import sysutil as su
         a = room.get_allocation()
-        if a.width < 2 or a.height < 2:
+        if a.width < 2 or a.height < 2 or su.conf_get("contrast", False):
             return False
         new, p = self._picture(a.width, a.height), 1 if self._t0 is None else self._far()
         for (pic, much) in ([(self._was[1], 1 - p)] if self._was else []) + [(new, p)]:
@@ -402,6 +429,8 @@ def sized_css():
         size = f"{(float(size[:-2]) if size else desktop_text()) * ZOOM:.2f}pt"
     if size:
         css += f"\nwindow, menu, tooltip, dialog {{ font-size: {size}; }}\n"
+    if su.conf_get("contrast", False):
+        css += themed_css(CONTRAST.encode()).decode()
     if su.conf_get("side_compact", False):
         css += "\n.th-side row { padding: 5px 14px; }\n.th-side row.head { padding: 9px 14px 2px 14px; }\n"
     return zoomed(css.encode())
@@ -423,6 +452,7 @@ _bump = [1]
 def install_css(priority_bump=1):
     """Load the look (again: call it after changing the accent, text size or compact page list)."""
     _bump[0] = priority_bump
+    keep_still()
     screen = Gdk.Screen.get_default()
     for p in _providers:
         Gtk.StyleContext.remove_provider_for_screen(screen, p)
@@ -499,6 +529,7 @@ def setting_row(title, widget, hint=None):
     row.pack_start(left, True, True, 0)
     widget.set_valign(Gtk.Align.CENTER)
     row.pack_end(widget, False, False, 0)
+    name_it(widget, title, hint or "")
     return row
 
 
@@ -754,6 +785,122 @@ def describe(w, name, text=""):
     if text:
         a.set_description(text)
     return w
+
+
+CONTROLS = Gtk.Button, Gtk.Switch, Gtk.Range, Gtk.Entry, Gtk.TreeView, Gtk.TextView
+
+
+def _inside(combo):
+    """The parts of a dropdown you can get to with the Tab key."""
+    out = []
+
+    def look(x):
+        if isinstance(x, (Gtk.ToggleButton, Gtk.Entry)):
+            out.append(x)
+        elif isinstance(x, Gtk.Container):
+            x.forall(look)
+    combo.forall(look)
+    return out
+
+
+def name_it(w, name, text=""):
+    """A name for a screen reader to say, or it only says "switch". For a box: for what's in it. What has a name keeps it."""
+    a, name = w.get_accessible(), " ".join(name.split())
+    if isinstance(w, Gtk.ComboBox):
+        for x in _inside(w):
+            if isinstance(x, Gtk.ToggleButton):
+                def said(*_, x=x):
+                    x.get_accessible().set_name(f"{name}: {w.get_active_text() or ''}" if isinstance(w, Gtk.ComboBoxText) else name)
+                w.connect("changed", said)
+                said()
+            else:
+                describe(x, name, text)
+    elif isinstance(w, CONTROLS):
+        if not (a.get_name() or "").strip():
+            a.set_name(name)
+        if text and not a.get_description():
+            a.set_description(text)
+    elif isinstance(w, Gtk.Container) and not isinstance(w, Gtk.Window):
+        for x in w.get_children():
+            name_it(x, name)
+
+
+def _words(w):
+    """What's written in it."""
+    if isinstance(w, Gtk.Label):
+        return w.get_text().strip() if w.get_visible() else ""
+    if isinstance(w, CONTROLS) or not isinstance(w, Gtk.Container):
+        return ""
+    return next((t for t in map(_words, w.get_children()) if t), "")
+
+
+def _label_of(w):
+    """The words before it, or above it."""
+    for _ in range(3):
+        box = w.get_parent()
+        while isinstance(box, Gtk.Bin) and not isinstance(box, Gtk.Window):  # a scroller, a frame
+            w, box = box, box.get_parent()
+        if not isinstance(box, (Gtk.Box, Gtk.Grid)):
+            return ""
+        some = box.get_children()
+        if isinstance(box, Gtk.Grid):  # (in the order they were put in, backwards)
+            at = lambda x: (box.child_get_property(x, "top-attach"), box.child_get_property(x, "left-attach"))  # noqa: E731
+            some = sorted((x for x in some if at(x)[0] == at(w)[0]), key=at)
+        for x in reversed(some[:some.index(w)]):
+            if _words(x):
+                return _words(x)
+        w = box
+    return ""
+
+
+def name_all(root):
+    """Everything in here you can get to but that has no name yet gets one: its tip, its hint, or the words before it."""
+    def look(w):
+        combo = isinstance(w, Gtk.ComboBox)
+        if combo or isinstance(w, CONTROLS) and w.get_can_focus():
+            if not getattr(w, "_named", False):
+                w._named = True
+                tip = w.get_tooltip_text()
+                if isinstance(w, Gtk.Button) and not w.get_label():  # only a drawing: its tip can change, like play and pause
+                    def said(*_):
+                        if w.get_tooltip_text():
+                            w.get_accessible().set_name(w.get_tooltip_text())
+                    if not (w.get_accessible().get_name() or "").strip():
+                        w.connect("notify::tooltip-text", said)
+                        said()
+                inside = _inside(w) if combo else []
+                if not ((inside[0] if inside else w).get_accessible().get_name() or "").strip():
+                    name = (w.get_placeholder_text() if isinstance(w, Gtk.Entry) else "") or _label_of(w) or tip
+                    if name:
+                        name_it(w, name)
+            return
+        if isinstance(w, Gtk.Container):
+            w.forall(look)
+    look(root)
+
+
+def announce(w, text):
+    """A screen reader says this now, wherever you are. Without one nothing happens."""
+    a = w.get_accessible()
+    for signal, more in (("notification", (1,)), ("announcement", ())):  # (what it's called depends on how new ATK is. 1: polite)
+        if a is not None and GObject.signal_lookup(signal, type(a)):
+            return a.emit(signal, text, *more)
+
+
+def calm():
+    """You don't want things to move or flicker: you said so in Settings, or your desktop has animations off."""
+    import sysutil as su
+    return bool(su.conf_get("calm", False)) or not Gtk.Settings.get_default().get_property("gtk-enable-animations")
+
+
+def keep_still():
+    """GTK's own animations too, or what your desktop says again."""
+    import sysutil as su
+    all_ = Gtk.Settings.get_default()
+    if su.conf_get("calm", False):
+        all_.set_property("gtk-enable-animations", False)
+    else:
+        all_.reset_property("gtk-enable-animations")
 
 
 def hideable(w):

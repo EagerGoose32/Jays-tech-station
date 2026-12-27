@@ -11,7 +11,9 @@ LIBS = ("libmpv.so.2", "libmpv.so.1")
 STRING, SHUTDOWN, START_FILE, END_FILE, LOADED, PLAYING = 1, 1, 6, 7, 8, 21  # what mpv calls these numbers
 EOF, ERROR = 0, 4
 SIZE, FORMAT, STRIDE, PIXELS = 17, 18, 19, 20
-ENGLISH = re.compile(r"(?<![a-z])(en|eng|english)(?![a-z])", re.I)
+SUBS = (".srt", ".ass", ".ssa", ".sub", ".idx", ".smi", ".vtt")  # files with subtitles
+SUB_DIRS = {"subs", "sub", "subtitles", "subtitle"}                   # and the folders they come in
+FILMS = (".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".wmv", ".mpg", ".mpeg", ".webm", ".flv", ".ogm", ".divx")
 PARTS = re.compile(r"forced|\bsigns?\b|\bsongs?\b|commentary|karaoke", re.I)  # only a few lines of it, or somebody talking about the movie
 DEAF = re.compile(r"(?<![a-z])(sdh|cc|hi)(?![a-z])|hearing", re.I)              # [DOOR CREAKS]
 ASIDE = re.compile(r"commentary|audio descri|descriptive|\bAD\b|visually|karaoke|isolated", re.I)  # not the movie's own sound
@@ -61,23 +63,83 @@ def heard_as(tracks):
     return out
 
 
-def subtitles(tracks, path):
+def _list(folder):
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return []
+
+
+def nearby(path):
+    """The subtitle files that belong to it: next to it, or in a folder for them ("Subs", also with a folder in it for each episode).
+    Not the ones of episode 10 for episode 1. Looks at the drive, so not on the GTK thread."""
+    folder, name = os.path.split(path)
+    if not os.path.isabs(path):
+        return []
+    stem, here = os.path.splitext(name)[0], _list(folder)
+    alone = sum(f.lower().endswith(FILMS) for f in here) == 1  # then whatever is in "Subs" is about this one
+
+    def some(at, all_=False):
+        return [os.path.join(at, f) for f in _list(at) if f.lower().endswith(SUBS) and (all_ or f.startswith(stem + "."))]
+    out = some(folder)
+    for d in here:
+        if d.lower() in SUB_DIRS:
+            out += some(os.path.join(folder, d), alone) + some(os.path.join(folder, d, stem), True)
+    # (an .idx and a .sub are one thing in two files, and the .idx is the one to open)
+    return [f for f in out if not (f.lower().endswith(".sub") and any(x.lower() == f[:-4].lower() + ".idx" for x in out))]
+
+
+def _whose(t, path, near):
+    """What a subtitle file calls itself after the name of the movie, or None if it's about something else."""
+    file, stem = t.get("external-filename") or "", os.path.splitext(os.path.basename(path))[0]
+    name = os.path.basename(file)
+    return name[len(stem):] if name.startswith(stem + ".") else name if file in near else None
+
+
+def _by_name(name):
+    """The language in a file name: "en" for .en.srt and .en.forced.srt. (.hi is hearing impaired, far more often than Hindi)"""
+    m = re.search(r"[._-]([a-z]{2,3})(?:[._-](?:forced|sdh|cc|hi|full))*\.[a-z]+$", name, re.I)
+    code = m[1].lower() if m else ""
+    return next((k for k, (_n, codes, _c) in LANGUAGES.items() if code in codes and code != "hi"), "")
+
+
+def subtitles(tracks, path, want="en", first="", sounds=False, near=()):
     """The number of the subtitles to show, or None. mpv's own choice skips those that don't say their language, and takes "forced" ones (only
-    the lines in Klingon) over all of it. tracks: mpv's track-list."""
-    stem, best = os.path.splitext(os.path.basename(path))[0], []
+    the lines in Klingon) over all of it. tracks: mpv's track-list. want: one of LANGUAGES. first: "file" for subtitle files before those inside
+    the movie, "inside" the other way round, "" for whichever fits best. sounds: rather with [DOOR CREAKS]. near: files that are about this one,
+    whatever they're called."""
+    best = []
+    _name, codes, called = LANGUAGES.get(want, LANGUAGES["en"])
     for i, t in enumerate(t for t in tracks if t.get("type") == "sub"):
-        name, lang = t.get("title") or "", (t.get("lang") or "").lower()
-        if t.get("external"):  # a file next to it. Not the one of episode 10 for episode 1
-            file = os.path.basename(t.get("external-filename") or "")
-            if not file.startswith(stem + "."):
+        name, lang, file = t.get("title") or "", _tongue(t), bool(t.get("external"))
+        if file:
+            name = _whose(t, path, near)
+            if name is None:
                 continue
-            name = file[len(stem):]
-        known = lang not in ("", "und", "unk", "mis", "zxx")
-        english = lang.split("-")[0] in ("en", "eng") or bool(ENGLISH.search(name))
-        if known and not english:
+            lang = lang or _by_name(name)
+        right = lang in codes or bool(called.search(name))
+        if not right and (lang or any(c.search(name) for _n, _k, c in LANGUAGES.values())):
             continue
-        best.append((bool(t.get("forced") or PARTS.search(name)), not english, bool(t.get("hearing-impaired") or DEAF.search(name)), not t.get("default"), i, t["id"]))
+        part = bool(t.get("forced") or PARTS.search(name))
+        place = first in ("file", "inside") and file != (first == "file")
+        best.append((part, place, not right, bool(t.get("hearing-impaired") or DEAF.search(name)) != sounds, not t.get("default"), file, i, t["id"]))
     return min(best)[-1] if best else None
+
+
+def read_as(tracks, path, near=()):
+    """[(which, what to call it)] of the subtitles, for a list to pick from. which: its file, or its number if it's inside the movie."""
+    out, k = [], 0
+    for t in (t for t in tracks if t.get("type") == "sub"):
+        k += 1
+        file = t.get("external-filename") if t.get("external") else ""
+        if file:
+            if _whose(t, path, near) is not None:
+                out.append((file, os.path.basename(file)))
+            continue
+        lang, title = _tongue(t), (t.get("title") or "").strip()
+        name = next((n for n, codes, _c in LANGUAGES.values() if lang in codes), lang.upper())
+        out.append((t["id"], " · ".join(dict.fromkeys(x for x in (name or f"Track {k}", title, "forced" * bool(t.get("forced")), "inside the file") if x))))
+    return out
 
 
 class _Param(C.Structure):
@@ -108,7 +170,8 @@ def lib():
             m.mpv_wait_event.restype = C.POINTER(_Event)
             m.mpv_wait_event.argtypes = [C.c_void_p, C.c_double]
             for f, args in (("mpv_initialize", [C.c_void_p]), ("mpv_set_option_string", [C.c_void_p, C.c_char_p, C.c_char_p]),
-                            ("mpv_command_async", [C.c_void_p, C.c_uint64, C.POINTER(C.c_char_p)]), ("mpv_wakeup", [C.c_void_p]),
+                            ("mpv_command_async", [C.c_void_p, C.c_uint64, C.POINTER(C.c_char_p)]), ("mpv_command", [C.c_void_p, C.POINTER(C.c_char_p)]),
+                            ("mpv_wakeup", [C.c_void_p]),
                             ("mpv_get_property_string", [C.c_void_p, C.c_char_p]), ("mpv_free", [C.c_void_p]),
                             ("mpv_set_property_async", [C.c_void_p, C.c_uint64, C.c_char_p, C.c_int, C.c_void_p]), ("mpv_terminate_destroy", [C.c_void_p]),
                             ("mpv_render_context_create", [C.POINTER(C.c_void_p), C.c_void_p, C.POINTER(_Param)]), ("mpv_render_context_free", [C.c_void_p]),
@@ -128,13 +191,15 @@ class Player:
     nth thing you asked play() for. Both come from threads of their own.
     Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
 
-    def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, **options):
+    def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, read=None, own=None, **options):
         self.m = lib()
         if self.m is None:
             raise OSError("libmpv isn't installed")
         locale.setlocale(locale.LC_NUMERIC, "C")  # mpv won't start without it: it reads and writes numbers with a point
         self.picture, self.told, self.closed, self.asked = picture, told, False, 0
         self.subs, self.sub, self._choice = subs, None, threading.Lock()  # do you want subtitles, and which ones does this file have
+        self.read = {"want": "en", "first": "", "sounds": False, **(read or {})}  # what kind of subtitles (see subtitles())
+        self.own, self.near = dict(own or {}), []  # {file: {"pick": which, "shift": seconds}} where you picked them yourself, and the files that belong to this one
         self.speak, self.mine = speak, dict(mine or {})  # the language you want to hear, and {file: track} where you picked one yourself
         self.tracks, self.path, self.track, self.foreign = [], "", None, False  # foreign: this one isn't in your language, so it gets subtitles
         self.h = C.c_void_p(self.m.mpv_create())
@@ -147,15 +212,10 @@ class Player:
         if self.m.mpv_initialize(self.h) < 0:
             self.m.mpv_terminate_destroy(self.h)
             raise OSError("mpv didn't start")
-        self.width, self.height, self.stride = width, height, width * 4
-        self._room = C.create_string_buffer(self.stride * height + 64)
-        self._at = (C.addressof(self._room) + 63) & ~63  # (faster for mpv on a round address)
-        self._lock, self._done = threading.Lock(), bytearray(self.stride * height)
+        self._lock, self._want, self._done = threading.Lock(), (width, height), bytearray(width * height * 4)
+        self._make_room()
         self._due = threading.Event()
         self._called = _Update(lambda _x: self._due.set())  # (kept: C has it too)
-        self._size, self._format, self._row = (C.c_int * 2)(width, height), C.c_char_p(b"bgr0"), C.c_size_t(self.stride)
-        self._params = (_Param * 5)(_Param(SIZE, C.cast(self._size, C.c_void_p)), _Param(FORMAT, C.cast(self._format, C.c_void_p)),
-                                    _Param(STRIDE, C.cast(C.pointer(self._row), C.c_void_p)), _Param(PIXELS, self._at), _Param(0, None))
         self.r, kind = C.c_void_p(), C.c_char_p(b"sw")
         if self.m.mpv_render_context_create(C.byref(self.r), self.h, (_Param * 2)(_Param(1, C.cast(kind, C.c_void_p)), _Param(0, None))) < 0:
             self.m.mpv_terminate_destroy(self.h)
@@ -165,6 +225,20 @@ class Player:
         for t in self._threads:
             t.start()
 
+    def _make_room(self):
+        """For pictures of the size you want now. Later only on the thread that draws. True if that's another size."""
+        with self._lock:
+            if self._want == (getattr(self, "width", 0), getattr(self, "height", 0)):
+                return False
+            self.width, self.height = self._want
+            self.stride = self.width * 4
+            self._room = C.create_string_buffer(self.stride * self.height + 64)
+            self._at = (C.addressof(self._room) + 63) & ~63  # (faster for mpv on a round address)
+        self._size, self._format, self._row = (C.c_int * 2)(self.width, self.height), C.c_char_p(b"bgr0"), C.c_size_t(self.stride)
+        self._params = (_Param * 5)(_Param(SIZE, C.cast(self._size, C.c_void_p)), _Param(FORMAT, C.cast(self._format, C.c_void_p)),
+                                    _Param(STRIDE, C.cast(C.pointer(self._row), C.c_void_p)), _Param(PIXELS, self._at), _Param(0, None))
+        return True
+
     # ------------------------------------------------------------ threads
     def _draw(self):
         while True:
@@ -172,9 +246,12 @@ class Player:
             self._due.clear()
             if self.closed:
                 return
-            if self.m.mpv_render_context_update(self.r) & 1:
+            other = self._make_room()
+            if self.m.mpv_render_context_update(self.r) & 1 or other:
                 self.m.mpv_render_context_render(self.r, self._params)  # (waits for the moment this picture is due)
                 with self._lock:
+                    if len(self._done) != self.stride * self.height:
+                        self._done = bytearray(self.stride * self.height)
                     C.memmove((C.c_char * len(self._done)).from_buffer(self._done), self._at, len(self._done))
                 if not self.closed:
                     self.picture()
@@ -208,26 +285,46 @@ class Player:
         finally:
             self.m.mpv_free(at)
 
+    def _tracks(self):
+        return json.loads(self._get("track-list") or "[]")
+
+    def _load(self, tracks, files):
+        """The tracks there are with these subtitle files too, where mpv didn't find them by itself. It opens them, so without holding _choice."""
+        have = {t.get("external-filename") for t in tracks}
+        some = [f for f in dict.fromkeys(files) if f not in have]
+        for f in some:
+            self.m.mpv_command(self.h, (C.c_char_p * 4)(b"sub-add", os.fsencode(f), b"auto", None))  # (one that's no good just isn't in the list then)
+        return self._tracks() if some else tracks
+
     def _choose(self):
         """Before its first picture: which sound, and which subtitles."""
         path = self._get("path")
+        own, near, tracks = self.own.get(path, {}), nearby(path), []
         try:
-            tracks = json.loads(self._get("track-list") or "[]")
-            which = subtitles(tracks, path)
-        except (ValueError, KeyError, TypeError) as e:  # (it plays without them)
+            tracks = self._tracks()
+            tracks = self._load(tracks, near + [f for f in [own.get("pick")] if isinstance(f, str)])
+        except (ValueError, OSError) as e:  # (it plays without them)
             print("tv: tracks:", e)
-            tracks, which = [], None
         with self._choice:
-            self.tracks, self.path, self.sub = tracks, path, which
+            self.tracks, self.path, self.near = tracks, path, near
             self.track = next((t["id"] for t in tracks if t.get("type") == "audio" and t.get("selected")), None)
             self._pick_audio()
+            self._pick_subs()
+            self.put("sub-delay", own.get("shift", 0))
             self._show_subs()
+
+    def _pick_subs(self):
+        """The ones you picked for this file, or else the best there are."""
+        pick = self.own.get(self.path, {}).get("pick")
+        subs = [t for t in self.tracks if t.get("type") == "sub"]
+        yours = next((t["id"] for t in subs if pick is not None and pick == (t.get("external-filename") if t.get("external") else t["id"])), None)
+        self.sub = yours if yours is not None else subtitles(self.tracks, self.path, near=self.near, **self.read)
 
     def _pick_audio(self):
         which, self.foreign = audio(self.tracks, self.speak)
         if self.mine.get(self.path) in [n for n, _name in heard_as(self.tracks)]:
             which, self.foreign = self.mine[self.path], False
-        self.foreign = self.foreign and self.speak == "en"  # (the subtitles we look for are English)
+        self.foreign = self.foreign and self.speak == self.read["want"]  # (then subtitles help)
         if which is not None and which != self.track:
             self.track = which
             self.put("aid", which)
@@ -249,6 +346,58 @@ class Player:
             self._pick_audio()
             self._show_subs()
 
+    def want_read(self, **read):
+        """Another kind of subtitles, now and for whatever comes next."""
+        with self._choice:
+            self.read.update(read)
+            self._pick_audio()
+            self._pick_subs()
+            self._show_subs()
+
+    def reads(self):
+        """(which subtitles this file shows, or None, [(which, what to call it)])"""
+        with self._choice:
+            t = next((t for t in self.tracks if t.get("type") == "sub" and t["id"] == self.sub), None)
+            some = read_as(self.tracks, self.path, [*self.near, self.own.get(self.path, {}).get("pick")])
+        return t and (t.get("external-filename") if t.get("external") else t["id"]), some
+
+    def show(self, pick):
+        """These subtitles with what's on now, because you say so: a file, or the number of what's inside it. None: the best there are again.
+        False if it's no good. Opens the file, so not on the GTK thread."""
+        path, tracks = self.path, self.tracks
+        if isinstance(pick, str):
+            tracks = self._load(tracks, [pick])
+            if not any(t.get("external-filename") == pick for t in tracks):
+                return False
+        with self._choice:
+            if path != self.path:  # the next one started
+                return False
+            self.tracks = tracks
+            self._keep(pick=pick)
+            self._pick_subs()
+            self._show_subs()
+        return True
+
+    def shift(self, secs):
+        """What's on now has them too early (more than 0) or too late."""
+        with self._choice:
+            self._keep(shift=secs)
+            self.put("sub-delay", secs)
+
+    def _keep(self, **what):
+        if not self.path:
+            return
+        now = {k: v for k, v in {**self.own.get(self.path, {}), **what}.items() if v}
+        self.own.pop(self.path, None)
+        if now:
+            self.own[self.path] = now  # (the newest at the end)
+
+    def size(self, width, height):
+        """From the next picture on. The one that's on comes again, so also if it's a still."""
+        with self._lock:
+            self._want = width, height
+        self._due.set()
+
     def hear(self, track):
         """This track of what's on now, because you say so. Returns its file."""
         with self._choice:
@@ -258,9 +407,12 @@ class Player:
             return self.path
 
     def take(self, into):
-        """The newest picture, into a buffer of ours."""
+        """The newest picture, into a buffer of ours. False: it still has another size."""
         with self._lock:
+            if len(into) != len(self._done):
+                return False
             into[:] = self._done
+            return True
 
     def do(self, *words):
         if not self.closed:
