@@ -32,12 +32,17 @@ class Fake:
         self.options = options
         self.told, self.asked, self.did, self.files, self.sub = told, 0, [], [], 1
         self.tracks, self.track, self.path, self.foreign, self.near = [], 1, "/m/a.mkv", False, []
+        self.at, self.long = 0.0, 1300.0
         self.own, self.bad_file = dict(options.get("own") or {}), "/m/no.srt"
 
     def play(self, path, at=0.0):
         self.asked += 1
+        self.at = 0.0
         self.files.append((path, at))
         return self.asked
+
+    def seek(self, secs, rough=False):
+        self.did.append(("seek", round(secs), rough))
 
     def do(self, *words):
         self.did.append(words)
@@ -336,16 +341,163 @@ class Set(V.Home):
     def test_a_tap_or_a_hold(self):
         import padnav
         did = []
-        tv_ = types.SimpleNamespace(HOLD=40, HELD=self.p.HELD, remote=lambda key, held=False: did.append((key, held)))
-        nav = types.SimpleNamespace(_tv=lambda: tv_, _for_tv=lambda _key: True, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, on=True, pad=None, way=None)
-        nav._held_down = lambda: padnav.Nav._held_down(nav)
-        for key in ("west", "north"):
+        tv_ = types.SimpleNamespace(HOLD=40, HELD=self.p.HELD, remote=lambda key, held=False: did.append((key, held)), let_go=lambda: did.append("let go"))
+        nav = types.SimpleNamespace(_tv=lambda: tv_, _for_tv=lambda _key: True, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, _kept=None, on=True, pad=None, way=None)
+        nav._held_down, nav._let_wind = lambda: padnav.Nav._held_down(nav), lambda: padnav.Nav._let_wind(nav)
+        for key in ("west", "r1"):
             padnav.Nav.press(nav, key, True, None)
             padnav.Nav.press(nav, key, False, None)
             padnav.Nav.press(nav, key, True, None)
             self.assertTrue(T.until(lambda: nav._hold is None))
             padnav.Nav.press(nav, key, False, None)
-        self.assertEqual(did, [("west", False), ("west", True), ("north", False), ("north", True)])
+        self.assertEqual(did, [("west", False), ("west", True), "let go", ("r1", False), ("r1", True), "let go"])
+
+    def test_the_controller_dies_while_you_wind(self):
+        import padnav
+        nav, gone, (r, w) = padnav.Nav(None), [], os.pipe()
+        os.close(w)
+        nav.pads["js0"] = types.SimpleNamespace(fd=r, node="js0", scroll=0)
+        nav._kept = "r1", types.SimpleNamespace(let_go=lambda: gone.append(1))
+        nav.lose("js0")
+        nav._let_wind()
+        self.assertEqual(gone, [1])
+
+    def then(self, by=1):
+        """The file by shows from now. (Not just the next one in the row: a bit before five in the morning that's in tomorrow's)"""
+        at, t = self.p.now, tv.Tuner(self.lib, self.p.n)
+        for _ in range(abs(by)):
+            at = t.after(*at) if by > 0 else t.earlier(*at)
+        return at[0][at[1]][2]["file"]
+
+    def file(self):
+        return self.p.now and self.p.now[0][self.p.now[1]][2]["file"]
+
+    def test_skipping(self):
+        p, mpv = self.p, self.on()
+        first, one, two = self.file(), self.then(), self.then(2)
+        self.assertFalse(p.shifted)
+        p.remote("r1")
+        p.remote("r1")
+        self.assertEqual((p.words, self.file()), ("NEXT SHOW ×2", first))
+        self.assertTrue(T.until(lambda: self.file() == two))
+        self.plays()
+        self.assertEqual(mpv.files[-1], (two, 0.0))
+        self.assertTrue(p.shifted and "banner" in p.until)
+        p.compose()
+        mpv.at = 5.0                                     # near its beginning: the one before. Later: its beginning
+        p.remote("l1")
+        self.assertTrue(T.until(lambda: self.file() == one))
+        self.plays()
+        mpv.at, many = 700.0, len(mpv.files)
+        p.remote("l1")
+        self.assertEqual((self.file(), mpv.files[many:]), (one, [(one, 0.0)]))
+        self.plays()
+        p.remote("r1")                                   # and you change your mind
+        p.remote("l1")
+        T.until(lambda: False, 0.5)
+        self.assertEqual((self.file(), len(mpv.files)), (one, many + 1))
+        p.remote("r1")                                   # another channel: that counts, and you're live again
+        p.remote("up")
+        self.plays()
+        self.assertEqual((p.n, p.shifted, p._hop), (5, False, 0))
+        T.until(lambda: False, 0.5)
+        self.assertEqual(p.n, 5)
+        p.remote("r1")
+        p.switch_off()
+        T.until(lambda: False, 0.5)
+
+    def test_nothing_to_skip_to(self):
+        p, mpv = self.p, self.on()
+        self.bad = {e["id"] for s in self.lib["shows"] for e in s["episodes"]}
+        p.remote("r1")
+        self.assertTrue(T.until(lambda: p.words == "NOTHING AFTER THIS"))
+        p.remote("l1")
+        self.assertTrue(T.until(lambda: p.words == "NOTHING BEFORE THIS"))
+        self.assertEqual((p.mode, len(mpv.files), p.shifted), ("video", 1, False))  # what's on just goes on
+
+    def test_jumping(self):
+        p, mpv = self.p, self.on()
+        def key(name):
+            return p.key(types.SimpleNamespace(keyval=Gdk.keyval_from_name(name), state=Gdk.ModifierType(0)))
+        said = lambda: [x for x in mpv.did if x[0] == "seek"]  # noqa: E731
+        mpv.at = 100.0
+        key("l")
+        key("l")                                         # before the first one is there: on top of it
+        self.assertEqual(said(), [("seek", 110, False), ("seek", 120, False)])
+        mpv.at = 120.0
+        p._heard("playing", p._playing)
+        p._tell = mock.Mock()
+        for _ in range(20):
+            key("j")
+        self.assertEqual((said()[-1], p.mode, p.shifted, p._tell.called), (("seek", 0, False), "video", True, False))
+        p.compose()
+        p._heard("playing", p._playing)
+        mpv.at, one = 1295.0, self.then()
+        key("l")                                         # past the end
+        self.assertTrue(T.until(lambda: self.file() == one))
+        key("l")                                         # and it isn't there yet
+        self.assertEqual(len(said()), 22)
+
+    def test_winding(self):
+        p, mpv = self.p, self.on()
+        mpv.at = 600.0
+        p.remote("r1", held=True)
+        self.assertEqual(mpv.did[-1], ("pause", "yes"))
+        self.assertTrue(T.until(lambda: ("seek", 604, True) in mpv.did))
+        p._winding()
+        self.assertEqual(mpv.did[-1], ("seek", 604, True))  # the drive is slow: we wait for it
+        p._heard("playing", p._playing)
+        p._winding()
+        self.assertEqual(mpv.did[-1], ("seek", 612, True))
+        p.compose()
+        p._wound = 1, time.monotonic() - 6               # faster
+        self.assertEqual(p._gear(), 2)
+        p.compose()
+        p.let_go()
+        self.assertEqual(mpv.did[-2:], [("pause", "no"), ("seek", 612, False)])
+        p.let_go()
+        self.assertEqual((len([x for x in mpv.did if x[0] == "seek"]), p._winder, p._where()), (3, 0, 612))
+        p.remote("l1", held=True)                        # back to the beginning, and there it stops
+        p._aim = 2.0
+        p._winding()
+        self.assertEqual((p._aim, p.mode), (0.0, "video"))
+        p.remote("up")                                   # (the keyboard, while you hold it)
+        self.assertEqual((p._wound, p._winder), (None, 0))
+        self.plays()
+        one = self.then()
+        p.remote("r1", held=True)
+        p._aim = 1298.0
+        self.assertTrue(T.until(lambda: self.file() == one))  # the end of the tape
+        p.let_go()
+        self.plays()
+        mpv.long = 0.0                                   # (some streams don't know)
+        p.remote("r1", held=True)
+        self.assertIsNone(p._wound)
+        mpv.long = 1300.0
+        p.remote("r1", held=True)
+        p.switch_off()
+        self.assertEqual((p._wound, p._winder), (None, 0))
+
+    def test_the_buttons_on_the_box(self):
+        p, mpv = self.p, self.on()
+        mpv.at = 100.0
+        def mouse(what, fn, kind=Gdk.EventType.BUTTON_PRESS):
+            x, y, w, h = p._form().keys[what]
+            self.assertEqual(p._form().key_at(x + w / 2, y + h / 2), what)
+            fn(None, types.SimpleNamespace(x=x + w / 2, y=y + h / 2, type=kind, button=1))
+        mouse("ahead", p._click)
+        mouse("ahead", p._unclick)
+        self.assertEqual((mpv.did[-1], p._wound), (("seek", 110, False), None))
+        p.HOLD = 30
+        mouse("rewind", p._click)
+        self.assertTrue(T.until(lambda: p._wound))
+        self.assertEqual(p._wound[0], -1)
+        mouse("rewind", p._unclick)
+        self.assertIsNone(p._wound)
+        one = self.then()
+        mouse("after", p._click)
+        mouse("after", p._unclick)
+        self.assertTrue(T.until(lambda: self.file() == one))
 
     def test_l2_and_r2(self):
         """On a full screen they're easy to squeeze by accident, and leaving the tab switches the TV off."""
@@ -673,6 +825,36 @@ class RealMpv(unittest.TestCase):
             self.assertFalse(p.take(wide))
             p.size(128, 72)
             self.assertTrue(until(lambda: p.take(wide)) and any(wide))
+        finally:
+            p.close()
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_going_somewhere_else_in_it(self):
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+        film, news = os.path.join(top, "a.mkv"), []
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:duration=60", "-f", "lavfi", "-i", "sine=duration=60", film], check=True)
+        p = mpvlib.Player(64, 48, lambda: None, lambda *a: news.append(a), ao="null")
+
+        def until(ok):
+            end = time.time() + 10
+            while not ok() and time.time() < end:
+                time.sleep(0.02)
+            return ok()
+        try:
+            for start in (0.0, 0.5):      # (the same file again: its length didn't change, and we still know it)
+                n = p.play(film, start)
+                self.assertTrue(until(lambda n=n: ("playing", n) in news))
+                self.assertAlmostEqual(p.long, 60, delta=0.5)
+                self.assertAlmostEqual(p.at, 60 * start, delta=2)
+            p.put("pause", "yes")
+            for to, rough in ((40, False), (20, True), (3, False)):
+                news.clear()
+                p.seek(to, rough)
+                self.assertTrue(until(lambda: ("playing", n) in news))  # also while it's paused
+                self.assertAlmostEqual(p.at, to, delta=11 if rough else 0.2)
+            p.put("pause", "no")
+            self.assertTrue(until(lambda: p.at > 4))
         finally:
             p.close()
 

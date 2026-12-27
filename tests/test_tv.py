@@ -387,6 +387,14 @@ class Watching(Home):
         there, i = self.box.after(row, len(row) - 1)
         self.assertGreaterEqual(there[i][0], tv.day_of(NOON)[2])
 
+    def test_before_the_start_of_the_day(self):
+        row = self.box.now[0]
+        self.assertEqual(self.box.earlier(row, 3), (row, 2))
+        there, i = self.box.earlier(row, 0)               # last night
+        self.assertTrue(i == len(there) - 1 and there[i][0] < tv.day_of(NOON)[1] <= there[i][1])
+        self.assertEqual(self.box.earlier(there, i), (there, i - 1))
+        self.assertEqual(self.box.earlier(row[1:], 0)[0][-1][0], there[i][0])  # (also if the first one is deleted)
+
 
 @unittest.skipUnless(T.SCREEN, "needs a screen")
 class Tiles(T.Home):

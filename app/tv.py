@@ -405,6 +405,15 @@ class Tuner:
             row, i = tomorrow["row"], tomorrow["i"] - 1
         return next(((row, k) for k in range(i + 1, min(i + 7, len(row))) if ready(row[k][2])), None)
 
+    def earlier(self, row, i):
+        """What came before it, also before five in the morning."""
+        if i < 1:
+            yesterday = next((c for c in guide(self.lib, day_of(row[0][0])[1] - 1) if c["id"] == self.n), None)
+            if yesterday is None:
+                return None
+            row, i = yesterday["row"], yesterday["i"] + 1
+        return next(((row, k) for k in range(i - 1, max(-1, i - 7), -1) if ready(row[k][2])), None)
+
 
 class Television(Tuner):
     """In Kodi. It's on from watch() until you switch it off. Not on the GTK thread."""

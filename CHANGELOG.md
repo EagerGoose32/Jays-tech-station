@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.58.0
+- **Skip a show on the TV.** R1 is the next one on that channel, a few times skips a few. L1 goes to the beginning, and from there to the one before, like on a CD player
+- **Rewind and fast forward**: hold L1 or R1, and let go where you want to be. The longer you hold it, the faster it goes, with stripes over the picture like a VCR had (not with "less movement" on). At the end of a show it goes on to the next one
+- The cable box has buttons for it. A click on rewind or fast forward is 10 seconds, holding it winds. On the keyboard: J and L are 10 seconds back and ahead, N is the next show, P the one before
+- After that you're not in step with the guide any more, so the info shows how far in you are. Flip to another channel and back, and you're live again
+- L1 and R1 used to change the channel, the same as up and down. In the guide they still go a page at a time
+- Fixed: Page Up and Page Down were the wrong way round in the guide
+
 ## 3.57.0
 - Fixed: **the TV and its guide didn't fill a full screen.** They were drawn in the shape of the old TV there too, so a widescreen show had black on all four sides. Now it takes the whole screen, and it's sharper. Shows made for a square TV still have black next to them: **TV setup → Picture**, or Z on the keyboard, zooms in or stretches them
 - **Your own subtitle files on the TV.** In **TV setup**, "Choose a file…" takes any .srt, .ass and the like for what's on, and it's kept for that movie or episode. Too early or too late? − and + move them
