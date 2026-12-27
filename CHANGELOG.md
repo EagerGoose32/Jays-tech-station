@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.56.3
+- Fixed: **saving a wallet with a name you already used replaced the old one.** Also when you left the name empty twice, or the names only differed in a / or a dot. Now both stay, and the new one becomes "wallet 2"
+- Fixed: **`uninstall.sh --all` deleted your saved wallets** without a word. They stay now, and it says where they are
+- Deleting a wallet says which one it's about to delete, and if saving goes wrong it tells you
+
 ## 3.56.2
 - Fixed: **the diagnostics stick said BitLocker was "off" when it couldn't tell.** That happened when Windows gave no answer, on a locked drive, and when a live Linux couldn't see the PC's drive at all. Now it says **couldn't tell: check by hand**, in the report, in Toolkit stick and at the top of the job
 - A drive that's encrypted with the lock paused (or not finished) isn't "off" any more either, because it can lock itself again

@@ -2,7 +2,6 @@
 It's built on the vetted bip_utils library, never goes online, and never sends or spends anything — it only makes
 and reads keys. Saved wallets are encrypted with GnuPG; gpg's own pop-up handles the passphrase, so Tech Station
 never sees it. A recovery phrase IS the money: this tab shows big warnings for a reason."""
-import os
 import sys
 
 from gi.repository import Gdk, Gtk
@@ -176,8 +175,12 @@ class WalletPage(ui.Page):
     # ------------------------------------------------------------ save (shared)
     def _do_save(self, label, coin, mnemonic):
         self.status("Saving… gpg will ask you to set a passphrase for this wallet file.")
-        su.background(lambda: w.save_encrypted(label, coin, mnemonic),
-                      lambda r: (self.status("Saved, encrypted." if r[0] else r[1]), self.refresh()))
+        su.background(lambda: w.save_encrypted(label, coin, mnemonic), self._saved)
+
+    def _saved(self, res):
+        ok, got = res
+        self.status(f"Saved, encrypted, as “{w.wallet_name(got)}”." if ok else got)
+        self.refresh()
 
     # ------------------------------------------------------------ my wallets
     def _list_tab(self):
@@ -201,7 +204,7 @@ class WalletPage(ui.Page):
     def _load_list(self):
         self.store.clear()
         for p in w.list_wallets():
-            self.store.append([p, os.path.splitext(os.path.basename(p))[0]])
+            self.store.append([p, w.wallet_name(p)])
 
     def _sel(self):
         m, it = self.view.get_selection().get_selected()
@@ -247,7 +250,7 @@ class WalletPage(ui.Page):
         path = self._sel()
         if not path:
             return self.status("Pick a wallet first.")
-        if ui.confirm(self.app.win, "Delete this wallet file?", "This only removes the encrypted file from this PC. If "
+        if ui.confirm(self.app.win, f"Delete the wallet “{w.wallet_name(path)}”?", "This only removes the encrypted file from this PC. If "
                       "it's the only copy and you haven't written the phrase down, the coins are gone.", ok="Delete",
                       danger=True):
             w.delete_wallet(path)
