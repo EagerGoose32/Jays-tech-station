@@ -1,4 +1,5 @@
 """python3 -m unittest discover tests   (no internet: comparing versions, and updating from a pretend GitHub with real git)"""
+import json
 import os
 import re
 import subprocess
@@ -26,7 +27,8 @@ class YourSettings(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        for k, v in (("CONF_DIR", t.name), ("CONF_PATH", t.name + "/config.json"), ("_conf_read", (None, {}))):
+        for k, v in (("CONF_DIR", t.name), ("CONF_PATH", t.name + "/config.json"), ("_conf_read", (None, {})),
+                     ("_unsaved", {}), ("_conf_news", [])):
             p = mock.patch.object(su, k, v)
             p.start()
             self.addCleanup(p.stop)
@@ -47,6 +49,160 @@ class YourSettings(unittest.TestCase):
         su.conf_get("list").append(3)
         su.load_conf()["list"][1]["x"] = 9
         self.assertEqual(su.conf_get("list"), [1, {"x": 2}])
+
+    def broken(self, error=OSError(5, "Input/output error")):
+        """The file is there, but reading it doesn't work."""
+        real = open
+
+        def fake(path, mode="r", *a, **kw):
+            if path == su.CONF_PATH and "r" in mode:
+                raise error
+            return real(path, *([mode, *a]), **kw)
+        return mock.patch("builtins.open", fake)
+
+    def on_disk(self):
+        with open(su.CONF_PATH) as f:
+            return json.load(f)
+
+    def kept(self, why="damaged"):
+        return sorted(n for n in os.listdir(su.CONF_DIR) if f".{why}-" in n)
+
+    def restarted(self):
+        su._conf_read = None, {}
+
+    def write(self, text):
+        with open(su.CONF_PATH, "w") as f:
+            f.write(text)
+
+    def test_one_failed_read_wipes_nothing(self):
+        self.write('{"names": {"tv": 1}, "theme": "red"}')
+        self.assertEqual(su.conf_get("theme"), "red")
+        self.write('{"names": {"tv": 1}, "theme": "blue"}')  # changed, so it's read again, and that goes wrong
+        with self.broken():
+            su.conf_set("names", {**su.conf_get("names", {}), "pc": 2})  # how the pages add to a list
+            self.assertEqual(su.conf_get("names"), {"tv": 1, "pc": 2})
+            self.assertEqual(self.on_disk_raw(), '{"names": {"tv": 1}, "theme": "blue"}')
+            self.assertIn("can't be read", su.conf_check()[0])
+            self.assertEqual(su.conf_check(), [])  # said once
+        self.assertEqual(su.conf_check(), [])  # it works again: now it's saved
+        self.assertEqual(self.on_disk(), {"names": {"tv": 1, "pc": 2}, "theme": "blue"})
+
+    def on_disk_raw(self):
+        fd = os.open(su.CONF_PATH, os.O_RDONLY)
+        try:
+            return os.read(fd, 9999).decode()
+        finally:
+            os.close(fd)
+
+    def test_unreadable_from_the_start(self):
+        self.write('{"names": {"tv": 1}}')
+        with self.broken(PermissionError(13, "Permission denied")):
+            su.conf_set("names", {**su.conf_get("names", {}), "pc": 2})  # it couldn't know about the tv
+            su.conf_set("home_seen", True)
+            self.assertTrue(su.conf_get("home_seen"))
+            with self.assertRaises(OSError):
+                su.save_conf({})
+        su.conf_check()
+        su.conf_set("a", 1)
+        self.assertEqual(self.on_disk(), {"names": {"tv": 1}, "a": 1})
+
+    def test_a_damaged_file_is_kept(self):
+        for bad in ('{"names": {"tv"', "", "[1, 2]", "null"):
+            with self.subTest(bad):
+                self.restarted()
+                before = self.kept()
+                self.write(bad)
+                su.conf_set("a", 1)
+                self.assertEqual(self.on_disk(), {"a": 1})
+                new = [n for n in self.kept() if n not in before]
+                self.assertEqual(len(new), 1)
+                with open(os.path.join(su.CONF_DIR, new[0])) as f:
+                    self.assertEqual(f.read(), bad)
+                self.assertIn(new[0], su.conf_check()[0])
+
+    def test_damaged_while_running_loses_nothing(self):
+        su.conf_set("theme", "red")
+        self.write('{"theme": ')
+        self.assertEqual(su.conf_get("theme"), "red")
+        su.conf_set("a", 1)
+        self.assertEqual(self.on_disk(), {"theme": "red", "a": 1})
+        self.assertIn("still knew", su.conf_check()[0])
+
+    def test_damaged_and_the_drive_is_full(self):
+        self.write("{")
+        for _ in range(2):
+            with mock.patch.object(su, "write_private", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+                su.conf_set("a", 1)
+        self.assertEqual(self.on_disk_raw(), "{")
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_every_reset_keeps_its_own_copy(self):
+        for n in range(2):
+            su.save_conf({"n": n})
+            su.keep_conf("before-reset")
+            su.save_conf({})
+        found = []
+        for name in self.kept("before-reset"):
+            with open(os.path.join(su.CONF_DIR, name)) as f:
+                found.append(json.load(f)["n"])
+        self.assertEqual(sorted(found), [0, 1])
+
+
+class Installing(unittest.TestCase):
+    """The part of install.sh that writes your settings, run for real in an empty home folder."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.home, self.conf = t.name, os.path.join(t.name, ".config", "jays-tech-station", "config.json")
+        os.makedirs(os.path.dirname(self.conf))
+        self.code = next(c for c in re.findall(r"<<'PY'[^\n]*\n(.*?)\nPY\n", read("install.sh"), re.S) if "source_dir" in c)
+        self.args = re.search(r"^/usr/bin/python3 - (.*personal-settings.*) <<'PY'", read("install.sh"), re.M)[1]
+
+    def go(self, extra="", before=""):
+        where = {"CONF": os.path.dirname(self.conf), "HERE": os.path.abspath(ROOT), "IMPORT": extra}
+        return subprocess.run(["bash", "-c", f"{before}\n{sys.executable} - {self.args}"], input=self.code, text=True, capture_output=True,
+                              env={**os.environ, "HOME": self.home, "PYTHONDONTWRITEBYTECODE": "1", **where})
+
+    def write(self, text):
+        with open(self.conf, "w") as f:
+            f.write(text)
+
+    def now(self):
+        with open(self.conf) as f:
+            return json.load(f)
+
+    def test_first_time_and_updating(self):
+        extra = os.path.join(self.home, "mine.json")
+        with open(extra, "w") as f:
+            json.dump({"theme": "blue", "notify": {"all": True, "tray": False}, "_note": "x"}, f)
+        self.assertEqual(self.go().returncode, 0)
+        self.assertEqual(self.now(), {"source_dir": os.path.abspath(ROOT)})
+        self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o600)  # it can hold a token
+        self.write('{"theme": "red", "notify": {"all": false}}')
+        self.assertEqual(self.go(extra).returncode, 0)
+        self.assertEqual(self.now(), {"theme": "red", "notify": {"all": False, "tray": False}, "source_dir": os.path.abspath(ROOT)})
+
+    def test_damaged_settings_are_kept(self):
+        self.write('{"theme": "re')
+        r = self.go()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        kept = [n for n in os.listdir(os.path.dirname(self.conf)) if ".damaged-" in n]
+        self.assertEqual(len(kept), 1)
+        self.assertIn(kept[0], r.stdout)
+
+    def test_unreadable_settings_are_left_alone(self):
+        os.mkdir(self.conf)  # can't be read, also not by root
+        r = self.go()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("left as they are", r.stderr)
+        self.assertTrue(os.path.isdir(self.conf))
+
+    def test_a_full_drive_leaves_them_alone(self):
+        self.write(json.dumps({"names": ["x" * 50] * 60}))
+        before = self.now()
+        self.go(before="ulimit -f 1; trap '' XFSZ")  # nothing over 1 KB can be written
+        self.assertEqual(self.now(), before)
 
 
 class Versions(unittest.TestCase):

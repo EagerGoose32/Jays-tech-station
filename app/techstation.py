@@ -1243,6 +1243,7 @@ class App(Gtk.Application):
             GLib.timeout_add_seconds(60, self._auto_backup)
             GLib.timeout_add_seconds(10, self._hotspot_autostart)
             GLib.timeout_add_seconds(30, self._update_tick)
+            GLib.timeout_add_seconds(10, self._check_settings)
             self._note_vitals()
             GLib.timeout_add_seconds(vitals.EVERY, self._note_vitals)
         if first and (tray_mode or su.conf_get("tray", True)):
@@ -1268,6 +1269,13 @@ class App(Gtk.Application):
                 su.conf_set("start_page", "home")
             return "home"
         return None if want == "last" else want or "home"
+
+    def _check_settings(self):
+        """Say so when the settings file was damaged or can't be read, and save what couldn't be saved before."""
+        for text in su.conf_check():
+            print("settings:", text)
+            self.notify("jays-tech-station-settings", "Your settings", text, page="settings")
+        return True
 
     def _hotspot_autostart(self):
         from pages.hotspot import autostart

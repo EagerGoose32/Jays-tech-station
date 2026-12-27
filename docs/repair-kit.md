@@ -14,6 +14,8 @@ folder (Settings → Repair kit folder; `~/Documents/Repair Kit` by default): `j
    encryption* on the PC. If it's on and the customer doesn't have the recovery key
    (aka.ms/myrecoverykey), don't swap the drive, reset/update the BIOS or TPM, or reinstall: Windows will
    ask for the key and the data is gone without it. The job shows a red banner until it's sorted.
+   If the report says **couldn't tell** or **paused**, that is not "off": look on the PC yourself, then
+   pick what you found under *Drive encryption*.
 3. **Diagnose**: run the toolkit stick's diagnostics, then attach the report as **Before** (Toolkit
    stick → *Attach to a job…*, or pick it in the job). Its findings fill in *What I found*.
 4. **Quote**: add lines from your price list (set it under *Business details, prices & house-call
@@ -49,6 +51,10 @@ blue-screen dumps, junk files and installed programs.
 Toolkit stick → *Check for newer versions*. For Linux Mint, Ubuntu (LTS) and SystemRescue it downloads
 the new version from the official site and only keeps it if its SHA-256 matches the published checksum.
 Then press *Sync to stick*. Other tools: *Where to download tools*.
+
+Syncing only adds to the stick, unless you tick *Also delete ISOs from the stick that aren't in the
+library*. Then it shows which ones and asks first. If your ISO folder is empty or can't be found (its drive
+is unplugged), nothing on the stick is touched.
 
 ## Data transfer
 

@@ -193,14 +193,19 @@ def iso_dir():
 
 
 def list_isos(folder):
+    """[(name, size, mtime)]. Empty if the folder can't be read. A file that can't be is left out, the rest still counts."""
     out = []
     try:
-        for f in sorted(os.listdir(folder), key=str.lower):
-            p = os.path.join(folder, f)
+        names = sorted(os.listdir(folder), key=str.lower)
+    except OSError:
+        return out
+    for f in names:
+        p = os.path.join(folder, f)
+        try:
             if f.lower().endswith((".iso", ".img", ".wim", ".vhd", ".efi")) and os.path.isfile(p):
                 out.append((f, os.path.getsize(p), os.path.getmtime(p)))
-    except OSError:
-        pass
+        except OSError:
+            pass
     return out
 
 

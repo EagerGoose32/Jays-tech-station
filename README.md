@@ -210,7 +210,7 @@ cd ~/jays-tech-station && git pull && bash install.sh
 ```bash
 cd ~/jays-tech-station && bash uninstall.sh
 ```
-Add `--all` to also delete your settings. Your own files (reports, captures, backups) are never touched.
+Add `--all` to also delete your settings. Your own files (reports, captures, backups) and saved wallets are never touched.
 
 ### Add-ons
 These are separate little apps that plug into Tech Station's pages. Install any time from **Settings → Add-ons**, or:
