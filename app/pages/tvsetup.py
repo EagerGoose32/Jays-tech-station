@@ -50,7 +50,7 @@ class TvSetup:
         self.logos = ui.switch(page.logos, page.want_logos)
         area.add(ui.setting_row("Channel logo in the corner", self.logos, "See-through, and out of the way of the subtitles and of what the TV writes itself."))
         area.add(ui.setting_row("Your own logos", ui.button("Open the folder", self._logo_folder), "Put a picture in it and call it after the channel's number or its name, "
-                                "like 4.png. A see-through .png looks best. It's there the next time you switch to that channel."))
+                                "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel."))
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
         area.add(self.lists)
@@ -227,6 +227,15 @@ class TvSetup:
             w.destroy()
         some = tv.choices(lib) if lib else {"own": [], "net": [], "show": []}
         self.lists.add(ui.label("Channels", "h"))
+        self.order, self.spots = ui.vbox(gap=6), {}
+        self.back = ui.button("Put them all back", self._put_back)
+        self.back.set_halign(Gtk.Align.START)
+        self.moving = ui.hideable(ui.vbox(ui.vbox(ui.label("Your lineup", "b"), ui.label("The order they're in on the TV and in the guide. Move one and it trades numbers "
+                                  "with the one next to it. What's on it moves along.", "dim", "small", wrap=True), gap=2), self.order, self.back, gap=10))
+        self.lists.add(self.moving)
+        self._lineup()
+        if some["own"]:
+            self.lists.add(ui.vbox(ui.label("Which ones there are", "b"), ui.label("Off doesn't delete anything.", "dim", "small", wrap=True), gap=2))
         if not some["own"] and not some["show"]:
             self.lists.add(ui.label("They're made of the shows and movies in your Kodi library, and there's nothing in it yet.", "dim", "small", wrap=True))
         for kind, title, more in (("own", "", ""), ("net", "By network", "Everything of yours that was on it, dramas too."),
@@ -256,14 +265,70 @@ class TvSetup:
             if on == sw.was:
                 return
             n = tv.choose(self.lib, kind, k, on)
-            small.set_text(NO_ROOM if on and n is None else said(n))
             sw.was = n is not None
             if on and n is None:
                 sw.set_active(False)
+            self._lineup()
+            if on and n is None:
+                small.set_text(NO_ROOM)
         sw.was = n is not None
         sw.connect("notify::active", flip)
-        self.rows[kind, k] = row, sw
+        self.rows[kind, k] = row, sw, lambda n: small.set_text(said(n))
         return row
+
+    # their order
+    def _lineup(self):
+        """Every channel that's on, with ▲ and ▼."""
+        for w in self.order.get_children():
+            w.destroy()
+        on = tv.lineup(self.lib) if self.lib else []
+        self.spots = {}
+        for n, name in on:
+            number, up, down = ui.label("", "b", x=1), Gtk.Button(label="▲"), Gtk.Button(label="▼")
+            number.set_width_chars(3)
+            row = ui.hbox(number, ui.label(name), up, down, gap=10)
+            row.set_child_packing(row.get_children()[1], True, True, 0, Gtk.PackType.START)
+            for b, way in ((up, -1), (down, 1)):
+                b.connect("clicked", self._move, row, way)
+            row.parts = name, number, up, down
+            self.spots[n] = row
+            self.order.add(row)
+        self.order.show_all()
+        self.moving.set_visible(len(on) > 1)
+        self._numbers()
+
+    def _numbers(self):
+        """The numbers and which way each can go. The rows stay what they are, so you can keep pressing the same button."""
+        some = sorted(self.spots)
+        for i, n in enumerate(some):
+            row = self.spots[n]
+            name, number, up, down = row.parts
+            self.order.reorder_child(row, i)
+            number.set_text(str(n))
+            for b, can, other, said in ((up, i > 0, down, "up"), (down, i < len(some) - 1, up, "down")):
+                ui.describe(b, f"Move {name} {said}", f"Channel {n}")
+                if not can and b.is_focus():  # at the end: the other button, or you'd be nowhere
+                    other.set_sensitive(True)
+                    other.grab_focus()
+                b.set_sensitive(can)
+        self.back.set_visible(bool(tv.picks()["places"]))
+        for kind, all_ in tv.choices(self.lib).items() if self.lib else ():
+            for k, _name, what, n in all_:
+                if (kind, k) in self.rows:
+                    self.rows[kind, k][2](n)
+
+    def _move(self, _b, row, way):
+        n = next(n for n, r in self.spots.items() if r is row)
+        now = tv.move(self.lib, n, way)
+        if now:
+            self.spots = {now.get(k, k): r for k, r in self.spots.items()}
+            self._numbers()
+            self.page.renumbered(now)
+            ui.announce(self.d, f"{row.parts[0]} is channel {now[n]}")
+
+    def _put_back(self):
+        self.page.renumbered(tv.put_back())
+        self._lineup()
 
     def _find(self, text):
         want = tv.key(text)

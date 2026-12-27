@@ -79,9 +79,16 @@ def _networks(shows):
 
 def picks():
     """What you chose in TV setup. off: numbers of our own channels, and shows that don't get one by themselves. nets, shows: the ones you added.
-    numbers: {"net:hbo": 20}, also of what's off again, so it comes back where it was."""
+    numbers: {"net:hbo": 20}, also of what's off again, so it comes back where it was. places: {"13": 5}, the ones you moved. They only trade places
+    with each other, so two are never on the same number, also when one is off for a while."""
     mine = su.conf_get("tv_channels") or {}
-    return {"off": mine.get("off", []), "nets": mine.get("nets", []), "shows": mine.get("shows", []), "numbers": mine.get("numbers", {})}
+    return {"off": mine.get("off", []), "nets": mine.get("nets", []), "shows": mine.get("shows", []), "numbers": mine.get("numbers", {}),
+            "places": mine.get("places", {})}
+
+
+def place(n, mine=None):
+    """The number you see and press for that channel. Ours never changes: a channel you move keeps its day, and what's on it."""
+    return (mine or picks())["places"].get(str(n), n)
 
 
 def _own(shows, lib):
@@ -103,7 +110,7 @@ def _own(shows, lib):
 
 
 def channels(lib):
-    """[(number, name, shows or movies)]. A number never means something else on another day. A show is on one of the first ones only.
+    """[(our number, name, shows or movies)]. A number never means something else on another day (the one you see is place()). A show is on one of the first ones only.
     Dramas have their own one, so you only land halfway in those if you go there. And they're on what you add yourself."""
     mine, shows = picks(), _playable(lib)
     own, big = _own(shows, lib)
@@ -117,15 +124,15 @@ def channels(lib):
 
 
 def choices(lib):
-    """For TV setup: {"own", "net", "show": [(key, name, what's in it, its number or None if it's off)]}"""
+    """For TV setup: {"own", "net", "show": [(key, name, what's in it, the number you see or None if it's off)]}"""
     mine, shows = picks(), _playable(lib)
     own, big = _own(shows, lib)
-    on = {(("net:" if n in NET else "show:") + key(name)): n for n, name, _some in channels(lib) if n > 9}
+    on = {(("net:" if n in NET else "show:") + key(name)): place(n, mine) for n, name, _some in channels(lib) if n > 9}
     nets = sorted(_networks(shows).items(), key=lambda x: (-len(x[1][1]), x[0]))
     names = {}
     for s, eps in shows:
         names[key(s["title"])] = s["title"], names.get(key(s["title"]), ("", 0))[1] + len(eps)
-    return {"own": [(n, name, f"{len(some)} {'movies' if n in (8, 9) else 'shows'}", None if n in mine["off"] else n) for n, name, some in own],
+    return {"own": [(n, name, f"{len(some)} {'movies' if n in (8, 9) else 'shows'}", None if n in mine["off"] else place(n, mine)) for n, name, some in own],
             "net": [(k, name, f"{len(some)} show{'s' * (len(some) > 1)}", on.get("net:" + k)) for k, (name, some) in nets],
             "show": [(k, name, f"{many} episode{'s' * (many > 1)}", on.get("show:" + k)) for k, (name, many) in sorted(names.items(), key=lambda x: kodi.sort_name(x[1][0]))]}
 
@@ -157,6 +164,33 @@ def choose(lib, kind, k, on):
             some.append(k)
     su.conf_set("tv_channels", mine)
     return next((c[3] for c in choices(lib)[kind] if c[0] == k), None)
+
+
+def lineup(lib):
+    """The channels that are on, the way you see them: [(number, name)]"""
+    mine = picks()
+    return sorted((place(n, mine), name) for n, name, _some in channels(lib))
+
+
+def move(lib, n, way):
+    """The channel you see on n trades places with the one before (-1) or after it (1). {its number before: its number now} of both, or {}."""
+    mine, on = picks(), [n for n, _name in lineup(lib)]
+    i = on.index(n) + way if n in on else -1
+    if not 0 <= i < len(on):
+        return {}
+    ours = {place(c[0], mine): c[0] for c in channels(lib)}
+    places = {**mine["places"], str(ours[n]): on[i], str(ours[on[i]]): n}
+    mine["places"] = {k: v for k, v in places.items() if k != str(v)}  # (not those that are back where they were)
+    su.conf_set("tv_channels", mine)
+    return {n: on[i], on[i]: n}
+
+
+def put_back():
+    """Every channel on its own number again. {its number before: its number now} of those you moved."""
+    mine = picks()
+    was, mine["places"] = mine["places"], {}
+    su.conf_set("tv_channels", mine)
+    return {now: int(n) for n, now in was.items()}
 
 
 def lengths(lib):
@@ -219,7 +253,7 @@ def _day(lib, t):
     """The plan of that day. Kept once it's made: a new movie, or an episode that turns out longer, would change all that comes after. Other
     channels in TV setup only change those."""
     name, start, end = day_of(t)
-    mine, was = {"ours": OURS, **{k: v for k, v in picks().items() if k != "numbers"}}, {}
+    mine, was = {"ours": OURS, **{k: v for k, v in picks().items() if k not in ("numbers", "places")}}, {}
     path = os.path.join(_folder(), name + ".json")
     try:
         with open(path) as f:
@@ -258,12 +292,12 @@ def titles(lib):
 
 
 def guide(lib, t=None):
-    """What's on now: [{number, name, and what kodi.py and the posters want to know}], by number."""
+    """What's on now: [{number, name, and what kodi.py and the posters want to know}], by the number you see."""
     t, out = time.time() if t is None else t, []
     if not lib:
         return out
-    known = titles(lib)
-    for n, (name, row) in sorted(_day(lib, t).items()):
+    known, mine = titles(lib), picks()
+    for n, (name, row) in sorted((place(n, mine), x) for n, x in _day(lib, t).items()):
         row = [(a, b, *known[k, i]) for a, b, k, i in row if (k, i) in known]  # (what you deleted leaves a gap)
         if row:
             i = min(max(0, bisect.bisect_right([r[0] for r in row], t) - 1), len(row) - 1)

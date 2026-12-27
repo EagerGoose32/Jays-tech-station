@@ -306,6 +306,42 @@ class Set(V.Home):
         self.plays()
         self.assertEqual(p.n, 20)
 
+    def test_move_channels_in_setup(self):
+        from pages import tvsetup
+        p = self.p
+        p.lib = self.lib
+        mpv = self.on()
+        p.remote("up")                                   # from 4 to 5
+        self.plays()
+        files = len(mpv.files)
+        s = tvsetup.TvSetup(None, p)
+        self.addCleanup(s.d.destroy)
+        s.d.show()
+        order = lambda: [(int(r.parts[1].get_text()), r.parts[0]) for r in s.order.get_children()]  # noqa: E731
+        said = lambda k: s.rows[k][0].get_children()[0].get_children()[1].get_text()  # noqa: E731
+        first = [(4, "Cartoons"), (5, "Comedy"), (8, "Movies"), (9, "Late Night"), (11, "Hill")]
+        self.assertEqual((order(), s.back.get_visible()), (first, False))
+        self.assertEqual([[b.get_sensitive() for b in r.parts[2:]] for r in s.order.get_children()], [[False, True]] + [[True, True]] * 3 + [[True, False]])
+        hill = s.spots[11]
+        up, down = hill.parts[2:]
+        up.grab_focus()
+        for _ in range(4):
+            up.clicked()                                 # the same button all the way
+        self.assertEqual(order(), [(4, "Hill"), (5, "Cartoons"), (8, "Comedy"), (9, "Movies"), (11, "Late Night")])
+        self.assertEqual((s.d.get_focus(), up.get_sensitive(), s.back.get_visible()), (down, False, True))  # not left on one that's grey
+        self.assertEqual([said(k) for k in (("own", 4), ("show", "hill"))], ["2 shows · channel 5", "60 episodes · channel 4"])
+        self.assertEqual((p.n, p.before, self.store["tv_last"], len(mpv.files), p.mode), (8, 5, 8, files, "video"))  # the show you're watching just goes on
+        p.rechannel()
+        self.assertEqual((p.n, len(mpv.files)), (8, files))
+        s.rows["own", 9][1].set_active(False)
+        self.assertEqual(order(), [(4, "Hill"), (5, "Cartoons"), (8, "Comedy"), (9, "Movies")])
+        s.rows["own", 9][1].set_active(True)
+        s.back.clicked()
+        self.assertEqual((order(), s.back.get_visible(), p.n, p.before), (first, False, 5, 4))
+        for k in ("own", 5), ("own", 8), ("own", 9), ("show", "hill"):
+            s.rows[k][1].set_active(False)
+        self.assertFalse(s.moving.get_visible())         # one channel: nothing to put in order
+
     def test_the_controller_starts_at_the_top(self):
         import padnav
         from pages import tvsetup

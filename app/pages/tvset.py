@@ -810,6 +810,15 @@ class TvPage(ui.Page):
         elif self.mode == "blue":
             self.tune(self.n)
 
+    def renumbered(self, now):
+        """Channels moved. now: {number before: number now}. What you're watching goes on, under its new number."""
+        self.n, self.before = now.get(self.n, self.n), now.get(self.before, self.before)
+        su.conf_set("tv_last", self.n)
+        self._logo = None  # (yours can be called after the number)
+        if self.on and self.mode == "video":
+            self._find_logo()
+        self._redraw(True)
+
     def speak(self, want):
         """The language to hear, from now on."""
         su.conf_set("tv_audio", want)
