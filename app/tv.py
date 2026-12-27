@@ -36,7 +36,8 @@ DISC = re.compile(r"/(VIDEO_TS|BDMV)/|\.(iso|img|ifo|bdmv|strm|rar|zip|m3u8?|pls
 # spell it (shockumentaries, "shock docs", Mondo, snuff), or by the name of the well-known ones. (Faces of Death from 2026 is an ordinary movie)
 SHOCK_FOLDER = re.compile(r"/(shock\W*u?m[ea]nt\w*|shock\W+(doc\w*|films?|movies?|videos?|footage)|mondo(\W+(doc\w*|films?|movies?))?|snuff(\W+(films?|movies?))?)/", re.I)
 SHOCK = re.compile(r"\b(faces of (death(?! 2026)|gore)|traces of death|taboos of death|banned (from tv|in america)|death scenes|true gore|shocking asia)\b", re.I)
-SUBS = (".srt", ".ass", ".ssa", ".sub", ".idx", ".smi", ".vtt")
+SUBS = mpvlib.SUBS
+READ = {"tv_sub_lang": ("want", "en"), "tv_sub_first": ("first", ""), "tv_sub_sounds": ("sounds", False)}  # the settings about which subtitles, and what mpvlib.subtitles() calls them
 SENDER = "techstation"
 SPEAK = "en"                      # the language to hear, until you pick another in TV setup
 # What the buttons do while the TV is on, and only in full screen video. The rest stays the way it is in Kodi
@@ -338,12 +339,22 @@ def link(x, show):
     stem, kind = os.path.splitext(stem)
     at = os.path.join(links(), f"{x['kind']}-{x['id']}")
     os.makedirs(at, exist_ok=True)
-    for f in [stem + kind] + [f for f in su.listdir(folder) if f.startswith(stem + ".") and f.lower().endswith(SUBS)]:
-        to = os.path.join(at, name + f[len(stem):])
+    some = {name + f[len(stem):]: os.path.join(folder, f) for f in [stem + kind] + [f for f in su.listdir(folder) if f.startswith(stem + ".") and f.lower().endswith(SUBS)]}
+    for f in mpvlib.nearby(x["file"]):  # and those in a folder called Subs
+        if os.path.dirname(f) != folder:
+            for g in [f] + [f[:-4] + s for s in (".sub", ".SUB") if f.lower().endswith(".idx") and os.path.exists(f[:-4] + s)]:
+                some[f"{name}.{os.path.basename(g)}"] = g
+    for to, f in some.items():
+        to = os.path.join(at, to)
         if os.path.lexists(to):
             os.remove(to)
-        os.symlink(os.path.join(folder, f), to)
+        os.symlink(f, to)
     return os.path.join(at, name + kind)
+
+
+def reading():
+    """Which subtitles you'd rather have."""
+    return {name: su.conf_get(k, usual) for k, (name, usual) in READ.items()}
 
 
 def ready(x):
@@ -449,17 +460,41 @@ class Television(Tuner):
         self.say(f"{self.n} · {ch['title'] if ch else 'TV'}", called(x, show), (show or x)["poster"])
 
     def speak(self):
-        """The language you picked in TV setup, if the file has it."""
-        want = su.conf_get("tv_audio", SPEAK)
+        """The language you picked in TV setup, if the file has it, and the subtitles."""
+        want, foreign = su.conf_get("tv_audio", SPEAK), False
         try:
             r = kodi.ask("Player.GetProperties", playerid=1, properties=["audiostreams", "currentaudiostream"]) if want else {}
             some = [{"type": "audio", "id": s["index"], "lang": s.get("language"), "title": s.get("name"), "default": s.get("isdefault"), "visual-impaired": s.get("isimpaired")}
                     for s in r.get("audiostreams") or []]
-            which, _foreign = mpvlib.audio(some, want)
+            which, foreign = mpvlib.audio(some, want)
             if which is not None and which != (r.get("currentaudiostream") or {}).get("index"):
                 kodi.ask("Player.SetAudioStream", playerid=1, stream=which)
         except kodi.Trouble as e:  # then it's what Kodi picked
             print("tv, language:", e)
+        try:
+            self.subtitles(foreign and want == reading()["want"])
+        except (kodi.Trouble, OSError) as e:
+            print("tv, subtitles:", e)
+
+    def subtitles(self, foreign=False):
+        """The same ones as on the TV tab, also if you picked them for this file. foreign: you get them anyway."""
+        if not (su.conf_get("tv_subtitles", True) or foreign):
+            return kodi.ask("Player.SetSubtitle", playerid=1, subtitle="off")
+        row, i = self.now
+        pick = su.conf_get("tv_subs", {}).get(row[i][2]["file"], {}).get("pick")
+        if isinstance(pick, str) and os.path.isfile(pick):
+            return kodi.ask("Player.AddSubtitle", playerid=1, subtitle=pick)  # (it also shows it)
+        some, inside = [], []
+        for t in kodi.ask("Player.GetProperties", playerid=1, properties=["subtitles"]).get("subtitles") or []:
+            name = t.get("name") or ""
+            out = name.endswith("(External)")
+            inside += [t["index"]] * (not out)
+            some.append({"type": "sub", "id": t["index"], "lang": t.get("language"), "title": name, "default": t.get("isdefault"), "forced": t.get("isforced"),
+                         "hearing-impaired": t.get("isimpaired"), "external": out, "external-filename": f"x.{name[:-10].strip()}.srt" if out else None})
+        which = inside[pick - 1] if isinstance(pick, int) and pick <= len(inside) else mpvlib.subtitles(some, "x.mkv", **reading())
+        if which is None:
+            return kodi.ask("Player.SetSubtitle", playerid=1, subtitle="off")
+        return kodi.ask("Player.SetSubtitle", playerid=1, subtitle=which, enable=True)
 
     # -------------------------------------------------------- what comes in
     def key(self, what):

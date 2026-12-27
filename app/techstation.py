@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.56.6"
+VERSION = "3.57.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -788,6 +788,7 @@ class Window(Gtk.ApplicationWindow):
         self._current = name
         if name in self.pages and self.get_visible():
             self.pages[name].shown()
+            GLib.idle_add(lambda: (ui.name_all(self.pages[name].widget), False)[1], priority=GLib.PRIORITY_LOW)  # for a screen reader
         su.conf_set("last_page", getattr(self.pages.get(name), "here", name))
 
     def show_page(self, name=None):
@@ -811,6 +812,7 @@ class Window(Gtk.ApplicationWindow):
                 self.pages[name].shown()
         self.present()
         if not was_open:
+            GLib.idle_add(lambda: (ui.name_all(self), False)[1], priority=GLib.PRIORITY_LOW)
             self.set_focus(None)  # or GTK puts the cursor in the search box, which hides its hint
 
     def _close(self, *_):

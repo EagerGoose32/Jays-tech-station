@@ -225,10 +225,13 @@ class Links(Home):
             to = tv.link(s["episodes"][0], s)
         self.assertEqual((os.path.basename(to), os.path.realpath(to)), ("Who What Why S1 E1 Part 1.mkv", os.path.join(d, "1-1.mkv")))
         self.assertEqual(sorted(os.listdir(os.path.dirname(to))), ["Who What Why S1 E1 Part 1.en.srt", "Who What Why S1 E1 Part 1.mkv"])
+        os.makedirs(os.path.join(d, "Subs", "1-1"))
+        open(os.path.join(d, "Subs", "1-1", "2_English.srt"), "w").close()
+        self.assertIn("Who What Why S1 E1 Part 1.2_English.srt", os.listdir(os.path.dirname(tv.link(s["episodes"][0], s))))
         mine = os.path.join(os.path.dirname(to), "mine.txt")
         open(mine, "w").close()
         tv.sweep()
-        self.assertEqual((os.listdir(os.path.dirname(to)), len(os.listdir(d))), (["mine.txt"], 5))  # never more than its own links
+        self.assertEqual((os.listdir(os.path.dirname(to)), len(os.listdir(d))), (["mine.txt"], 6))  # never more than its own links
 
     def test_the_one_from_flathub(self):
         K.library(self.top, K.MOVIES, [])
@@ -300,6 +303,32 @@ class Watching(Home):
             self.assertEqual(switched(), [])
         self.sound = {"audiostreams": [], "currentaudiostream": {}}
         self.assertEqual(switched(), [])
+
+    def test_your_subtitles(self):
+        store, film = {}, self.box.now[0][self.box.now[1]][2]["file"]
+
+        def shown(**conf):
+            store.clear()
+            store.update(conf)
+            self.asked.clear()
+            self.box.next = None  # (it's still the same one)
+            self.hears("Player.OnAVStart")
+            return [p["subtitle"] for m, p in self.asked if m in ("Player.SetSubtitle", "Player.AddSubtitle")]
+        self.sound = {"audiostreams": [], "subtitles": [{"index": i, "language": lang, "name": name} for i, (lang, name) in
+                                                       enumerate((("", "2_English (External)"), ("eng", "(External)"), ("eng", ""), ("eng", "SDH"), ("spa", "")))]}
+        with mock.patch.object(su, "conf_get", lambda k, d=None: store.get(k, d)):
+            self.assertEqual(shown(), [2])
+            self.assertEqual(shown(tv_sub_first="file"), [0])
+            self.assertEqual(shown(tv_sub_sounds=True), [3])
+            self.assertEqual(shown(tv_sub_lang="es"), [4])
+            self.assertEqual(shown(tv_sub_lang="ja"), ["off"])
+            self.assertEqual(shown(tv_subtitles=False), ["off"])
+            self.assertEqual(shown(tv_subs={film: {"pick": 3}}), [4])  # the third one inside
+            self.assertEqual(shown(tv_subs={film: {"pick": __file__}}), [__file__])
+            self.assertEqual(shown(tv_subs={film: {"pick": "/gone.srt"}}), [2])
+            spanish = {"index": 0, "language": "spa", "name": ""}
+            self.sound = {**self.sound, "audiostreams": [spanish], "currentaudiostream": spanish}
+            self.assertEqual(shown(tv_subtitles=False), [2])  # another language than you want: then you get them anyway
 
     def test_flipping(self):
         self.hears("Player.OnAVStart")

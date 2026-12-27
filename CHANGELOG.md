@@ -2,6 +2,17 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.57.0
+- Fixed: **the TV and its guide didn't fill a full screen.** They were drawn in the shape of the old TV there too, so a widescreen show had black on all four sides. Now it takes the whole screen, and it's sharper. Shows made for a square TV still have black next to them: **TV setup → Picture**, or Z on the keyboard, zooms in or stretches them
+- **Your own subtitle files on the TV.** In **TV setup**, "Choose a file…" takes any .srt, .ass and the like for what's on, and it's kept for that movie or episode. Too early or too late? − and + move them
+- **Pick which subtitles you get**: those in the video, the files next to it or in a folder called Subs, or whatever fits best. In your language, and with sounds like [DOOR CREAKS] if you want those. Bigger ones and yellow ones too
+- Channels you watch in Kodi use the same subtitles, also the file you chose. Before, that was up to Kodi. Their size, look and timing still are
+- **Easier to see and use**, a new card in Settings: strong contrast, and less movement and flicker (that also turns the TV's static into a still screen). Text size moved there
+- **Screen readers** know what every switch, list and slider is called. They used to say "switch" and nothing else. They also hear what's on when you change the channel
+- The clocks on the TV, in its guide and with the lights dimmed say AM or PM
+- You can see where you are when you get around with the Tab key
+- White on cyan, green, orange, purple and pink is easier to read: those colors are a bit darker behind letters
+
 ## 3.56.6
 - Fixed: **Wi-Fi Hub and Phone Keys could lose all their settings after one failed read**, and Phone Keys made a new PIN, so your phone couldn't connect any more. If their settings can't be read now, they're left alone, and the receiver keeps trying
 - A damaged settings file is kept next to the new one

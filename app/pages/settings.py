@@ -105,6 +105,20 @@ class SettingsPage(ui.Page):
                                     "PC is sent."), False, False, 0)
         b.pack_start(c, False, False, 0)
 
+        # ---- easier
+        c, x = ui.card("Easier to see and use")
+        self.size = ui.combo([(k, v[0]) for k, v in ui.SIZES.items()], su.conf_get("text_size", "normal"),
+                             lambda v: (su.conf_set("text_size", v), ui.install_css(1)))
+        x.pack_start(ui.setting_row("Text size", self.size, "Everywhere in Tech Station. On a full screen everything grows along."), False, False, 0)
+        self.sw_contrast = ui.switch(su.conf_get("contrast", False), lambda v: self._loading or (su.conf_set("contrast", v), ui.install_css(1), self.app.win and self.app.win.queue_draw()))
+        x.pack_start(ui.setting_row("Strong contrast", self.sw_contrast, "White on black, with an edge around everything you can press. No lamps in the background."), False, False, 0)
+        self.sw_calm = ui.switch(su.conf_get("calm", False), lambda v: self._loading or (su.conf_set("calm", v), ui.keep_still()))
+        x.pack_start(ui.setting_row("Less movement and flicker", self.sw_calm, "Nothing glides or fades, and the TV shows a still screen instead of static. Goes by itself if your "
+                                    "desktop has animations off."), False, False, 0)
+        x.pack_start(ui.setting_row("Subtitles on the TV", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv")).run()), "On or off, your own subtitle files, "
+                                    "the language, how big, and which color."), False, False, 0)
+        b.pack_start(c, False, False, 0)
+
         # ---- startup & tray
         c, x = ui.card("Startup & tray")
         self.sw_login = ui.switch(autostart_on(), self._set_login)
@@ -247,9 +261,6 @@ class SettingsPage(ui.Page):
         self.accent_name = ui.label(ui.ACCENTS.get(cur, ui.ACCENTS["red"])[0], "dim", "small")
         sw.pack_start(self.accent_name, False, False, 6)
         x.pack_start(ui.setting_row("Accent color", sw, "Buttons, switches, the selected page."), False, False, 0)
-        self.size = ui.combo([(k, v[0]) for k, v in ui.SIZES.items()], su.conf_get("text_size", "normal"),
-                             lambda v: (su.conf_set("text_size", v), ui.install_css(1)))
-        x.pack_start(ui.setting_row("Text size", self.size), False, False, 0)
         self.sw_start_full = ui.switch(su.conf_get("start_full", False), lambda v: su.conf_set("start_full", v))
         x.pack_start(ui.setting_row("Open full screen", self.sw_start_full, "F11 or the button in the title bar switches any time, and so "
                                     "does OPTIONS on a controller."), False, False, 0)
