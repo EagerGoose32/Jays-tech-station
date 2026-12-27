@@ -500,6 +500,16 @@ class Drawing(unittest.TestCase):
                          lambda: tube.banner(cr, 1, "a", "b", "c", "d", "e", wide), lambda: tube.volume(cr, 50, w=wide), lambda: tube.number(cr, 1, "a", wide)):
                 draw()
 
+    def test_am_or_pm(self):
+        at = lambda h, m: time.mktime((2026, 12, 26, h, m, 0, 0, 0, -1))  # noqa: E731
+        self.assertEqual([tube.clock(at(*t)) for t in ((0, 5), (9, 30), (12, 0), (19, 45))], ["12:05 AM", "9:30 AM", "12:00 PM", "7:45 PM"])
+        self.assertEqual(tube.clock(at(19, 45), False), "19:45")
+        self.assertEqual([tube.span(at(*a), at(*b)) for a, b in (((19, 30), (20, 0)), ((11, 30), (12, 0)))], ["7:30 – 8:00 PM", "11:30 AM – 12:00 PM"])
+        self.assertEqual(tube.span(at(19, 30), at(20, 0), False), "19:30 – 20:00")
+        shape = tube.Shape(900, 640)
+        for text in ("12:45 PM", "7:05 AM", "19:45", "48"):
+            tube.lights(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 900, 640)), shape, False, text)
+
     def test_long_names_fit(self):
         cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 640, 480))
         tube.font(cr, 24)

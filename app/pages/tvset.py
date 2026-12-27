@@ -696,7 +696,7 @@ class TvPage(ui.Page):
             return "", "", ""
         a, b, what, show = x
         twelve = weather.fahrenheit()
-        return (show or what)["title"], f"{kodi.number(what)} · {what['title']}" if show else what.get("year", ""), f"{tube.clock(a, twelve)} – {tube.clock(b, twelve)}"
+        return (show or what)["title"], f"{kodi.number(what)} · {what['title']}" if show else what.get("year", ""), tube.span(a, b, twelve)
 
     # ------------------------------------------------------------ drawing
     def _picture(self):

@@ -9,6 +9,7 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - Channels you watch in Kodi use the same subtitles, also the file you chose. Before, that was up to Kodi. Their size, look and timing still are
 - **Easier to see and use**, a new card in Settings: strong contrast, and less movement and flicker (that also turns the TV's static into a still screen). Text size moved there
 - **Screen readers** know what every switch, list and slider is called. They used to say "switch" and nothing else. They also hear what's on when you change the channel
+- The clocks on the TV, in its guide and with the lights dimmed say AM or PM
 - You can see where you are when you get around with the Tab key
 - White on cyan, green, orange, purple and pink is easier to read: those colors are a bit darker behind letters
 

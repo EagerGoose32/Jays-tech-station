@@ -48,7 +48,13 @@ def write(cr, x, y, text, color=GREEN, right=False, shadow=2):
 
 
 def clock(t, twelve=True):
-    return time.strftime("%-I:%M" if twelve else "%H:%M", time.localtime(t))
+    return time.strftime("%-I:%M %p" if twelve else "%H:%M", time.localtime(t)).strip()
+
+
+def span(a, b, twelve=True):
+    """From when to when. AM or PM once, if it's the same: 7:30 – 8:00 PM."""
+    a, b = clock(a, twelve), clock(b, twelve)
+    return f"{a.partition(' ')[0] if a.partition(' ')[2] == b.partition(' ')[2] else a} – {b}"
 
 
 # ------------------------------------------------------------------ what's on the screen
@@ -452,8 +458,14 @@ def lights(cr, s, on, text, subs=False):
     a, b, w, h = s.box
     high, wide = h * 0.4, h * 0.21
     gap = wide * 0.5
+    text, _space, half = text.partition(" ")  # AM or PM, in small letters behind it
     total = sum(gap if ch == ":" else wide + gap for ch in text) - gap
-    at, top = a + w / 2 - total / 2, b + h * 0.3
+    font(cr, h * 0.2, SANS)
+    at, top = a + w / 2 - (total + (gap + cr.text_extents(half).x_advance if half else 0)) / 2, b + h * 0.3
+    if half:
+        cr.set_source_rgb(0.3, 1, 0.4)
+        cr.move_to(at + total + gap, top + high)
+        cr.show_text(half)
     cr.set_line_width(max(1.4, h * 0.05))
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
     for ch in text:

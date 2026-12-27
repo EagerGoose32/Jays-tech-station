@@ -18,6 +18,9 @@ class Dimmed:
         self._full, self._lit, self._song = False, None, None
         self.cover = Cover()
         self.clock, self.day = ui.label("", "clock"), ui.label("", "dim", "mid")
+        self.half = ui.label("", "dim", "huge")  # AM or PM, on the line the clock stands on
+        for w in (self.clock, self.half):
+            w.set_valign(Gtk.Align.BASELINE)
         self.title, self.by = ui.label("", "huge"), ui.label("", "mid")
         for w in (self.title, self.by):
             w.set_ellipsize(Pango.EllipsizeMode.END)
@@ -25,7 +28,7 @@ class Dimmed:
         self.bar.set_margin_top(18)
         self.song = ui.vbox(self.title, self.by, self.bar, gap=4)
         self.song.set_margin_top(56)
-        text = ui.vbox(self.clock, self.day, self.song, gap=0)
+        text = ui.vbox(ui.hbox(self.clock, self.half, gap=18), self.day, self.song, gap=0)
         text.set_valign(Gtk.Align.CENTER)
         self.row = Gtk.Box(spacing=80, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
         self.row.pack_start(self.cover, False, False, 0)
@@ -116,6 +119,7 @@ class Dimmed:
     def _show(self):
         now, music = time.time(), self.media.music
         put(self.clock, time.strftime("%-I:%M" if weather.fahrenheit() else "%H:%M", time.localtime(now)))
+        put(self.half, time.strftime("%p", time.localtime(now)) if weather.fahrenheit() else "")
         put(self.day, time.strftime("%A, %B ", time.localtime(now)) + str(time.localtime(now).tm_mday))
         p, a = music.now, self.widget.get_allocation()
         size = max(160, min(int(a.height * 0.54), int(a.width * 0.36))) if a.height > 1 else 400
