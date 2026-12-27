@@ -58,18 +58,35 @@ $r.windows.crashes_30d = $crashes.Count
 if ($crashes.Count -ge 3) { [void]$f.Add("$($crashes.Count) crashes / unexpected shutdowns in the last 30 days.") }
 
 # --- BitLocker: check BEFORE anyone swaps a drive, resets the BIOS/TPM or reinstalls Windows
+# A drive only counts as not encrypted when Windows says so. No answer is written down as Unknown, never as Off.
 $bl = @()
 foreach ($v in @(Get-BitLockerVolume)) {
-  if ($v.MountPoint) { $bl += [ordered]@{ drive=$v.MountPoint; protection="$($v.ProtectionStatus)"; status="$($v.VolumeStatus)"; pct=$v.EncryptionPercentage } }
+  if ($v.MountPoint) { $bl += [ordered]@{ drive=$v.MountPoint; protection="$($v.ProtectionStatus)"; status="$($v.VolumeStatus)"; pct=$v.EncryptionPercentage; locked=("$($v.LockStatus)" -eq 'Locked') } }
 }
 if (-not $bl.Count) {
-  foreach ($d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3')) {
-    $m = (manage-bde -status $d.DeviceID) -join "`n"
-    if ($m -match 'Protection Status:\s*(.+)') { $bl += [ordered]@{ drive=$d.DeviceID; protection=$(if ($matches[1] -match 'On') {'On'} else {'Off'}); status=''; pct=$null } }
+  # the same facts straight from Windows, as numbers (manage-bde answers in the PC's own language)
+  $prot = @('Off','On'); $conv = @('FullyDecrypted','FullyEncrypted','EncryptionInProgress','DecryptionInProgress','EncryptionPaused','DecryptionPaused')
+  foreach ($v in @(Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption Win32_EncryptableVolume)) {
+    if (-not $v.DriveLetter) { continue }
+    $p = 'Unknown'; if ($v.ProtectionStatus -ne $null -and $v.ProtectionStatus -lt 2) { $p = $prot[$v.ProtectionStatus] }
+    $s = ''; if ($v.ConversionStatus -ne $null -and $v.ConversionStatus -lt 6) { $s = $conv[$v.ConversionStatus] }
+    $bl += [ordered]@{ drive=$v.DriveLetter; protection=$p; status=$s; pct=$null; locked=$false }
   }
 }
+$want = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { $_.DeviceID })
+if (-not $want.Count) { $want = @('C:') }
+$have = @($bl | ForEach-Object { "$($_.drive)".TrimEnd('\') })
+foreach ($d in $want) {
+  if ($have -notcontains $d) { $bl += [ordered]@{ drive=$d; protection='Unknown'; status=''; pct=$null; locked=$false } }
+}
 $r.bitlocker = $bl
-$on = @($bl | Where-Object { $_.protection -eq 'On' } | ForEach-Object { $_.drive })
+$on = @($bl | Where-Object { $_.protection -eq 'On' -or $_.locked } | ForEach-Object { $_.drive })
+$rest = @($bl | Where-Object { $on -notcontains $_.drive })
+$paused = @($rest | Where-Object { $_.protection -eq 'Off' -and $_.status -and $_.status -ne 'FullyDecrypted' } | ForEach-Object { $_.drive })
+$unsure = @($rest | Where-Object { $_.protection -ne 'Off' -or -not $_.status } | ForEach-Object { $_.drive })
+$byhand = "Check by hand (Settings > Privacy & security > Device encryption, or 'Manage BitLocker') BEFORE replacing drives, resetting the BIOS/TPM or reinstalling."
+if ($unsure.Count) { [void]$f.Insert(0, "Couldn't tell if BitLocker is on for $($unsure -join ', '). $byhand") }
+if ($paused.Count) { [void]$f.Insert(0, "$($paused -join ', ') is encrypted, but BitLocker's lock is paused or not finished, and it can switch on by itself. $byhand") }
 if ($on.Count) { [void]$f.Insert(0, "BitLocker is ON for $($on -join ', '). Get the recovery key (aka.ms/myrecoverykey, or the customer's printout) BEFORE replacing drives, resetting the BIOS/TPM or reinstalling.") }
 # --- how long Windows takes to start (last boot, from Windows' own measurement)
 $ev = Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Diagnostics-Performance/Operational'; Id=100} -MaxEvents 1
@@ -123,7 +140,11 @@ foreach ($d in $disks) { $txt += "Drive: $($d.model) $($d.size_gb) GB $($d.kind)
 if ($r.battery) { $txt += "Battery health: $($r.battery.health_pct)%" }
 if ($r.windows.boot_ms) { $txt += "Start-up time: $([math]::Round($r.windows.boot_ms/1000)) s" }
 $txt += "Startup apps: $($r.windows.startup_count)   Junk files: $($r.windows.temp_gb) GB   Programs: $($r.windows.programs)"
-$txt += "BitLocker: $(if ($on.Count) { 'ON for ' + ($on -join ', ') } else { 'off' })"
+$bt = @()
+if ($on.Count) { $bt += 'ON for ' + ($on -join ', ') }
+if ($paused.Count) { $bt += 'encrypted but paused on ' + ($paused -join ', ') + ' (check by hand)' }
+if ($unsure.Count) { $bt += "couldn't tell for " + ($unsure -join ', ') + ' (check by hand)' }
+$txt += "BitLocker: $(if ($bt.Count) { $bt -join '; ' } else { 'off' })"
 $txt += ''; $txt += 'Findings:'
 if ($f.Count) { $f | ForEach-Object { $txt += " - $_" } } else { $txt += ' - Nothing alarming.' }
 $txt | Set-Content -Encoding UTF8 "$base.txt"

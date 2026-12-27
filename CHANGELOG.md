@@ -7,6 +7,11 @@ Tech Station's update check reads this file, so the newest version goes on top a
 - Fixed: **`uninstall.sh --all` deleted your saved wallets** without a word. They stay now, and it says where they are
 - Deleting a wallet says which one it's about to delete, and if saving goes wrong it tells you
 
+## 3.56.2
+- Fixed: **the diagnostics stick said BitLocker was "off" when it couldn't tell.** That happened when Windows gave no answer, on a locked drive, and when a live Linux couldn't see the PC's drive at all. Now it says **couldn't tell: check by hand**, in the report, in Toolkit stick and at the top of the job
+- A drive that's encrypted with the lock paused (or not finished) isn't "off" any more either, because it can lock itself again
+- Reports you already have are read the new way too. To get the new check on your stick, press **Update the kit on the stick**
+
 ## 3.56.1
 - Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it
 - Fixed: **a check-in without a customer name disappeared** when you went back to All jobs. It's kept as "No customer", and you can add the name later. The printed papers still need one
