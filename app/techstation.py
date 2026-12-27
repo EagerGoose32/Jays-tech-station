@@ -21,7 +21,7 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 try:
     gi.require_version("XApp", "1.0")
@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.58.0"
+VERSION = "3.59.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -143,6 +143,7 @@ class Window(Gtk.ApplicationWindow):
         self.over.add(self.view)
         main.pack_start(self.over, True, True, 0)
         self.pad_hint = ui.hideable(ui.label("", "foot"))  # what the controller's buttons do, while you use one
+        self.pad_hint.set_ellipsize(Pango.EllipsizeMode.END)  # (or a long one makes the window wider)
         bottom = Gtk.Box()
         bottom.pack_start(self.foot, True, True, 0)
         bottom.pack_end(self.pad_hint, False, False, 0)

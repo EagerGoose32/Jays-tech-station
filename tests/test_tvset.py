@@ -32,7 +32,7 @@ class Fake:
         self.options = options
         self.told, self.asked, self.did, self.files, self.sub = told, 0, [], [], 1
         self.tracks, self.track, self.path, self.foreign, self.near = [], 1, "/m/a.mkv", False, []
-        self.at, self.long = 0.0, 1300.0
+        self.at, self.long, self.aspect = 0.0, 1300.0, 16 / 9
         self.own, self.bad_file = dict(options.get("own") or {}), "/m/no.srt"
 
     def play(self, path, at=0.0):
@@ -340,9 +340,9 @@ class Set(V.Home):
 
     def test_a_tap_or_a_hold(self):
         import padnav
-        did = []
+        did, hints = [], []
         tv_ = types.SimpleNamespace(HOLD=40, HELD=self.p.HELD, remote=lambda key, held=False: did.append((key, held)), let_go=lambda: did.append("let go"))
-        nav = types.SimpleNamespace(_tv=lambda: tv_, _for_tv=lambda _key: True, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, _kept=None, on=True, pad=None, way=None)
+        nav = types.SimpleNamespace(_tv=lambda: tv_, _for_tv=lambda _key: True, front=lambda: 1, _put_mouse_away=lambda: None, _hold=None, _kept=None, hint=lambda: hints.append(1), on=True, pad=None, way=None)
         nav._held_down, nav._let_wind = lambda: padnav.Nav._held_down(nav), lambda: padnav.Nav._let_wind(nav)
         for key in ("west", "r1"):
             padnav.Nav.press(nav, key, True, None)
@@ -351,6 +351,7 @@ class Set(V.Home):
             self.assertTrue(T.until(lambda: nav._hold is None))
             padnav.Nav.press(nav, key, False, None)
         self.assertEqual(did, [("west", False), ("west", True), "let go", ("r1", False), ("r1", True), "let go"])
+        self.assertEqual(len(hints), 4)                  # it may say something else now
 
     def test_the_controller_dies_while_you_wind(self):
         import padnav
@@ -478,6 +479,121 @@ class Set(V.Home):
         p.switch_off()
         self.assertEqual((p._wound, p._winder), (None, 0))
 
+    def test_pause(self):
+        p, mpv = self.p, self.on()
+        paused = lambda: [v for k, v in (x for x in mpv.did if len(x) == 2) if k == "pause"][-1]  # noqa: E731
+        def space():
+            return p.key(types.SimpleNamespace(keyval=Gdk.KEY_space, state=Gdk.ModifierType(0)))
+        p.remote("open", held=True)
+        self.assertEqual((p.paused, paused(), p.shifted, p.guide), (True, "yes", True, None))
+        self.assertTrue(T.until(lambda: p._k > 2))        # it won't sit still
+        p.compose()
+        self.assertIn("Play", p.hint(("✕", "○", "□", "△"), "OPTIONS"))
+        mpv.at = 100.0                                    # rewind and jump, and it's still on pause there
+        p.remote("r1", held=True)
+        p.compose()
+        p.let_go()
+        p.jump(10)
+        self.assertEqual((p.paused, paused()), (True, "yes"))
+        p.remote("open")                                  # a tap: on again, not the guide
+        self.assertEqual((p.paused, paused(), p.guide, p.words), (False, "no", None, "PLAY"))
+        p.remote("open")
+        self.assertTrue(p.guide)
+        p.remote("open", held=True)                       # in the guide it's just ✕
+        self.assertEqual((p.guide, p.paused), (None, False))
+        self.assertTrue(space() and p.paused and space() and not p.paused)
+        space()
+        p.remote("up")                                    # another channel plays
+        self.assertFalse(p.paused)
+        self.assertFalse(space() and p.paused)            # (nothing to pause yet)
+        self.plays()
+        space()
+        p.remote("r1")
+        self.assertTrue(T.until(lambda: not p.paused))
+        self.plays()
+        self.store["calm"] = True
+        p.pause()
+        k = p._k
+        T.until(lambda: False, 0.4)
+        p.compose()
+        self.assertEqual(p._k, k)
+        p.switch_off()
+        self.assertFalse(p.paused)
+
+    def test_a_long_pause(self):
+        p = self.p
+        self.on()
+        p.pause()
+        p._second()
+        self.assertEqual((p._dim(), p._awake), (False, 7))
+        p.pressed -= self.m.DIM + 1                       # dark, and your screen may go off
+        p._second()
+        self.assertEqual((p._dim(), p._awake), (True, 0))
+        p.compose()
+        p.remote("right")                                 # you're back
+        p._second()
+        self.assertEqual((p._dim(), p._awake, p.paused), (False, 7, True))
+        p.pressed = time.monotonic() - tv.AWAKE - 1
+        p._second()
+        self.assertFalse(p.on)
+
+    def test_logos(self):
+        from gi.repository import GdkPixbuf
+        p, folder = self.p, tv.logos()
+        os.makedirs(folder)
+        kodis = os.path.join(self.top, "hill.png")
+        for f, size in ((kodis, (400, 100)), (os.path.join(folder, "Late Night.PNG"), (50, 50))):
+            GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, *size).savev(f, "png", [], [])
+        with open(os.path.join(folder, "5.png"), "w") as f:
+            f.write("not a picture")
+        self.lib["shows"][0]["logo"] = kodis
+        self.assertEqual([tv.logo(self.lib, n) for n in (4, 5, 8, 9, 11, 77)],
+                         ["", os.path.join(folder, "5.png"), "", os.path.join(folder, "Late Night.PNG"), kodis, ""])
+        mpv = self.on()
+        self.assertTrue(T.until(lambda: p._logo))
+        self.assertEqual(p._logo, (4, None))              # so we draw one
+        drawn = []
+        with mock.patch.object(tube, "bug", lambda _cr, s, room, top, drift: drawn.append((s, room, top))):
+            p.compose()
+            self.assertEqual(drawn, [])                   # the number is there
+            p.until = {}
+            p.compose()
+            self.assertEqual((drawn[-1][1], drawn[-1][2]), ((0, 60, 640, 360), True))  # in the picture, not in the black, and out of the way of the subtitles
+            p.want_subs(False)
+            mpv.aspect = 4 / 3
+            p.compose()
+            self.assertEqual((drawn[-1][1], drawn[-1][2]), ((0, 0, 640, 480), False))
+            self.assertIs(drawn[-1][0], drawn[-2][0])     # drawn once
+            for what in ("volume", "banner", "position"):
+                p.until = {what: time.monotonic() + 9}
+                p.compose()
+            p.until = {}
+            p.want_logos(False)
+            p.compose()
+            self.assertEqual((len(drawn), self.store["tv_logos"]), (2, False))
+            p.want_logos(True)
+            p.compose()
+            self.assertEqual(len(drawn), 3)
+        p.compose()
+        p.tune(5)
+        self.plays()
+        self.assertTrue(T.until(lambda: p._logo))
+        self.assertEqual(p._logo, (5, None))
+        p.tune(11)
+        self.plays()
+        self.assertTrue(T.until(lambda: p._logo))
+        self.assertEqual((p._logo[1].get_width(), p._logo[1].get_height()), (156, 39))
+        p.until = {}
+        p.compose()
+
+    def test_drawn_logos(self):
+        for n, name in ((4, "Cartoons"), (5, "Comedy"), (6, "Drama"), (11, "Aqua Teen Hunger Force"), (99, "")):
+            for sharp in (1, 1.5):
+                s = tube.badge(n, name, sharp)
+                self.assertTrue(any(s.get_data()))
+                for room in ((0, 0, 640, 480), (0, 60, 640, 360), (106, 0, 640, 480)):
+                    tube.bug(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 853, 480)), s, room, n % 2, n)
+
     def test_the_buttons_on_the_box(self):
         p, mpv = self.p, self.on()
         mpv.at = 100.0
@@ -494,6 +610,12 @@ class Set(V.Home):
         self.assertEqual(p._wound[0], -1)
         mouse("rewind", p._unclick)
         self.assertIsNone(p._wound)
+        mouse("pause", p._click)
+        mouse("pause", p._unclick)
+        self.assertTrue(p.paused)
+        p._draw(None, cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 900, 640)))
+        mouse("pause", p._click)
+        self.assertFalse(p.paused)
         one = self.then()
         mouse("after", p._click)
         mouse("after", p._unclick)
@@ -846,6 +968,7 @@ class RealMpv(unittest.TestCase):
                 n = p.play(film, start)
                 self.assertTrue(until(lambda n=n: ("playing", n) in news))
                 self.assertAlmostEqual(p.long, 60, delta=0.5)
+                self.assertAlmostEqual(p.aspect, 4 / 3, delta=0.01)
                 self.assertAlmostEqual(p.at, 60 * start, delta=2)
             p.put("pause", "yes")
             for to, rough in ((40, False), (20, True), (3, False)):

@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.59.0
+- **Pause the TV.** Hold ✕, and tap it to go on. On the keyboard that's Space (Enter and G open the guide), and with the mouse it's the digits on the cable box. You can rewind and fast forward while it's on pause
+- After 5 minutes on pause the picture goes dark and your screen may switch off, so nothing burns in
+- **Every channel has its logo in the corner**, see-through, like they had. It moves out of the way of the subtitles, and it's gone while the TV shows something itself
+- **Your own logos**: in **TV setup → Picture**, "Open the folder" is where they go, called after the channel's number or its name, like 4.png. Without one, a channel with one show uses that show's logo from Kodi, if it has it, and the others get one with their number. There's a switch to turn them off
+- ✕ opens the guide when you let go of it now, or it couldn't tell a tap from a hold
+- Fixed: a long line of button hints could make the window wider
+
 ## 3.58.0
 - **Skip a show on the TV.** R1 is the next one on that channel, a few times skips a few. L1 goes to the beginning, and from there to the one before, like on a CD player
 - **Rewind and fast forward**: hold L1 or R1, and let go where you want to be. The longer you hold it, the faster it goes, with stripes over the picture like a VCR had (not with "less movement" on). At the end of a show it goes on to the next one

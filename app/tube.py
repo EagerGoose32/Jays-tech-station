@@ -13,6 +13,7 @@ HALF = 1800                    # seconds in a column of the guide
 ROWS = 7                       # channels on a page of it
 SAFE = 26                      # those sets cut off the edges, so nothing important was there
 MOST = 1280                    # no wider than this, however wide your screen is
+BUG = (104, 54)                # the most room a channel's logo takes
 _noise = []
 
 
@@ -189,6 +190,96 @@ def winding(cr, way, gear, k=0, w=W, still=False):
     write(cr, SAFE + 8, 66, ("▶" if way > 0 else "◀") * (gear + 1), shadow=3)
 
 
+def still(cr, k, w=W):
+    """A tape on pause: a torn strip near the bottom that won't sit still."""
+    if not _noise:
+        _snowflakes()
+    y = H - 74 + (k * 7) % 13
+    cr.save()
+    cr.rectangle(0, y, w, 13)
+    cr.clip()
+    cr.translate(k * 97 % 320, y)
+    cr.scale(5, 2)
+    m = cairo.SurfacePattern(_noise[k % len(_noise)])
+    m.set_filter(cairo.FILTER_NEAREST)
+    m.set_extend(cairo.EXTEND_REPEAT)
+    cr.set_source_rgba(0.92, 0.94, 0.98, 0.7)
+    cr.mask(m)
+    cr.restore()
+
+
+def dim(cr):
+    """It's been on pause for a while. So nothing burns in."""
+    cr.set_source_rgba(0, 0, 0, 0.72)
+    cr.paint()
+
+
+def paused(cr):
+    font(cr, 30)
+    for d, color in ((3, (0, 0, 0)), (0, GREEN)):
+        cr.set_source_rgb(*color)
+        for x in (0, 11):
+            cr.rectangle(SAFE + 9 + x + d, 45 + d, 6, 21)
+        cr.fill()
+    write(cr, SAFE + 40, 66, "PAUSE", shadow=3)
+
+
+def badge(n, name, sharp=1):
+    """The logo of a channel that has no picture: its number in a shape, and its name."""
+    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, math.ceil(BUG[0] * sharp), math.ceil(BUG[1] * sharp))
+    cr = cairo.Context(s)
+    cr.scale(sharp, sharp)
+    font(cr, 12, SANS)
+    text = fit(cr, name.upper(), BUG[0] - 4)
+    wide, r = cr.text_extents(text).x_advance, 16
+    cx, cy = BUG[0] - 2 - max(wide / 2, r + 3), r + 3  # (right up to its right side)
+    for d, ink in ((1.2, (0, 0, 0, 0.55)), (0, (1, 1, 1, 1))):
+        cr.set_source_rgba(*ink)
+        cr.save()
+        cr.translate(cx + d, cy + d)
+        shape = n % 4
+        if shape == 0:
+            round_box(cr, -r - 3, -r + 1, 2 * r + 6, 2 * r - 2, 6)
+        elif shape == 1:
+            cr.new_sub_path()
+            cr.arc(0, 0, r, 0, 2 * math.pi)
+        elif shape == 2:  # leaning
+            for x, y in ((-r + 3, -r + 1), (r + 6, -r + 1), (r - 3, r - 1), (-r - 6, r - 1)):
+                cr.line_to(x, y)
+            cr.close_path()
+        else:             # on its point
+            for x, y in ((0, -r - 2), (r + 8, 0), (0, r + 2), (-r - 8, 0)):
+                cr.line_to(x, y)
+            cr.close_path()
+        cr.set_line_width(2.6)
+        cr.stroke()
+        font(cr, 18, SANS)
+        cr.move_to(-cr.text_extents(str(n)).x_advance / 2, 6.5)
+        cr.show_text(str(n))
+        cr.restore()
+        font(cr, 12, SANS)
+        cr.move_to(cx - wide / 2 + d, BUG[1] - 4 + d)
+        cr.show_text(text)
+    return s
+
+
+def bug(cr, s, room, top=False, drift=0):
+    """The channel's logo, see-through, in the corner of the picture. room: where that is. s: a surface, any size. drift: it moves a bit, so it
+    doesn't burn in."""
+    x, y, w, h = room
+    k = min(BUG[0] / s.get_width(), BUG[1] / s.get_height())
+    wide, high = s.get_width() * k, s.get_height() * k
+    dx, dy = ((0, 0), (3, 0), (3, 3), (0, 3))[drift % 4]
+    down = SAFE if h > H - 60 else 12  # (with black above and below, those edges aren't cut off)
+    cr.save()
+    cr.translate(x + w - SAFE - wide - dx, y + down + dy if top else y + h - down - high - dy)
+    cr.scale(k, k)
+    cr.set_source_surface(s, 0, 0)
+    cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+    cr.paint_with_alpha(0.5)
+    cr.restore()
+
+
 def message(cr, text):
     font(cr, 24)
     write(cr, SAFE + 8, 62, text, shadow=3)
@@ -353,6 +444,7 @@ class Shape:
         a, b, bw, bh = self.box  # and on the box, left and right of the digits
         for k, at in (("before", 0.06), ("rewind", 0.21), ("ahead", 0.66), ("after", 0.81)):
             self.keys[k] = (a + bw * at, b + bh * 0.27, bw * 0.13, bh * 0.46)
+        self.keys["pause"] = (a + bw * 0.4, b + bh * 0.17, bw * 0.2, bh * 0.66)  # the digits themselves
 
     def key_at(self, x, y):
         """The button there, or "tube", or ""."""
@@ -439,6 +531,8 @@ def draw_set(cr, s):
     cr.fill()
     # buttons
     for k, (a, b, kw, kh) in s.keys.items():
+        if k == "pause":
+            continue
         shade = cairo.LinearGradient(0, b, 0, b + kh)
         shade.add_color_stop_rgb(0, 0.33, 0.33, 0.35)
         shade.add_color_stop_rgb(1, 0.17, 0.17, 0.18)

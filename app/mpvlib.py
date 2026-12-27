@@ -193,7 +193,7 @@ def lib():
 class Player:
     """One mpv. picture(): there's a new one in `take()`. told(what, n): "playing" (also when it's there after a seek()), "over" or "bad", about
     the nth thing you asked play() for. Both come from threads of their own. `at` and `long`: how far in it is and how long it takes, in
-    seconds. 0 if it doesn't know (yet).
+    seconds. `aspect`: how many times as wide as it's high. 0 if it doesn't know (yet).
     Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
 
     def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, read=None, own=None, **options):
@@ -207,7 +207,7 @@ class Player:
         self.own, self.near = dict(own or {}), []  # {file: {"pick": which, "shift": seconds}} where you picked them yourself, and the files that belong to this one
         self.speak, self.mine = speak, dict(mine or {})  # the language you want to hear, and {file: track} where you picked one yourself
         self.tracks, self.path, self.track, self.foreign = [], "", None, False  # foreign: this one isn't in your language, so it gets subtitles
-        self.at = self.long = 0.0
+        self.at = self.long = self.aspect = 0.0
         self.h = C.c_void_p(self.m.mpv_create())
         if not self.h:
             raise OSError("mpv didn't start")
@@ -282,7 +282,7 @@ class Player:
                     setattr(self, "at" if what.name == b"time-pos" else "long", C.cast(what.data, C.POINTER(C.c_double)).contents.value if what.format == DOUBLE else 0.0)
             elif e.id == PLAYING:
                 if n == self.asked:  # (it doesn't say so if it's the same as the last one's)
-                    self.at, self.long = (float(self._get(name) or 0) for name in ("time-pos", "duration"))
+                    self.at, self.long, self.aspect = (float(self._get(name) or 0) for name in ("time-pos", "duration", "video-params/aspect"))
                 self.told("playing", n)
             elif e.id == END_FILE:
                 end = C.cast(e.data, C.POINTER(_End)).contents

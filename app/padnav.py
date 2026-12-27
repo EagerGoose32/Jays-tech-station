@@ -268,6 +268,7 @@ class Nav:
                 self._hold = None
                 if self._tv():
                     self._tv().remote(key)
+                    self.hint()
             return
         if self.front() is None:  # another program's turn
             return
@@ -307,6 +308,7 @@ class Nav:
         if tv:
             self._kept = key, tv
             tv.remote(key, held=True)
+            self.hint()
         return False
 
     def _let_wind(self):

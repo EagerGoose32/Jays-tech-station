@@ -5,7 +5,7 @@ import threading
 import time
 
 import cairo
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 import kodi
 import mpvlib
@@ -45,6 +45,8 @@ JUMP = 10                    # seconds, for a short press on rewind or fast forw
 EARLY = 10                   # seconds into a show: before that, "back" is the show before it, and after that its beginning. Like a CD player
 WIND = 200                   # ms between two pictures while you wind
 GEARS = ((0, 20), (2, 60), (5, 180))  # held for so many seconds: so many times as fast
+SHAKE = 120                  # ms between two pictures of a tape on pause
+DIM = 5 * 60                 # seconds on pause without a button: the picture goes dark, and your screen may switch off
 LANDS = 3                    # seconds a jump gets, before we ask for the next one anyway
 SURE = 3                     # seconds in which a second ○ switches it off
 
@@ -53,8 +55,8 @@ class TvPage(ui.Page):
     id = "tv"
     title = "TV"
     icon = "video-display"
-    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles, and L1 and R1 wind (padnav.py)
-    HELD = ("west", "north", "l1", "r1")
+    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles, on ✕ it's pause, and L1 and R1 wind (padnav.py)
+    HELD = ("open", "west", "north", "l1", "r1")
     sub_sizes, sub_looks, fits = SUB_SIZES, SUB_LOOKS, FITS  # (for TV setup)
     changed = None                # TV setup is open: it wants to know when something else is on
 
@@ -88,6 +90,11 @@ class TvPage(ui.Page):
         self._aim, self._landing = 0.0, 0 # where we jumped to, and when to stop waiting for the picture there (0: it's there)
         self._fresh_one = False           # another file starts, so "playing" isn't about a jump
         self._hello = False               # say what it is once it plays
+        self.paused = self._dark = False  # _dark: for so long that your screen may go off
+        self._shake = 0                   # its timer
+        self.logos = su.conf_get("tv_logos", True)
+        self._logo = None                 # (which channel, its picture, or None: then we draw one)
+        self._badge = None                # ((channel, its name, how sharp), the one we drew)
         self._pressed_at = None           # (timer, which way): the mouse is down on rewind or fast forward
         self._shape = self._set = self._glass = None
         self.pixels = bytearray(tube.W * tube.H * 4)
@@ -135,6 +142,7 @@ class TvPage(ui.Page):
     def switch_on(self):
         if self.on:
             return
+        self._dark = False
         self.on, self._anim, self.mode, self.wrong = True, None if ui.calm() else (True, time.monotonic()), "snow", ""
         self.pressed, self.sleep, self.sleep_at, self._fails, self.guide, self.now, self.mute = time.monotonic(), 0, 0, 0, None, None, False
         GLib.timeout_add(STEP, self._moving)
@@ -163,6 +171,7 @@ class TvPage(ui.Page):
             if src:
                 GLib.source_remove(src)
         self._flip = self._held = 0
+        self.paused = False
         self._stay()
         p, self.player = self.player, None
         if p:
@@ -273,6 +282,7 @@ class TvPage(ui.Page):
     def tune(self, n, over=None):
         """over: a (row, which one) to start from its beginning."""
         self.n = n
+        self.paused = False
         self._stay()
         self._ask += 1  # (whatever was looked up for the last channel)
         self._write("number")
@@ -297,6 +307,7 @@ class TvPage(ui.Page):
         self._start(*r)
 
     def _start(self, row, i, at=0.0):
+        self.paused = False
         self._stay()
         self.now, self.wrong, self._fresh_one = (row, i), "", True
         self._late = time.monotonic() + WAIT
@@ -305,6 +316,7 @@ class TvPage(ui.Page):
 
     def _nothing(self, why):
         """NO SIGNAL. Looks again by itself, for when you plug the drive in."""
+        self.paused = False
         self._stay()
         self.mode, self.wrong, self.now, self._playing, self._late = "blue", why, None, 0, 0
         ui.announce(self.area, f"No signal. {why}")
@@ -330,10 +342,12 @@ class TvPage(ui.Page):
                 self._write("banner")
             self.mode, self._late, self._fails = "video", 0, 0
             self._tell()
+            self._find_logo()
             if self.changed:
                 self.changed()
             return self._redraw()
         self._playing = 0
+        self.paused = False
         self._stay()
         if what == "bad":
             self._fails += 1
@@ -373,6 +387,9 @@ class TvPage(ui.Page):
         elif self.mode == "blue" and self.player and now > self._again:
             self._again = now + AGAIN
             self._find()
+        if self._dim() != self._dark:
+            self._dark = not self._dark
+            self._stay_awake(not self._dark)
         off = min(self.sleep_at or now + 1e9, self.pressed + tv.AWAKE)
         if now >= off:
             self.switch_off()
@@ -380,7 +397,7 @@ class TvPage(ui.Page):
             self.words = WARN
             self.until["message"] = now + 2
             self._redraw()
-        elif self.guide or self.until:
+        elif self.guide or self.until or self.paused:
             self._redraw()
         return True
 
@@ -408,6 +425,8 @@ class TvPage(ui.Page):
             self.wind(way) if held else self.skip(1) if way > 0 else self.back()
         elif key in ("left", "right"):
             self.louder(4 if key == "right" else -4)
+        elif key == "open" and (held or self.paused):
+            self.pause()
         elif key == "open":
             self.open_guide()
         elif key == "back":
@@ -480,6 +499,85 @@ class TvPage(ui.Page):
             self.say("FROM THE START")
             self.shifted = True
             self._start(*self.now)
+
+    # ------------------------------------------------------------ pause
+    def pause(self):
+        """Or on again."""
+        if self.mode != "video" or self._fresh_one or not self.player or self._wound:
+            return
+        self.paused = not self.paused
+        self.player.put("pause", "yes" if self.paused else "no")
+        if not self.paused:
+            self._stay_awake(True)
+            return self.say("PLAY")
+        self.shifted = True
+        for what in ("message", "banner"):
+            self.until.pop(what, None)
+        self._write("position")
+        ui.announce(self.area, "Paused")
+        if not ui.calm():
+            self._shake = self._shake or GLib.timeout_add(SHAKE, self._shaking)
+        self._redraw(True)  # (the box says so too)
+
+    def _shaking(self):
+        if not self.paused or not self.visible or ui.calm():
+            self._shake = 0
+            return False
+        if not self._wound and not self._dim():
+            self._k += 1
+            self._redraw()
+        return True
+
+    def _dim(self):
+        return self.paused and time.monotonic() - self.pressed > DIM
+
+    # ------------------------------------------------------------ the logo in the corner
+    def _find_logo(self):
+        n, lib = self.n, self.lib
+        if not self.logos or self._logo and self._logo[0] == n:
+            return
+        self._logo = None
+
+        def look():
+            path = tv.logo(lib, n)
+            if not path:
+                return None
+            p = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, *(round(v * SHARP) for v in tube.BUG), True)
+            p.saturate_and_pixelate(p, 0, False)  # only greys, like they were
+            return p
+
+        def found(p):
+            if isinstance(p, Exception):  # not a picture after all
+                print("tv, logo:", p)
+                p = None
+            if self.on and n == self.n:
+                self._logo = n, p and Gdk.cairo_surface_create_from_pixbuf(p, 1, None)
+                self._redraw()
+        su.background(look, found)
+
+    def want_logos(self, on):
+        self.logos = on
+        su.conf_set("tv_logos", on)
+        if self.on and self.mode == "video":
+            self._find_logo()
+        self._redraw()
+
+    def _room(self):
+        """Where the show itself is on the screen: (x, y, w, h), without the black next to it."""
+        shape, w = self.player.aspect, self.w
+        if not shape or self.sharp != 1 and su.conf_get("tv_fit", ""):
+            return 0, 0, w, tube.H
+        wide, high = min(w, tube.H * shape), min(tube.H, w / shape)
+        return (w - wide) / 2, (tube.H - high) / 2, wide, high
+
+    def _draw_logo(self, cr, name):
+        n, s = self._logo
+        if s is None:
+            if not self._badge or self._badge[0] != (n, name, self.sharp):
+                self._badge = (n, name, self.sharp), tube.badge(n, name, self.sharp)
+            s = self._badge[1]
+        # (not where the subtitles are)
+        tube.bug(cr, s, self._room(), top=self._subs() and self.player.sub is not None, drift=int(time.monotonic() / 60))
 
     # ------------------------------------------------------------ skipping and winding
     def skip(self, by):
@@ -590,7 +688,7 @@ class TvPage(ui.Page):
         if self._winder:
             GLib.source_remove(self._winder)
         if self._wound and self.player:
-            self.player.put("pause", "no")
+            self.player.put("pause", "yes" if self.paused else "no")
         self._wound, self._winder, self._landing = None, 0, 0
         if hop:
             if self._hopping:
@@ -720,7 +818,8 @@ class TvPage(ui.Page):
             return None
         if self.guide:
             return f"{yes} Watch     {no} Close     ◀ ▶ Later     L1 R1 Page     {west} Sleep, hold: setup     {north} Subtitles"
-        return f"▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Skip, hold: ◀◀ ▶▶     {yes} Guide     {west} Info     {north} Last channel, hold: subtitles     {start} Full screen     {no} Off"
+        does = f"{yes} Play" if self.paused else f"{yes} Guide, hold: pause"
+        return f"▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Skip, hold: ◀◀ ▶▶     {does}     {west} Info     {north} Last channel, hold: subtitles     {start} Full screen     {no} Off"
 
     def key(self, ev):
         """A key of the keyboard. True: it was for us."""
@@ -749,6 +848,8 @@ class TvPage(ui.Page):
                 self.captions()
             self.pressed = time.monotonic()
             return True
+        if self.on and name == "space" and not self.guide:
+            return self.remote("open", held=True)
         if self.on and name.removeprefix("KP_").isdigit():
             return self._digit(name[-1])
         what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "l1" if self.guide else "up", "Page_Down": "r1" if self.guide else "down", "Return": "open", "KP_Enter": "open", "g": "open", "G": "open",
@@ -794,6 +895,9 @@ class TvPage(ui.Page):
         elif self.on and what in ("up", "down", "louder", "softer"):
             self.pressed = time.monotonic()
             self._by(1 if what == "up" else -1) if what in ("up", "down") else self.louder(4 if what == "louder" else -4)
+        elif self.on and what == "pause":
+            self.pressed = time.monotonic()
+            self.pause()
         elif self.on and what in ("before", "after"):
             self.pressed = time.monotonic()
             self.skip(1) if what == "after" else self.back()
@@ -935,7 +1039,7 @@ class TvPage(ui.Page):
         cr, now = cairo.Context(self.screen), time.monotonic()
         cr.scale(self.sharp, self.sharp)
         self.until = {k: t for k, t in self.until.items() if t > now}
-        name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "") if self.guide or "number" in self.until or "banner" in self.until else ""
+        name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "") if self.guide or "number" in self.until or "banner" in self.until or self._logo else ""
         if not self.on and not self._anim:
             cr.set_source_rgb(0.025, 0.03, 0.032)
             cr.paint()
@@ -948,7 +1052,21 @@ class TvPage(ui.Page):
                        [(yes, "WATCH"), (west, f"SLEEP {self.sleep or 'OFF'}"), (north, f"SUBS {'ON' if self._subs() else 'OFF'}"),
                         ("O" if west == "I" else f"HOLD {west}", "SETUP"), (no, "CLOSE")], weather.fahrenheit(), self.w)
         else:
+            shaky = self.paused and not self._wound and not ui.calm() and not self._dim()
+            cr.save()
+            if shaky:
+                cr.translate(0, (0, 0.8, 0, -0.8, 0.4)[self._k % 5])
             self._inside(cr)
+            cr.restore()
+            if shaky:
+                tube.still(cr, self._k, self.w)
+            low = self._wound or self.mute or any(k in self.until for k in ("position", "banner", "volume"))
+            if self.logos and self._logo and self._logo[0] == self.n and self.mode == "video" and self.player and not low and "number" not in self.until:
+                self._draw_logo(cr, name)
+            if self._dim():
+                tube.dim(cr)
+            if self.paused and not self._wound and "message" not in self.until:
+                tube.paused(cr)
             if "number" in self.until:
                 tube.number(cr, self.n, name, self.w)
             if self._wound:
@@ -998,7 +1116,7 @@ class TvPage(ui.Page):
         x, y, w, h = s.tube
         clip = cr.clip_extents()
         if not (clip[0] >= x - 1 and clip[1] >= y - 1 and clip[2] <= x + w + 3 and clip[3] <= y + h + 3):  # more than the picture changed
-            tube.lights(cr, s, self.on, str(self.n) if self.on else tube.clock(time.time(), weather.fahrenheit()), self._subs())
+            tube.lights(cr, s, self.on, f"{self.n}{' ❚❚' * self.paused}" if self.on else tube.clock(time.time(), weather.fahrenheit()), self._subs())
             if not self.on and self.area.has_visible_focus():
                 tube.ring(cr, s)
         cr.save()
