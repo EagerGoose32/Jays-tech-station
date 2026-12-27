@@ -400,7 +400,7 @@ class WatchBox:
 
     def _now_on(self):
         on = tv.guide(self.lib)
-        if [c["id"] for c in on] != [p.t["id"] for p in self.tv.shown]:
+        if [(c["id"], c["title"]) for c in on] != [(p.t["id"], p.t["title"]) for p in self.tv.shown]:
             here = self._name_of(self.app.win.get_focus()) if self.app.win else None
             self.tv.fill(on)
             if self.room:

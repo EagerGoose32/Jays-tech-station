@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.61.0
+- **Put your TV channels in the order you want.** In **TV setup → Channels**, "Your lineup" has every channel that's on, with ▲ and ▼. Move one and it trades numbers with the one next to it. The TV, the guide and Home all go by it
+- What's on moves along with the channel, and what you're watching just goes on. "Put them all back" gives every channel its old number
+- A logo of your own that's called after a number, like 4.png, stays with that number. Call it after the channel's name and it moves along
+
 ## 3.60.0
 - **The TV finds missing subtitles by itself.** Switch on "Get missing ones from the internet" in **TV setup → Subtitles**. If an episode has none, it looks them up after a few seconds and puts them next to the video, so Kodi and other players have them too. It checks that they're for the same episode and that they fit how long it is, and it never writes over a file you have
 - Not the right ones? "Try others from the internet" in TV setup

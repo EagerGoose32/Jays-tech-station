@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import json
 import os
+import random
 import shutil
 import sqlite3
 import sys
@@ -117,6 +118,58 @@ class Guide(Home):
         for kind, k in (("net", "hbo"), ("net", "fox"), ("net", "adult swim"), ("show", "sofa"), ("show", "hill")):
             tv.choose(lib, kind, k, False)
         self.assertEqual((on(), on()), ([], []))
+
+    def test_move_a_channel(self):
+        store = {}
+        with mock.patch.object(su, "conf_get", lambda k, d=None: copy.deepcopy(store.get(k, d))), mock.patch.object(su, "conf_set", store.__setitem__):
+            lib = library()
+            on = lambda: [(c["id"], c["title"]) for c in tv.guide(lib, NOON)]  # noqa: E731
+            first, was = on(), {c["title"]: c["row"] for c in tv.guide(lib, NOON)}
+            self.assertEqual(first, [(4, "Cartoons"), (5, "Comedy"), (8, "Movies"), (9, "Late Night"), (11, "Hill")])
+            self.assertEqual((tv.move(lib, 4, -1), tv.move(lib, 11, 1), tv.move(lib, 7, 1), store), ({}, {}, {}, {}))  # nowhere to go
+            self.assertEqual([tv.move(lib, n, -1) for n in (11, 9, 8)], [{11: 9, 9: 11}, {9: 8, 8: 9}, {8: 5, 5: 8}])
+            self.assertEqual(on(), [(4, "Cartoons"), (5, "Hill"), (8, "Comedy"), (9, "Movies"), (11, "Late Night")])
+            self.assertEqual(tv.lineup(lib), on())
+            self.assertEqual({c["title"]: c["row"] for c in tv.guide(lib, NOON)}, was)  # what's on moved along
+            tomorrow = NOON + 86400
+            self.assertTrue(all(x["kind"] == "movie" for x in [r[2] for r in next(c for c in tv.guide(lib, tomorrow) if c["id"] == 9)["row"]]))
+            self.assertEqual([r[:2] for r in tv.listing(lib, NOON, NOON + 3600, NOON)], on())
+            self.assertEqual([x[3] for x in tv.choices(lib)["own"]], [4, 8, 9, 11])
+            self.assertEqual(tv.Tuner(lib, 5).channel(5)["title"], "Hill")
+            self.assertIsNone(tv.choose(lib, "own", 5, False))                    # off and on again: still where you put it
+            self.assertEqual(tv.move(lib, 9, -1), {9: 5, 5: 9})                   # past the hole
+            self.assertEqual((tv.choose(lib, "own", 5, True), tv.choose(lib, "show", "sofa", True)), (8, 40))
+            self.assertEqual(on(), [(4, "Cartoons"), (5, "Movies"), (8, "Comedy"), (9, "Hill"), (11, "Late Night"), (40, "Sofa")])
+            os.makedirs(tv.logos())
+            for f in ("5.png", "hill.png"):
+                open(os.path.join(tv.logos(), f), "w").close()
+            with mock.patch("time.time", lambda: NOON):
+                self.assertEqual([os.path.basename(tv.logo(lib, n)) for n in (5, 9)], ["5.png", "hill.png"])
+            back = tv.put_back()
+            self.assertEqual((back[5], back[9], on()), (8, 11, first + [(40, "Sofa")]))
+            tv.move(lib, 4, 1)
+            tv.move(lib, 4, 1)
+            self.assertEqual(store["tv_channels"]["places"], {})                  # the same thing as never moved
+
+    def test_moved_every_which_way(self):
+        """Whatever you move and switch off or on: never two on one number, and nobody's day changes."""
+        store, dice = {}, random.Random(7)
+        with mock.patch.object(su, "conf_get", lambda k, d=None: copy.deepcopy(store.get(k, d))), mock.patch.object(su, "conf_set", store.__setitem__):
+            lib = library(shows=[show(1, "Hill", "animation", 60, networks=["FOX"]), show(2, "Toon", "animation", 5, networks=["CN"]), show(3, "Bench", "comedy", 9, networks=["fox"]),
+                                 show(4, "Sofa", "comedy", 9)])
+            rows = {}
+            for _ in range(300):
+                on = [n for n, _name in tv.lineup(lib)]
+                if on and dice.random() < 0.6:
+                    tv.move(lib, dice.choice(on), dice.choice((-1, 1)))
+                else:
+                    kind, k = dice.choice([("own", 4), ("own", 5), ("own", 8), ("own", 9), ("net", "fox"), ("net", "cn"), ("show", "hill"), ("show", "sofa")])
+                    tv.choose(lib, kind, k, dice.random() < 0.7)
+                now = tv.guide(lib, NOON)
+                self.assertEqual(len({c["id"] for c in now}), len(tv.channels(lib)))
+                self.assertEqual([(c["id"], c["title"]) for c in now], tv.lineup(lib))
+                for c in now:
+                    self.assertEqual(rows.setdefault(c["title"], c["row"]), c["row"])
 
     def test_no_numbers_left(self):
         store = {}
