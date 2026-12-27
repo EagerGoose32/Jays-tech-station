@@ -8,7 +8,7 @@ import re
 import threading
 
 LIBS = ("libmpv.so.2", "libmpv.so.1")
-STRING, SHUTDOWN, START_FILE, END_FILE, LOADED, PLAYING = 1, 1, 6, 7, 8, 21  # what mpv calls these numbers
+STRING, DOUBLE, SHUTDOWN, START_FILE, END_FILE, LOADED, PLAYING, CHANGED = 1, 5, 1, 6, 7, 8, 21, 22  # what mpv calls these numbers
 EOF, ERROR = 0, 4
 SIZE, FORMAT, STRIDE, PIXELS = 17, 18, 19, 20
 SUBS = (".srt", ".ass", ".ssa", ".sub", ".idx", ".smi", ".vtt")  # files with subtitles
@@ -154,6 +154,10 @@ class _End(C.Structure):
     _fields_ = [("reason", C.c_int), ("error", C.c_int), ("entry", C.c_int64)]
 
 
+class _Property(C.Structure):
+    _fields_ = [("name", C.c_char_p), ("format", C.c_int), ("data", C.c_void_p)]
+
+
 _Update = C.CFUNCTYPE(None, C.c_void_p)
 
 
@@ -171,7 +175,7 @@ def lib():
             m.mpv_wait_event.argtypes = [C.c_void_p, C.c_double]
             for f, args in (("mpv_initialize", [C.c_void_p]), ("mpv_set_option_string", [C.c_void_p, C.c_char_p, C.c_char_p]),
                             ("mpv_command_async", [C.c_void_p, C.c_uint64, C.POINTER(C.c_char_p)]), ("mpv_command", [C.c_void_p, C.POINTER(C.c_char_p)]),
-                            ("mpv_wakeup", [C.c_void_p]),
+                            ("mpv_wakeup", [C.c_void_p]), ("mpv_observe_property", [C.c_void_p, C.c_uint64, C.c_char_p, C.c_int]),
                             ("mpv_get_property_string", [C.c_void_p, C.c_char_p]), ("mpv_free", [C.c_void_p]),
                             ("mpv_set_property_async", [C.c_void_p, C.c_uint64, C.c_char_p, C.c_int, C.c_void_p]), ("mpv_terminate_destroy", [C.c_void_p]),
                             ("mpv_render_context_create", [C.POINTER(C.c_void_p), C.c_void_p, C.POINTER(_Param)]), ("mpv_render_context_free", [C.c_void_p]),
@@ -187,8 +191,9 @@ def lib():
 
 
 class Player:
-    """One mpv. picture(): there's a new one in `take()`. told(what, n): "playing", "over" or "bad", about the
-    nth thing you asked play() for. Both come from threads of their own.
+    """One mpv. picture(): there's a new one in `take()`. told(what, n): "playing" (also when it's there after a seek()), "over" or "bad", about
+    the nth thing you asked play() for. Both come from threads of their own. `at` and `long`: how far in it is and how long it takes, in
+    seconds. 0 if it doesn't know (yet).
     Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
 
     def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, read=None, own=None, **options):
@@ -202,6 +207,7 @@ class Player:
         self.own, self.near = dict(own or {}), []  # {file: {"pick": which, "shift": seconds}} where you picked them yourself, and the files that belong to this one
         self.speak, self.mine = speak, dict(mine or {})  # the language you want to hear, and {file: track} where you picked one yourself
         self.tracks, self.path, self.track, self.foreign = [], "", None, False  # foreign: this one isn't in your language, so it gets subtitles
+        self.at = self.long = 0.0
         self.h = C.c_void_p(self.m.mpv_create())
         if not self.h:
             raise OSError("mpv didn't start")
@@ -212,6 +218,8 @@ class Player:
         if self.m.mpv_initialize(self.h) < 0:
             self.m.mpv_terminate_destroy(self.h)
             raise OSError("mpv didn't start")
+        for name in (b"time-pos", b"duration"):
+            self.m.mpv_observe_property(self.h, 0, name, DOUBLE)
         self._lock, self._want, self._done = threading.Lock(), (width, height), bytearray(width * height * 4)
         self._make_room()
         self._due = threading.Event()
@@ -268,7 +276,13 @@ class Player:
                 n = C.cast(e.data, C.POINTER(C.c_int64)).contents.value  # (mpv counts them too)
             elif e.id == LOADED:
                 self._choose()
+            elif e.id == CHANGED:
+                what = C.cast(e.data, C.POINTER(_Property)).contents
+                if n == self.asked:  # (not where the last one was)
+                    setattr(self, "at" if what.name == b"time-pos" else "long", C.cast(what.data, C.POINTER(C.c_double)).contents.value if what.format == DOUBLE else 0.0)
             elif e.id == PLAYING:
+                if n == self.asked:  # (it doesn't say so if it's the same as the last one's)
+                    self.at, self.long = (float(self._get(name) or 0) for name in ("time-pos", "duration"))
                 self.told("playing", n)
             elif e.id == END_FILE:
                 end = C.cast(e.data, C.POINTER(_End)).contents
@@ -427,9 +441,14 @@ class Player:
         self.put("start", f"{at * 100:.3f}%" if at > 0 else "none")
         self.put("pause", "no")
         self.put("aid", "auto")  # (or it looks for the number the last one had)
-        self.do("loadfile", path)
         self.asked += 1
+        self.at = self.long = 0.0
+        self.do("loadfile", path)
         return self.asked
+
+    def seek(self, secs, rough=False):
+        """Go to that second of what's on. rough: the nearest picture it can show at once, for while you wind."""
+        self.do("seek", f"{max(0.0, secs):.3f}", "absolute+keyframes" if rough else "absolute+exact")
 
     def close(self, wait=5):
         """Takes a moment: not on the GTK thread. In this order, or mpv takes us down with it."""

@@ -127,7 +127,8 @@ class Nav:
         self.way, self._again, self._tick, self._check = None, 0, 0, 0
         self.seen = None          # the last dialog we put the ring in
         self.glide = None         # the ring that floats above the window (glide.py), if it has one
-        self._hold = None         # (its timer, which one): □ or △ is down on the TV
+        self._hold = None         # (its timer, which one): □, △, L1 or R1 is down on the TV
+        self._kept = None         # (which one, the TV): it's down for so long that it does the other thing, until you let go
         self.away = 0             # how many checks in a row nothing of ours was in front
 
     def attach(self, win):
@@ -228,6 +229,7 @@ class Nav:
         if pad:
             os.close(pad.fd)
             pad.scroll = 0.0
+            self._let_wind()
         self._note()
         if not self.pads:
             self._stop_moving()
@@ -259,6 +261,8 @@ class Nav:
         if not down:
             if key == self.way:
                 self._stop_moving()
+            elif self._kept and key == self._kept[0]:
+                self._let_wind()
             elif self._hold and key == self._hold[1]:
                 GLib.source_remove(self._hold[0])
                 self._hold = None
@@ -299,10 +303,17 @@ class Nav:
         GLib.idle_add(lambda: (fn(), False)[1], priority=GLib.PRIORITY_HIGH_IDLE)
 
     def _held_down(self):
-        key, self._hold = self._hold[1], None
-        if self._tv():
-            self._tv().remote(key, held=True)
+        key, self._hold, tv = self._hold[1], None, self._tv()
+        if tv:
+            self._kept = key, tv
+            tv.remote(key, held=True)
         return False
+
+    def _let_wind(self):
+        """You let go of it, or the controller is gone."""
+        kept, self._kept = self._kept, None
+        if kept:
+            kept[1].let_go()
 
     def _repeat(self):
         if self.way:

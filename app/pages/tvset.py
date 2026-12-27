@@ -33,7 +33,7 @@ FITS = {"": ("The way it was made", "THE WAY IT WAS MADE"), "zoom": ("Zoomed in,
 SHARP = 1.5                  # so much sharper on a full screen: 720 lines
 SNOW, STEP = 55, 25          # ms between two pictures of snow, and of the picture opening
 OPEN, SHUT = 0.45, 0.32      # seconds
-SHOWN = {"number": 3, "volume": 2, "banner": 6, "message": 3}
+SHOWN = {"number": 3, "volume": 2, "banner": 6, "message": 3, "position": 3}
 WAIT = 45                    # seconds a file gets to start: the drive may be asleep
 AGAIN = 6                    # seconds between two tries when there's no signal
 SLEEP = (0, 30, 60, 90)      # minutes
@@ -41,6 +41,11 @@ LAST_MINUTE = 60
 KEPT = 300                   # so many files can have a sound track you picked yourself
 WARN = "STILL WATCHING? PRESS ANY BUTTON"
 NONE_ON = "All channels are off. Switch some on in Setup."
+JUMP = 10                    # seconds, for a short press on rewind or fast forward
+EARLY = 10                   # seconds into a show: before that, "back" is the show before it, and after that its beginning. Like a CD player
+WIND = 200                   # ms between two pictures while you wind
+GEARS = ((0, 20), (2, 60), (5, 180))  # held for so many seconds: so many times as fast
+LANDS = 3                    # seconds a jump gets, before we ask for the next one anyway
 SURE = 3                     # seconds in which a second ○ switches it off
 
 
@@ -48,8 +53,8 @@ class TvPage(ui.Page):
     id = "tv"
     title = "TV"
     icon = "video-display"
-    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles (padnav.py)
-    HELD = ("west", "north")
+    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles, and L1 and R1 wind (padnav.py)
+    HELD = ("west", "north", "l1", "r1")
     sub_sizes, sub_looks, fits = SUB_SIZES, SUB_LOOKS, FITS  # (for TV setup)
     changed = None                # TV setup is open: it wants to know when something else is on
 
@@ -57,8 +62,8 @@ class TvPage(ui.Page):
         super().__init__(app)
         self.area = Gtk.Button()  # (so the keyboard and the controller can find it. It draws itself)
         self.area.set_size_request(420, 300)
-        self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
-        for sig, fn in (("draw", self._draw), ("button-press-event", self._click), ("scroll-event", self._wheel), ("size-allocate", self._sized),
+        self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.SCROLL_MASK)
+        for sig, fn in (("draw", self._draw), ("button-press-event", self._click), ("button-release-event", self._unclick), ("scroll-event", self._wheel), ("size-allocate", self._sized),
                         ("clicked", lambda *_: self.switch_on())):
             self.area.connect(sig, fn)
         ui.describe(self.area, "TV", "Enter switches it on")
@@ -76,6 +81,14 @@ class TvPage(ui.Page):
         self._anim = None                 # (going on?, since when)
         self._due = False                 # a new picture is on its way to the screen
         self._k = self._snows = 0
+        self.shifted = False              # you skipped or wound, so it isn't what the guide says any more
+        self._hop = self._hopping = 0     # shows to skip, and the timer that waits for another press
+        self._wound = None                # (which way, since when) while you hold it, and
+        self._winder = 0                  # its timer
+        self._aim, self._landing = 0.0, 0 # where we jumped to, and when to stop waiting for the picture there (0: it's there)
+        self._fresh_one = False           # another file starts, so "playing" isn't about a jump
+        self._hello = False               # say what it is once it plays
+        self._pressed_at = None           # (timer, which way): the mouse is down on rewind or fast forward
         self._shape = self._set = self._glass = None
         self.pixels = bytearray(tube.W * tube.H * 4)
         self.w, self.sharp = tube.W, 1    # how wide the picture is (it's always tube.H high), and how many pixels one of those is
@@ -101,6 +114,7 @@ class TvPage(ui.Page):
 
     def shutdown(self):
         """The app is closing. mpv has to be gone before Python is."""
+        self._stay()
         p, self.player, self.on = self.player, None, False
         if p:
             t = threading.Thread(target=p.close, args=(1,), daemon=True)
@@ -149,6 +163,7 @@ class TvPage(ui.Page):
             if src:
                 GLib.source_remove(src)
         self._flip = self._held = 0
+        self._stay()
         p, self.player = self.player, None
         if p:
             p.do("stop")
@@ -258,6 +273,8 @@ class TvPage(ui.Page):
     def tune(self, n, over=None):
         """over: a (row, which one) to start from its beginning."""
         self.n = n
+        self._stay()
+        self._ask += 1  # (whatever was looked up for the last channel)
         self._write("number")
         self._redraw(True)  # the box under it says it too
         self._snow()
@@ -267,7 +284,7 @@ class TvPage(ui.Page):
         self._late = time.monotonic() + WAIT
 
     def _find(self):
-        self._flip = 0
+        self._flip, self.shifted = 0, False
         tuner = tv.Tuner(self.lib, self.n)
         self._job(lambda: tuner.pick(self.n), self._found)
         return False
@@ -280,13 +297,15 @@ class TvPage(ui.Page):
         self._start(*r)
 
     def _start(self, row, i, at=0.0):
-        self.now, self.wrong = (row, i), ""
+        self._stay()
+        self.now, self.wrong, self._fresh_one = (row, i), "", True
         self._late = time.monotonic() + WAIT
         self.player.put("af", LOUD)
         self._playing = self.player.play(row[i][2]["file"], min(at, 0.97))
 
     def _nothing(self, why):
         """NO SIGNAL. Looks again by itself, for when you plug the drive in."""
+        self._stay()
         self.mode, self.wrong, self.now, self._playing, self._late = "blue", why, None, 0, 0
         ui.announce(self.area, f"No signal. {why}")
         if self.player:
@@ -301,13 +320,21 @@ class TvPage(ui.Page):
     def _heard(self, what, n):
         if not self.on or n != self._playing or self.now is None:
             return  # about the snow, or something we aren't waiting for any more
+        if what == "playing" and not self._fresh_one:  # the picture of where you jumped to
+            self._landing = 0
+            return self._redraw()
         if what == "playing":
+            self._fresh_one = False
+            if self._hello:
+                self._hello = False
+                self._write("banner")
             self.mode, self._late, self._fails = "video", 0, 0
             self._tell()
             if self.changed:
                 self.changed()
             return self._redraw()
         self._playing = 0
+        self._stay()
         if what == "bad":
             self._fails += 1
         self._next()
@@ -374,8 +401,11 @@ class TvPage(ui.Page):
             return True
         if self.guide:
             return self._in_guide(key, held)
-        if key in ("up", "down", "l1", "r1"):
-            self._by(1 if key in ("up", "r1") else -1)
+        if key in ("up", "down"):
+            self._by(1 if key == "up" else -1)
+        elif key in ("l1", "r1"):
+            way = 1 if key == "r1" else -1
+            self.wind(way) if held else self.skip(1) if way > 0 else self.back()
         elif key in ("left", "right"):
             self.louder(4 if key == "right" else -4)
         elif key == "open":
@@ -448,7 +478,124 @@ class TvPage(ui.Page):
     def start_over(self):
         if self.now and self.mode == "video":
             self.say("FROM THE START")
+            self.shifted = True
             self._start(*self.now)
+
+    # ------------------------------------------------------------ skipping and winding
+    def skip(self, by):
+        """The next show on this channel, or the one before. Press it a few times and only the last one is looked up."""
+        if not self.now:
+            return
+        self._stay(hop=False)
+        self._hop += by
+        if self._hopping:
+            GLib.source_remove(self._hopping)
+        self._hopping = GLib.timeout_add(int(tv.FLIP * 1000), self._hopped)
+        many = f" ×{abs(self._hop)}" if abs(self._hop) > 1 else ""
+        self.say(f"{'NEXT' if self._hop > 0 else 'PREVIOUS'} SHOW{many}" if self._hop else "NEVER MIND")
+
+    def back(self):
+        """Like on a CD player: to the beginning, and from there to the one before."""
+        if self.mode == "video" and not self._hop and self.player.at > EARLY:
+            self.start_over()
+        else:
+            self.skip(-1)
+
+    def _hopped(self):
+        by, self._hop, self._hopping = self._hop, 0, 0
+        if not by or not self.now:
+            return False
+        to, tuner = self.now, tv.Tuner(self.lib, self.n)
+
+        def look():
+            at = to
+            for _ in range(abs(by)):
+                at = tuner.after(*at) if by > 0 else tuner.earlier(*at)
+                if at is None:
+                    return None
+            return at
+
+        def found(r):
+            if not self.now:
+                return
+            if r is None or isinstance(r, Exception):
+                if r:
+                    print("tv, skipping:", r)
+                return self.say(f"NOTHING {'AFTER' if by > 0 else 'BEFORE'} THIS")
+            self.shifted = self._hello = True
+            self._start(*r)
+        self._job(look, found)
+        return False
+
+    def _where(self):
+        """How far in you are, or will be once the picture is there."""
+        return self._aim if self._landing or self._wound else self.player.at if self.player else 0.0
+
+    def jump(self, secs):
+        """A bit back or ahead. Past the end is the next show."""
+        if self.mode != "video" or self._fresh_one or not self.player:
+            return
+        to = max(0.0, self._where() + secs)
+        if self.player.long and to >= self.player.long - 1:
+            return self.skip(1)
+        self._go(to)
+
+    def _go(self, to, rough=False):
+        self._aim, self._landing, self.shifted = to, time.monotonic() + LANDS, True
+        self.player.seek(to, rough)
+        if not rough:
+            self.until.pop("banner", None)
+            self._write("position")
+            ui.announce(self.area, f"{tube.length(to)} of {tube.length(self.player.long)}")
+
+    def wind(self, way):
+        """For as long as you hold it, faster and faster. let_go() ends it."""
+        if self.mode != "video" or self._fresh_one or not self.player:
+            return
+        if not self.player.long:
+            return self.say("THIS ONE CAN'T BE WOUND")
+        self._aim = self._where()
+        self._stay()
+        self._wound = way, time.monotonic()
+        self.until.pop("message", None)
+        self.player.put("pause", "yes")  # (only the pictures we ask for, and no sound)
+        self._winder = GLib.timeout_add(WIND, self._winding)
+        self._redraw()
+
+    def _gear(self):
+        held = time.monotonic() - self._wound[1]
+        return max(i for i, (since, _fast) in enumerate(GEARS) if held >= since)
+
+    def _winding(self):
+        self.pressed = now = time.monotonic()
+        self._k += 1
+        self._aim = max(0.0, self._aim + self._wound[0] * GEARS[self._gear()][1] * WIND / 1000)
+        if self._aim >= self.player.long - 1:  # the end of the tape
+            self._winder = 0                   # (this timer ends by itself)
+            self.skip(1)
+            return False
+        if now > self._landing:                # one at a time, however slow the drive is
+            self._go(self._aim, rough=True)
+        self._redraw()
+        return True
+
+    def let_go(self):
+        if self._wound:
+            self._stay()
+            self.pressed = time.monotonic()
+            self._go(self._aim)
+
+    def _stay(self, hop=True):
+        """No more winding, and (hop) no skipping either."""
+        if self._winder:
+            GLib.source_remove(self._winder)
+        if self._wound and self.player:
+            self.player.put("pause", "no")
+        self._wound, self._winder, self._landing = None, 0, 0
+        if hop:
+            if self._hopping:
+                GLib.source_remove(self._hopping)
+            self._hop = self._hopping = 0
 
     def louder(self, by):
         if by:
@@ -572,8 +719,8 @@ class TvPage(ui.Page):
         if not self.on:
             return None
         if self.guide:
-            return f"{yes} Watch     {no} Close     ◀ ▶ Later     {west} Sleep, hold: setup     {north} Subtitles"
-        return f"▲ ▼ Channel     ◀ ▶ Volume     {yes} Guide     {west} Info, hold: from the start     {north} Last channel, hold: subtitles     {start} Full screen     {no} Off"
+            return f"{yes} Watch     {no} Close     ◀ ▶ Later     L1 R1 Page     {west} Sleep, hold: setup     {north} Subtitles"
+        return f"▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Skip, hold: ◀◀ ▶▶     {yes} Guide     {west} Info     {north} Last channel, hold: subtitles     {start} Full screen     {no} Off"
 
     def key(self, ev):
         """A key of the keyboard. True: it was for us."""
@@ -583,8 +730,14 @@ class TvPage(ui.Page):
         if name in ("o", "O"):
             self.setup()
             return True
-        if self.on and name in ("m", "M", "c", "C", "s", "S", "z", "Z"):
-            if name in "zZ":
+        if self.on and name in ("m", "M", "c", "C", "s", "S", "z", "Z", "j", "J", "l", "L", "n", "N", "p", "P"):
+            if name in "jJlL":
+                self.jump(JUMP if name in "lL" else -JUMP)
+            elif name in "nN":
+                self.skip(1)
+            elif name in "pP":
+                self.back()
+            elif name in "zZ":
                 all_ = list(FITS)
                 if self._full():
                     self.fit(all_[(all_.index(su.conf_get("tv_fit", "")) + 1) % len(all_)])
@@ -598,7 +751,7 @@ class TvPage(ui.Page):
             return True
         if self.on and name.removeprefix("KP_").isdigit():
             return self._digit(name[-1])
-        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "r1", "Page_Down": "l1", "Return": "open", "KP_Enter": "open", "g": "open", "G": "open",
+        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "l1" if self.guide else "up", "Page_Down": "r1" if self.guide else "down", "Return": "open", "KP_Enter": "open", "g": "open", "G": "open",
                 "space": "open", "Escape": "back", "Tab": "north", "i": "west", "I": "west"}.get(name)
         if name in ("r", "R"):
             return self.remote("west", held=not self.guide) if self.on else False
@@ -641,6 +794,30 @@ class TvPage(ui.Page):
         elif self.on and what in ("up", "down", "louder", "softer"):
             self.pressed = time.monotonic()
             self._by(1 if what == "up" else -1) if what in ("up", "down") else self.louder(4 if what == "louder" else -4)
+        elif self.on and what in ("before", "after"):
+            self.pressed = time.monotonic()
+            self.skip(1) if what == "after" else self.back()
+        elif self.on and what in ("rewind", "ahead"):  # a click is a bit, and holding it winds
+            self._unpress()
+            way = 1 if what == "ahead" else -1
+
+            def held():
+                self._pressed_at = None
+                self.wind(way)
+                return False
+            self.pressed, self._pressed_at = time.monotonic(), (GLib.timeout_add(self.HOLD, held), way)
+        return True
+
+    def _unpress(self):
+        down, self._pressed_at = self._pressed_at, None
+        if down:
+            GLib.source_remove(down[0])
+        return down
+
+    def _unclick(self, _w, ev):
+        if ev.button == 1:
+            down = self._unpress()
+            self.jump(down[1] * JUMP) if down and self.on else self.let_go()
         return True
 
     def _wheel(self, _w, ev):
@@ -774,9 +951,15 @@ class TvPage(ui.Page):
             self._inside(cr)
             if "number" in self.until:
                 tube.number(cr, self.n, name, self.w)
-            if "banner" in self.until and self.now:
+            if self._wound:
+                tube.winding(cr, self._wound[0], self._gear(), self._k, self.w, ui.calm())
+            if (self._wound or "position" in self.until) and self.player:
+                tube.position(cr, self._where(), self.player.long, self.w)
+            elif "banner" in self.until and self.now:
                 row, i = self.now
                 title, about, when = self._about(*self._middle())
+                if self.shifted and self.player:  # (the guide's time isn't yours any more)
+                    when = f"{tube.length(self._where())} / {tube.length(self.player.long)}"
                 tube.banner(cr, self.n, name, title, about, when, tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
             elif "volume" in self.until or self.mute:
                 tube.volume(cr, self.level, self.mute, self.w)

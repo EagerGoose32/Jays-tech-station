@@ -63,14 +63,18 @@ def wide_for(width, height):
     return max(W, min(MOST, round(H * width / max(1, height) / 2) * 2))
 
 
+def _snowflakes():
+    for _ in range(6):
+        a = cairo.ImageSurface(cairo.FORMAT_A8, W // 2, H // 2)
+        a.get_data()[:] = bytes(b * 3 // 4 for b in os.urandom(a.get_stride() * a.get_height()))
+        a.mark_dirty()
+        _noise.append(a)
+
+
 def static(cr, k=0):
     """Nothing on: snow. k: which of a few pictures."""
     if not _noise:
-        for _ in range(6):
-            a = cairo.ImageSurface(cairo.FORMAT_A8, W // 2, H // 2)
-            a.get_data()[:] = bytes(b * 3 // 4 for b in os.urandom(a.get_stride() * a.get_height()))
-            a.mark_dirty()
-            _noise.append(a)
+        _snowflakes()
     cr.save()
     cr.set_source_rgb(0.03, 0.03, 0.035)
     cr.paint()
@@ -136,6 +140,53 @@ def volume(cr, level, mute=False, w=W):
             cr.set_source_rgb(*color)
             cr.rectangle(x + i * wide / many + d, H - 62 + d, wide / many - 6, 24)
             cr.fill()
+
+
+def length(secs):
+    """4:10, or 1:32:05."""
+    secs = int(secs)
+    return (f"{secs // 3600}:{secs // 60 % 60:02}" if secs >= 3600 else f"{secs // 60}") + f":{secs % 60:02}"
+
+
+def position(cr, at, long, w=W):
+    """How far in you are, where the volume goes."""
+    font(cr, 24)
+    write(cr, SAFE + 8, H - 76, length(at))
+    if not long:
+        return
+    write(cr, w - SAFE - 6, H - 76, length(long), right=True)
+    x, y, wide = SAFE + 8, H - 62, w - 2 * SAFE - 14
+    for color, d, much in (((0, 0, 0), 2, 1), ((0.1, 0.32, 0.12), 0, 1), (GREEN, 0, min(1, at / long))):
+        cr.set_source_rgb(*color)
+        cr.rectangle(x + d, y + d, wide * much, 16)
+        cr.fill()
+    cr.set_source_rgb(*WHITE)
+    cr.rectangle(x + wide * min(1, at / long) - 3, y - 4, 6, 24)
+    cr.fill()
+
+
+def winding(cr, way, gear, k=0, w=W, still=False):
+    """The tape runs: arrows, more the faster it goes, and stripes over the picture like a VCR had. still: without those."""
+    if not still:
+        if not _noise:
+            _snowflakes()
+        for i, high in enumerate((16, 9, 22)):
+            y = (i * 173 + k * way * -37) % (H + 40) - 20
+            cr.save()
+            cr.rectangle(0, y, w, high)
+            cr.clip()
+            cr.set_source_rgba(0.02, 0.02, 0.03, 0.55)
+            cr.paint()
+            cr.translate(k * 61 % 320, y)
+            cr.scale(4, 2)
+            m = cairo.SurfacePattern(_noise[(k + i) % len(_noise)])
+            m.set_filter(cairo.FILTER_NEAREST)
+            m.set_extend(cairo.EXTEND_REPEAT)
+            cr.set_source_rgba(0.9, 0.92, 0.96, 0.85)
+            cr.mask(m)
+            cr.restore()
+    font(cr, 30)
+    write(cr, SAFE + 8, 66, ("▶" if way > 0 else "◀") * (gear + 1), shadow=3)
 
 
 def message(cr, text):
@@ -299,6 +350,9 @@ class Shape:
             self.keys[k] = (right - (i + 1) * size * 2.1 - (i > 1) * size * 1.2 - (i > 3) * size * 1.2, row, size * 1.7, size)
         self.keys["subs"] = (x + wide * 0.07, row, size * 1.7, size)
         self.keys["setup"] = (x + wide * 0.07 + size * 4.2, row, size * 1.7, size)
+        a, b, bw, bh = self.box  # and on the box, left and right of the digits
+        for k, at in (("before", 0.06), ("rewind", 0.21), ("ahead", 0.66), ("after", 0.81)):
+            self.keys[k] = (a + bw * at, b + bh * 0.27, bw * 0.13, bh * 0.46)
 
     def key_at(self, x, y):
         """The button there, or "tube", or ""."""
@@ -369,6 +423,20 @@ def draw_set(cr, s):
         cr.set_source_rgb(v, v, v)
         round_box(cr, tx - d, ty - d, tw + 2 * d, th + 2 * d, th * 0.05 + d * 0.6)
         cr.fill()
+    # the cable box
+    a, b, bw, bh = s.box
+    cr.set_source_rgb(0.03, 0.03, 0.034)
+    round_box(cr, a, b, bw, bh, bh * 0.09)
+    cr.fill()
+    front = cairo.LinearGradient(0, b, 0, b + bh)
+    front.add_color_stop_rgb(0, 0.17, 0.17, 0.18)
+    front.add_color_stop_rgb(1, 0.075, 0.075, 0.08)
+    cr.set_source(front)
+    round_box(cr, a + 1.5, b + 1.5, bw - 3, bh - 3, bh * 0.08)
+    cr.fill()
+    cr.set_source_rgb(0.01, 0.025, 0.015)
+    round_box(cr, a + bw * 0.4, b + bh * 0.17, bw * 0.2, bh * 0.66, bh * 0.06)
+    cr.fill()
     # buttons
     for k, (a, b, kw, kh) in s.keys.items():
         shade = cairo.LinearGradient(0, b, 0, b + kh)
@@ -405,6 +473,17 @@ def draw_set(cr, s):
                 cr.new_sub_path()
                 cr.arc(cx + q * dx, cy + q * dy, q * 0.42, 0, 7)
                 cr.fill()
+        elif k in ("before", "rewind", "ahead", "after"):  # two arrows, with a line behind them if it's to another show
+            d = 1 if k in ("ahead", "after") else -1
+            for dx in (-1.3, 0.1):
+                cr.move_to(cx + d * q * dx, cy - q)
+                cr.line_to(cx + d * q * (dx + 1.3), cy)
+                cr.line_to(cx + d * q * dx, cy + q)
+            cr.fill()
+            if k in ("before", "after"):
+                cr.move_to(cx + d * q * 1.75, cy - q)
+                cr.line_to(cx + d * q * 1.75, cy + q)
+                cr.stroke()
         else:
             cr.move_to(cx - q, cy)
             cr.line_to(cx + q, cy)
@@ -418,21 +497,6 @@ def draw_set(cr, s):
                                                        ("SUBTITLES", s.keys["subs"], s.keys["subs"]), ("SETUP", s.keys["setup"], s.keys["setup"])):
         cr.move_to((a + a2 + kw) / 2 - cr.text_extents(text).x_advance / 2, b - h * 0.008)
         cr.show_text(text)
-    # the cable box
-    a, b, bw, bh = s.box
-    cr.set_source_rgb(0.03, 0.03, 0.034)
-    round_box(cr, a, b, bw, bh, bh * 0.09)
-    cr.fill()
-    front = cairo.LinearGradient(0, b, 0, b + bh)
-    front.add_color_stop_rgb(0, 0.17, 0.17, 0.18)
-    front.add_color_stop_rgb(1, 0.075, 0.075, 0.08)
-    cr.set_source(front)
-    round_box(cr, a + 1.5, b + 1.5, bw - 3, bh - 3, bh * 0.08)
-    cr.fill()
-    cr.set_source_rgb(0.01, 0.025, 0.015)
-    round_box(cr, a + bw * 0.4, b + bh * 0.17, bw * 0.2, bh * 0.66, bh * 0.06)
-    cr.fill()
-
 
 SEG = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": ""}
 
