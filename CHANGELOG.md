@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.60.0
+- **The TV finds missing subtitles by itself.** Switch on "Get missing ones from the internet" in **TV setup → Subtitles**. If an episode has none, it looks them up after a few seconds and puts them next to the video, so Kodi and other players have them too. It checks that they're for the same episode and that they fit how long it is, and it never writes over a file you have
+- Not the right ones? "Try others from the internet" in TV setup
+- **Put them inside the video**, if you'd rather have one file (.mkv only): the button is next to it. Picture, sound, chapters and everything else are copied as they are, and the new file is compared with the old one before it takes its place. Timing you changed goes along
+- It asks Gestdown, which needs no account and has shows only, so no movies. It's off until you switch it on, it's on the Privacy page, and it does what you chose there ("only while my VPN is on", "never")
+- Fixed: some of the logos the TV draws itself had a line running through them
+
 ## 3.59.0
 - **Pause the TV.** Hold ✕, and tap it to go on. On the keyboard that's Space (Enter and G open the guide), and with the mouse it's the digits on the cable box. You can rewind and fast forward while it's on pause
 - After 5 minutes on pause the picture goes dark and your screen may switch off, so nothing burns in
