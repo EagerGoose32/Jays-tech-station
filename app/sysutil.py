@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 
 from gi.repository import GLib
 
@@ -184,23 +185,45 @@ def helper(*args):
 # ---------------------------------------------------------------- settings
 _conf_lock = threading.RLock()
 _conf_read = None, {}  # (what the file was like when we read it, what's in it)
+_unsaved = {}  # what you changed while the file couldn't be read. It goes in as soon as it can be
+_conf_news = []  # what went wrong with the file, until conf_check hands it over
 
 
-def _conf():
-    """Your settings. Only read again when the file changed: something asks for them dozens of times a second. Don't change what this
-    gives you."""
+def conf_file():
+    """What's in the file: nothing if there is none yet. If it's there but can't be read, that's an OSError, and a ValueError if
+    it's damaged. Never take one of those for "no settings": the next save would wipe them."""
     global _conf_read
     try:
         st = os.stat(CONF_PATH)
         now = CONF_PATH, st.st_ino, st.st_mtime_ns, st.st_size
         was = _conf_read
         if was[0] != now:
-            with open(CONF_PATH) as f:
+            with open(CONF_PATH, encoding="utf-8") as f:
                 was = now, json.load(f)
+            if not isinstance(was[1], dict):
+                raise ValueError("not a list of settings")
+            if not _known():
+                _unsaved.clear()  # changed without knowing what you had, so a list could have lost everything that was on it
             _conf_read = was
         return was[1]
-    except Exception:  # noqa: BLE001
+    except FileNotFoundError:
+        _conf_read = None, {}
         return {}
+
+
+def _known():
+    """Did we read your settings before? Then those still count while the file can't be read."""
+    return bool(_conf_read[0]) and _conf_read[0][0] == CONF_PATH
+
+
+def _conf():
+    """Your settings. Only read again when the file changed: something asks for them dozens of times a second. Don't change what this
+    gives you."""
+    try:
+        cfg = conf_file()
+    except Exception:  # noqa: BLE001
+        cfg = _conf_read[1] if _known() else {}
+    return {**cfg, **_unsaved} if _unsaved else cfg
 
 
 def load_conf():
@@ -217,10 +240,44 @@ def write_private(path, text):
     os.replace(tmp, path)
 
 
+def keep_conf(why):
+    """Keep the settings file as it is now under another name, next to it. Gives you that name, or None if there's no file."""
+    try:
+        changed = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(os.stat(CONF_PATH).st_mtime))
+    except FileNotFoundError:
+        return None
+    n = 1
+    while True:
+        kept = f"{CONF_PATH}.{why}-{changed}" + (f"-{n}" if n > 1 else "")
+        try:
+            os.link(CONF_PATH, kept)  # needs no room, and a save replaces the file, so this one stays as it was
+            return kept
+        except FileExistsError:
+            if os.path.samefile(CONF_PATH, kept):  # kept already, but the save after it didn't work
+                return kept
+            n += 1
+
+
 def save_conf(cfg):
+    """Replace all your settings. An OSError if that doesn't work, also when the ones you have can't be read."""
     os.makedirs(CONF_DIR, exist_ok=True)
     with _conf_lock:  # pages save from background threads too
+        kept, knew = None, _known()
+        try:
+            conf_file()
+        except ValueError:
+            kept = keep_conf("damaged")
         write_private(CONF_PATH, json.dumps(cfg, indent=2))  # it can hold your saved spot and WiGLE token
+        _unsaved.clear()
+        try:
+            conf_file()  # so these are what we last knew, should reading go wrong later
+        except (OSError, ValueError):
+            pass
+        if kept:
+            _conf_news.append("Your settings file was damaged. "
+                              + ("Tech Station still knew your settings and saved them again. " if knew else
+                                 "Your settings are back to how they were after install. ")
+                              + f"The damaged file is kept as {os.path.basename(kept)} (Settings → Open settings folder).")
 
 
 def conf_get(key, default=None):
@@ -230,9 +287,35 @@ def conf_get(key, default=None):
 
 def conf_set(key, value):
     with _conf_lock:
+        try:
+            conf_file()
+        except ValueError:
+            pass  # damaged: save_conf keeps it, and we go on with what we last knew
+        except OSError as e:  # it's there, so leave it alone
+            if not _unsaved:
+                _conf_news.append(f"Your settings file can't be read right now ({e.strerror or e}). It's left alone. "
+                                  + ("What you change is saved as soon as it works again, if you don't quit before that."
+                                     if _known() else "Until it works again, what you change isn't kept."))
+            _unsaved[key] = json.loads(json.dumps(value))
+            return
         cfg = load_conf()
         cfg[key] = value
         save_conf(cfg)
+
+
+def conf_check():
+    """Save what couldn't be saved before, if that works now. Gives you what went wrong with the settings since last time."""
+    with _conf_lock:
+        if _unsaved:
+            try:
+                conf_file()
+                if _unsaved:
+                    save_conf(load_conf())
+            except (OSError, ValueError):
+                pass  # next time
+        news = list(_conf_news)
+        _conf_news.clear()
+    return news
 
 
 # ---------------------------------------------------------------- gsettings

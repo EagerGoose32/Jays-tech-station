@@ -154,32 +154,45 @@ Icon=applications-system
 X-GNOME-Autostart-enabled=$AUTOON
 EOF
 # remember where this folder is (Settings → Add-ons installs from here), and pre-fill settings
-/usr/bin/python3 - "$CONF/config.json" "$HERE" "$IMPORT" "$HERE/personal-settings.json" <<'PY'
+# (through the app's own code, so settings that can't be read or are damaged are never written over)
+/usr/bin/python3 - "$HERE" "$IMPORT" "$HERE/personal-settings.json" <<'PY'
 import json, os, sys
-path, here = sys.argv[1], sys.argv[2]
-os.makedirs(os.path.dirname(path), exist_ok=True)
+here = sys.argv[1]
+sys.path.insert(0, os.path.join(here, "app"))
+import sysutil as su
+cfg = {}
 try:
-    cfg = json.load(open(path))
-except (OSError, ValueError):
-    cfg = {}
+    cfg = su.load_conf() if su.conf_file() else {}
+except OSError as e:
+    sys.exit(f"     ✗ Couldn't read your settings, so they're left as they are: {e}")
+except ValueError:
+    pass  # damaged: save_conf keeps a copy
 cfg["source_dir"] = here
-for extra in sys.argv[3:]:
+for extra in sys.argv[2:]:
     if extra and os.path.isfile(extra):
         try:
-            for k, v in json.load(open(extra)).items():
-                if k.startswith("_"):
-                    continue
-                if k not in cfg:
-                    cfg[k] = v
-                elif isinstance(v, dict) and isinstance(cfg[k], dict):  # new sub-settings in a newer version
-                    for kk, vv in v.items():
-                        cfg[k].setdefault(kk, vv)
-            print(f"     pre-filled settings from {os.path.basename(extra)}")
-        except ValueError as e:
+            with open(extra) as f:
+                new = json.load(f)
+            if not isinstance(new, dict):
+                raise ValueError("not a settings file")
+        except (OSError, ValueError) as e:
             print(f"     skipped {extra}: {e}")
-tmp = path + ".tmp"
-json.dump(cfg, open(tmp, "w"), indent=1)
-os.replace(tmp, path)
+            continue
+        for k, v in new.items():
+            if k.startswith("_"):
+                continue
+            if k not in cfg:
+                cfg[k] = v
+            elif isinstance(v, dict) and isinstance(cfg[k], dict):  # new sub-settings in a newer version
+                for kk, vv in v.items():
+                    cfg[k].setdefault(kk, vv)
+        print(f"     pre-filled settings from {os.path.basename(extra)}")
+try:
+    su.save_conf(cfg)
+except OSError as e:
+    sys.exit(f"     ✗ Couldn't save your settings, so they're left as they are: {e}")
+for text in su.conf_check():
+    print("     " + text)
 PY
 echo "     ✔ installed (menu: Jay's Tech Station · terminal: tech-station)"
 
