@@ -166,11 +166,14 @@ class RepairKitPage(ui.Page):
             seen.append(path)
             m = r.get("machine", {})
             n = len(r.get("findings") or [])
-            bl = diag.bitlocker_on(r)
+            on, paused, unsure = diag.bitlocker(r)
+            bl = [ui.label("🔒 BitLocker on: get the recovery key first", "bad", "small")] if on else []
+            if paused or unsure:
+                bl.append(ui.label("🔒 BitLocker " + ("is paused" if paused else "unclear: couldn't tell")
+                                   + ", so check by hand", "warn", "small"))
             sub = f"{r.get('when', '')[:16].replace('T', ' ')} · {where} · {n} finding{'s' if n != 1 else ''}"
             row = ui.hbox(ui.vbox(ui.label(diag.pc_name(m) or "PC", "b"), ui.label(sub, "dim", "small"),
-                                  *([ui.label("🔒 BitLocker on: get the recovery key first", "bad", "small")]
-                                    if bl else []), gap=0), expand_first=True)
+                                  *bl, gap=0), expand_first=True)
             row.pack_start(ui.button("Attach to a job…", lambda p=path: self.attach(p)), False, False, 0)
             b.pack_start(row, False, False, 0)
         if not seen:
@@ -259,7 +262,8 @@ class RepairKitPage(ui.Page):
             j["device"] = diag.pc_name(r.get("machine", {}))
         jobs.save_job(j)
         jobs.log(j["id"], f"Diagnostics attached ({which})")
-        self.status(f"Attached to {jobs.number(j['id'])} as the '{which}' run.")
+        note = " " + diag.bitlocker_warning(r) if not j.get("encryption") else ""
+        self.status(f"Attached to {jobs.number(j['id'])} as the '{which}' run.{note}".strip())
 
     # ------------------------------------------------------------ ISO updates
     def check_updates(self):
