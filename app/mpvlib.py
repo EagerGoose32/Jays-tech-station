@@ -392,6 +392,22 @@ class Player:
             self._show_subs()
         return True
 
+    def look_again(self, file):
+        """There's a new subtitle file for what's on now, or other words in one it had. True: it shows subtitles. Not on the GTK thread."""
+        path = self.path
+        old = next((t["id"] for t in self.tracks if t.get("external-filename") == file), None)
+        if old is not None:
+            self.m.mpv_command(self.h, (C.c_char_p * 3)(b"sub-remove", str(old).encode(), None))
+        near = nearby(path)
+        tracks = self._load(self._tracks(), [*near, file])
+        with self._choice:
+            if path != self.path:  # the next one started
+                return False
+            self.tracks, self.near = tracks, near
+            self._pick_subs()
+            self._show_subs()
+            return self.sub is not None
+
     def shift(self, secs):
         """What's on now has them too early (more than 0) or too late."""
         with self._choice:

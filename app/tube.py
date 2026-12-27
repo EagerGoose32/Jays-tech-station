@@ -238,6 +238,7 @@ def badge(n, name, sharp=1):
         cr.save()
         cr.translate(cx + d, cy + d)
         shape = n % 4
+        cr.new_path()  # (or a line comes along from the end of the last letters)
         if shape == 0:
             round_box(cr, -r - 3, -r + 1, 2 * r + 6, 2 * r - 2, 6)
         elif shape == 1:

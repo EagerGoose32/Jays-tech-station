@@ -2,10 +2,12 @@
 change it."""
 import os
 
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 import kodi
 import mpvlib
+import privacy
+import subhunt
 import sysutil as su
 import tv
 import ui
@@ -71,10 +73,14 @@ class TvSetup:
         area.add(ui.label("Subtitles", "h"))
         self.subs = ui.switch(page.cc, page.want_subs)
         area.add(ui.setting_row("Show subtitles", self.subs, "On everything that has them. The button on the TV does the same."))
+        area.add(ui.setting_row("Get missing ones from the internet", ui.switch(page.getting, page.want_getting), "For episodes that don't have any. It tells a "
+                                "subtitle site (Gestdown) which episode, and puts the file next to the video, so Kodi has it too. Movies aren't on there."))
         # what's on now
         self.pick, self.pick_holder = None, Gtk.Box()
         self.file = ui.button("Choose a file…", self._choose_file, tip="A subtitle file you downloaded, wherever it is")
         self.pick_said = ui.label("", "dim", "small", wrap=True)
+        self.hunt = ui.button("", self._hunt)
+        self.inside = ui.button("Put them inside the video…", self._put_inside, tip="So they go wherever the video goes")
         self.shift_said = ui.label("", x=0.5)
         self.shift_said.set_width_chars(15)
         self.sooner, self.later = ui.button("−", lambda: self._shift(-STEP)), ui.button("+", lambda: self._shift(STEP))
@@ -83,7 +89,7 @@ class TvSetup:
         self.sub_row = ui.hideable(ui.vbox(
             ui.setting_row("Which ones, for what's on now", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
                            "It's kept for this movie or episode."),
-            self.pick_said,
+            ui.hbox(self.hunt, self.inside), self.pick_said,
             ui.setting_row("Timing", ui.hbox(self.sooner, self.shift_said, self.later), "If they come before or after somebody talks. Kept for this one, on the TV tab."), gap=14))
         area.add(self.sub_row)
         self.sub_none = ui.hideable(ui.label("Put a channel on, and here you can choose a subtitle file for what's on.", "dim", "small", wrap=True))
@@ -126,6 +132,13 @@ class TvSetup:
             ui.describe(self.pick, "Which subtitles, for what's on now")
             self.pick_holder.add(self.pick)
             self.pick.show()
+        x, show = self.page.now[0][self.page.now[1]][2:4]
+        got = subhunt.known().get(self.path, {}).get("file")
+        self.hunt.set_label("Try others from the internet" if got else "Look on the internet")
+        self.hunt.set_visible(bool(show) and self.path == x["file"])
+        job = self.page.putting
+        self.inside.set_label(f"Stop ({round(job.far * 100)}%)" if job else "Put them inside the video…")
+        self.inside.set_visible(bool(job) or subhunt.PutInside.can(self.path, now))
         self.pick_said.set_text(trouble or ("" if some else "There aren't any with this one yet."))
         self.pick_said.set_visible(bool(self.pick_said.get_text()))
         secs = mine.get("shift", 0)
@@ -143,6 +156,43 @@ class TvSetup:
     def _show(self, pick):
         if self._same():
             self.page.show_subs(pick, lambda ok: self.open and self._sub_list("" if ok or pick is None else "That one can't be used. Is it a subtitle file?"))
+
+    def _hunt(self):
+        if not self._same():
+            return
+        why = privacy.why_not("subs")
+        if why:
+            return self._sub_list(why + ".")
+        self.hunt.set_sensitive(False)
+        self.pick_said.set_text("Looking…")
+        self.pick_said.show()
+
+        def then(trouble):
+            if self.open:
+                self.hunt.set_sensitive(True)
+                self._sub_list(trouble or "Watch a bit and see if they're right. If not, try others.")
+        self.page.hunt(bool(subhunt.known().get(self.path, {}).get("file")), then)
+
+    def _put_inside(self):
+        if self.page.putting:
+            return self.page.putting.stop()
+        if not self._same():
+            return
+        size = os.path.getsize(self.path) / 1e9 if os.path.exists(self.path) else 0
+        if not ui.confirm(self.d, "Put these subtitles inside the video?", "Watch a bit first, to be sure they're right.\n\nThis writes your video again with the subtitles in it. "
+                          "Picture and sound are copied, not converted. The new one is compared with your old one, and only takes its place if everything is still "
+                          f"in it. It needs {size:.1f} GB free on that drive for a moment, and can take a few minutes.", ok="Put them inside"):
+            return
+        if self._same():
+            self.page.put_inside(lambda said: self.open and self._sub_list(said))
+            self._sub_list()
+            GLib.timeout_add(700, self._far)
+
+    def _far(self):
+        job = self.page.putting
+        if self.open and job:
+            self.inside.set_label(f"Stop ({round(job.far * 100)}%)")
+        return bool(self.open and job)
 
     def _shift(self, by):
         if self._same():
