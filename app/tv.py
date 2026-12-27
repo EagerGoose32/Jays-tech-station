@@ -37,6 +37,7 @@ DISC = re.compile(r"/(VIDEO_TS|BDMV)/|\.(iso|img|ifo|bdmv|strm|rar|zip|m3u8?|pls
 SHOCK_FOLDER = re.compile(r"/(shock\W*u?m[ea]nt\w*|shock\W+(doc\w*|films?|movies?|videos?|footage)|mondo(\W+(doc\w*|films?|movies?))?|snuff(\W+(films?|movies?))?)/", re.I)
 SHOCK = re.compile(r"\b(faces of (death(?! 2026)|gore)|traces of death|taboos of death|banned (from tv|in america)|death scenes|true gore|shocking asia)\b", re.I)
 SUBS = mpvlib.SUBS
+PICTURES = (".png", ".svg", ".webp", ".jpg", ".jpeg")  # what a channel's logo can be
 READ = {"tv_sub_lang": ("want", "en"), "tv_sub_first": ("first", ""), "tv_sub_sounds": ("sounds", False)}  # the settings about which subtitles, and what mpvlib.subtitles() calls them
 SENDER = "techstation"
 SPEAK = "en"                      # the language to hear, until you pick another in TV setup
@@ -285,6 +286,26 @@ def listing(lib, start, end, t=None):
             row = [(a, min(b, morning), *x) for a, b, *x in row if a < morning] + more
         out.append((ch["id"], ch["title"], [x for x in row if x[1] > start and x[0] < end]))
     return out
+
+
+def logos():
+    """The folder for your own channel logos."""
+    return os.path.join(su.HOME, ".config/jays-tech-station/tv-logos")
+
+
+def logo(lib, n):
+    """The picture for the corner: yours, called after the channel's number or its name (4.png, late night.png), or for a channel with one show
+    its logo from Kodi. "" if there's none. Looks at files, so not on the GTK thread."""
+    ch = next((c for c in guide(lib) if c["id"] == n), None)
+    if ch is None:
+        return ""
+    mine = {key(stem): os.path.join(logos(), f) for f in sorted(su.listdir(logos())) for stem, kind in [os.path.splitext(f)] if kind.lower() in PICTURES}
+    for name in (str(n), f"{n:02}", key(ch["title"])):
+        if name in mine:
+            return mine[name]
+    shows = {r[3]["id"]: r[3] for r in ch["row"] if r[3]}
+    its = next(iter(shows.values())).get("logo", "") if len(shows) == 1 else ""
+    return its if its and os.path.isfile(its) else ""
 
 
 def tab_on():

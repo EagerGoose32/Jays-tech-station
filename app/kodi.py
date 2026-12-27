@@ -167,10 +167,10 @@ def _shows(c):
     return out
 
 
-def _posters(c, data):
-    """{(kind, id): the picture Kodi saved}"""
+def _posters(c, data, kinds=("thumb", "poster")):
+    """{(kind, id): the picture Kodi saved}. The last of those kinds wins."""
     url = {}
-    for kind in ("thumb", "poster"):  # the poster wins
+    for kind in kinds:
         for r in c.execute("SELECT media_id, media_type, url FROM art WHERE type = ? AND media_type IN ('movie', 'tvshow')", (kind,)):
             url["show" if r["media_type"] == "tvshow" else "movie", r["media_id"]] = r["url"]
     saved, db = {}, newest(os.path.join(data, "Database"), "Textures")
@@ -193,9 +193,9 @@ def read():
         return None
     data, _start, db = at
     with closing(_open(db)) as c:
-        movies, shows, posters = _movies(c), _shows(c), _posters(c, data)
+        movies, shows, posters, logos = _movies(c), _shows(c), _posters(c, data), _posters(c, data, ("clearlogo",))
     for t in movies + shows:
-        t["poster"] = posters.get((t["kind"], t["id"]), "")
+        t["poster"], t["logo"] = posters.get((t["kind"], t["id"]), ""), logos.get((t["kind"], t["id"]), "")
     extras, movies = [m for m in movies if m["extra"]], once(m for m in movies if not m["extra"])
     if not movies and not shows:
         return None

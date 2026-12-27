@@ -93,6 +93,13 @@ class Library(unittest.TestCase):
         done = next(s for s in kodi.read()["shows"] if s["title"] == "Done")
         self.assertEqual(kodi.plays(done)["title"], "Only")  # from the top again
 
+    def test_logos(self):
+        hill = list(dict.fromkeys(x[1] for x in SHOWS)).index("Hill") + 1
+        library(self.top, MOVIES, SHOWS, [(hill, "tvshow", "clearlogo", "https://x.example/1.jpg"), (1, "movie", "clearlogo", "https://x.example/not-saved.jpg")])
+        lib = kodi.read()
+        self.assertEqual({s["title"]: (s["logo"], s["poster"]) for s in lib["shows"]}["Hill"], (os.path.join(self.top, "Thumbnails/a/abc.jpg"), ""))
+        self.assertFalse(any(m["logo"] for m in lib["movies"]))
+
     def test_never_writes(self):
         library(self.top, MOVIES, SHOWS)
         db = kodi.where()[2]

@@ -45,6 +45,10 @@ class TvSetup:
                             lambda k: page.fit("" if k == AS_IS else k))
         area.add(ui.setting_row("Old shows on a full screen", self.fit, "They were made for a square TV, so there's black next to them. Zoomed in cuts off a bit "
                                 "of the top and bottom. Z on a keyboard switches too."))
+        self.logos = ui.switch(page.logos, page.want_logos)
+        area.add(ui.setting_row("Channel logo in the corner", self.logos, "See-through, and out of the way of the subtitles and of what the TV writes itself."))
+        area.add(ui.setting_row("Your own logos", ui.button("Open the folder", self._logo_folder), "Put a picture in it and call it after the channel's number or its name, "
+                                "like 4.png. A see-through .png looks best. It's there the next time you switch to that channel."))
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
         area.add(self.lists)
@@ -55,6 +59,11 @@ class TvSetup:
             self._channels(page.lib)
         else:  # (from Settings, before the TV was ever open)
             su.background(kodi.read, lambda r: self.open and self._channels(None if isinstance(r, Exception) else r))
+
+    @staticmethod
+    def _logo_folder():
+        os.makedirs(tv.logos(), exist_ok=True)
+        su.background(lambda: su.run(["xdg-open", tv.logos()], timeout=8))
 
     # ------------------------------------------------------------ subtitles
     def _subtitles(self, area):
