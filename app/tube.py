@@ -13,6 +13,7 @@ HALF = 1800                    # seconds in a column of the guide
 ROWS = 7                       # channels on a page of it
 SAFE = 26                      # those sets cut off the edges, so nothing important was there
 MOST = 1280                    # no wider than this, however wide your screen is
+WIDE, SLIM = 1.62, 1.4         # how wide the set is for its height: with big speakers, and with thin ones
 BUG = (104, 54)                # the most room a channel's logo takes
 _noise = []
 
@@ -307,10 +308,35 @@ def banner(cr, n, name, title, about, when, after, w=W):
     write(cr, x, top + 94, fit(cr, f"{n}  {name}" + (f"     NEXT: {after}" if after else ""), right - x), (0.7, 0.8, 1), shadow=1)
 
 
-def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W):
+def _name(cr, text, room, high):
+    """[(line, how far under the top)] and the size of the letters, for a block of the guide: on one line, or else smaller and on two."""
+    font(cr, 14, SANS)
+    if cr.text_extents(text).x_advance <= room or high < 26:
+        return 14, [(fit(cr, text, room), high / 2 + 5)]
+    font(cr, 12, SANS)
+    first, *more = _lines(cr, text, room)
+    if not more or cr.text_extents(first).x_advance > room:  # (not half a word on each line)
+        return 12, [(fit(cr, first, room), high / 2 + 4)]
+    return 12, [(fit(cr, first, room), high / 2 - 3), (fit(cr, " ".join(more), room), high / 2 + 11)]
+
+
+def _keys(cr, x, y, keys, room, sizes=(13, 12, 11, 10)):
+    """What the buttons do, on one line. [(button, what it does)]"""
+    for size in sizes:  # (the names of the keys on a keyboard are longer than ✕ and ○)
+        font(cr, size, SANS)
+        if sum(cr.text_extents(text).x_advance + 8 for pair in keys for text in pair) - 11 <= room:
+            break
+    for button, does in keys:
+        for text, color in ((button, YELLOW), (does, (0.75, 0.82, 1))):
+            write(cr, x, y, text, color, shadow=0)
+            x += cr.text_extents(text).x_advance + (5 if text is button else 11)
+
+
+def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None):
     """The whole screen: channels down, half hours across. small(cr): draws the picture that's still on, w by 480. rows: [(number, name,
-    [(from, to, title, a movie?)])]. at: which row you're on. info: (title, about, when). keys: [(button, what it does)]"""
-    edge = SAFE if w == W else 14  # (a flat screen doesn't cut anything off)
+    [(from, to, title, a movie?, a reminder?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when).
+    keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
+    edge, spots = SAFE if w == W else 14, []  # (a flat screen doesn't cut anything off)
     pic = 150 * w / H
     cr.set_source_rgb(0.02, 0.03, 0.13)
     cr.paint()
@@ -338,18 +364,10 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W):
     for part in (about, when):
         write(cr, x, y, fit(cr, part, right - x), WHITE, shadow=0)
         y += 21
-    for size in (13, 12, 11, 10):  # (the names of the keys on a keyboard are longer than ✕ and ○)
-        font(cr, size, SANS)
-        if sum(cr.text_extents(text).x_advance + 8 for pair in keys for text in pair) - 11 <= right - x:
-            break
-    k = x
-    for button, does in keys:
-        for text, color in ((button, YELLOW), (does, (0.75, 0.82, 1))):
-            write(cr, k, 142 + edge, text, color, shadow=0)
-            k += cr.text_extents(text).x_advance + (5 if text is button else 11)
+    _keys(cr, x, 142 + edge, keys, right - x)
     # the grid
     left, top = edge + (118 if w == W else 150), 160 + edge
-    high = min(40, (H - edge - top - 26) / ROWS)
+    high = min(50, (H - edge - top - 26) / max(1, min(ROWS, len(rows))))
     col = (right - left) / 3
     font(cr, 15, SANS)
     for i in range(3):
@@ -360,6 +378,7 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W):
     for r, (n, name, some) in enumerate(rows[first:first + ROWS]):
         y, here = top + 26 + r * high, first + r == at
         _box(cr, edge, y, left - edge, high, YELLOW if here else (0.13, 0.18, 0.46))
+        spots.append(((edge, y, left - edge, high), (first + r, None)))
         ink = (0.02, 0.02, 0.1) if here else WHITE
         font(cr, 17)
         write(cr, edge + 7, y + high / 2 + 6, f"{n}", ink, shadow=0)
@@ -368,14 +387,106 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W):
         cr.save()
         cr.rectangle(left, y, right - left, high)
         cr.clip()
-        for a, b, what, movie in some:
+        for a, b, what, movie, marked in some:
             x0, x1 = (left + max(-6, (t - start) / HALF * col) for t in (a, b))
-            on = here and a <= max(now, start) < b
-            _box(cr, x0, y, min(x1, w) - x0, high, YELLOW if on else (0.3, 0.13, 0.42) if movie else (0.08, 0.13, 0.42))
-            font(cr, 14, SANS)
-            seen = max(x0, left)
-            write(cr, seen + 7, y + high / 2 + 5, fit(cr, what, min(x1, right) - seen - 12), (0.02, 0.02, 0.1) if on else WHITE, shadow=0)
+            on, live = here and a == cell, a <= now < b
+            blue_ = (0.3, 0.13, 0.42) if movie else (0.08, 0.13, 0.42)
+            _box(cr, x0, y, min(x1, w) - x0, high, YELLOW if on else tuple(v * 1.35 for v in blue_) if live else blue_)
+            seen, ink = max(x0, left), (0.02, 0.02, 0.1) if on else WHITE
+            spots.append(((seen, y, min(x1, right) - seen, high), (first + r, a)))
+            room = min(x1, right) - seen - 12
+            if marked and room > 26:
+                _bell(cr, seen + 13, y + high / 2, ink if on else YELLOW)
+                seen, room = seen + 17, room - 17
+            size, lines = _name(cr, what, room, high)
+            font(cr, size, SANS)
+            for text, down in lines:
+                write(cr, seen + 7, y + down, text, ink, shadow=0)
         cr.restore()
+    x = left + (now - start) / HALF * col  # where we are now. (Only up there: a line all the way down goes through the titles)
+    if left <= x <= right:
+        cr.set_source_rgb(1, 0.35, 0.3)
+        cr.new_path()  # (or a line comes along from the end of the last letters)
+        for dx, dy in ((-6, 18), (6, 18), (0, 26)):
+            cr.line_to(x + dx, top + dy)
+        cr.close_path()
+        cr.fill()
+    return spots
+
+
+def _bell(cr, x, y, color):
+    """You'll be reminded of it."""
+    cr.set_source_rgb(*color)
+    cr.new_path()
+    cr.arc(x, y - 1.5, 4.2, math.pi, 0)
+    cr.line_to(x + 5.6, y + 4)
+    cr.line_to(x - 5.6, y + 4)
+    cr.close_path()
+    cr.fill()
+    cr.arc(x, y + 5.4, 1.5, 0, 2 * math.pi)
+    cr.fill()
+
+
+def menu(cr, title, about, rows, at, keys, w=W):
+    """The TV's own menu, over the picture but above the subtitles, so you see what you change. rows: [(what, its value, or None if it does
+    something)]. Returns [((x, y, w, h), (which row, which way))], for the mouse."""
+    x, y, wide, high, spots = SAFE - 4, SAFE - 4, 372, 29, []
+    tall = 66 + high * len(rows) + 34
+    cr.set_source_rgba(*NAVY, 0.94)
+    cr.rectangle(x, y, wide, tall)
+    cr.fill()
+    cr.set_source_rgb(0.45, 0.55, 0.95)
+    cr.set_line_width(2)
+    cr.rectangle(x + 1, y + 1, wide - 2, tall - 2)
+    cr.stroke()
+    font(cr, 19, SANS)
+    write(cr, x + 16, y + 29, fit(cr, title, wide - 32), YELLOW, shadow=1)
+    font(cr, 13, SANS)
+    write(cr, x + 16, y + 50, fit(cr, about, wide - 32), (0.75, 0.82, 1), shadow=0)
+    for i, (what, value) in enumerate(rows):
+        top, here = y + 62 + i * high, i == at
+        if here:
+            cr.set_source_rgb(*YELLOW)
+            cr.rectangle(x + 8, top, wide - 16, high - 2)
+            cr.fill()
+        ink = (0.02, 0.02, 0.1) if here else WHITE
+        font(cr, 16, SANS)
+        write(cr, x + 16, top + 19, what, ink, shadow=0)
+        if value is None:
+            spots.append(((x + 8, top, wide - 16, high), (i, 1)))
+            continue
+        room = wide - 60 - cr.text_extents(what).x_advance
+        text = fit(cr, value, room - 24)
+        end = x + wide - 16
+        write(cr, end - 17 * here, top + 19, text, ink, right=True, shadow=0)
+        if here:
+            half = end - 17 - cr.text_extents(text).x_advance - 12
+            for px, d in ((half, -1), (end - 5, 1)):
+                cr.move_to(px + d * 5, top + 13.5)
+                cr.line_to(px - d * 3, top + 8.5)
+                cr.line_to(px - d * 3, top + 18.5)
+                cr.close_path()
+            cr.fill()
+            spots.append(((half - 12, top, 24, high), (i, -1)))
+        spots.append(((x + 8, top, wide - 16, high), (i, 1)))
+    _keys(cr, x + 16, y + tall - 13, keys, wide - 32)
+    return spots
+
+
+def offer(cr, title, about, keys, w=W):
+    """What you wanted to be reminded of starts now."""
+    x, y, wide = SAFE - 4, SAFE - 4, min(w - 2 * SAFE + 8, 588)
+    cr.set_source_rgba(*NAVY, 0.94)
+    cr.rectangle(x, y, wide, 84)
+    cr.fill()
+    cr.set_source_rgb(*YELLOW)
+    cr.rectangle(x, y, wide, 3)
+    cr.fill()
+    font(cr, 20, SANS)
+    write(cr, x + 16, y + 31, fit(cr, title, wide - 32), YELLOW, shadow=1)
+    font(cr, 14, SANS)
+    write(cr, x + 16, y + 51, fit(cr, about, wide - 32), WHITE, shadow=0)
+    _keys(cr, x + 16, y + 73, keys, wide - 32)
 
 
 def _box(cr, x, y, w, h, color):
@@ -428,24 +539,26 @@ class Shape:
             if w - th * wide < 3 and h - th < 3:  # (only rounded off: no thin black line then)
                 self.tube = 0, 0, w, h
             return
-        # the set is 1.62 times as wide as it is high, and stands on a box that's a tenth of that
-        high = min(h * 0.86, w * 0.94 / 1.62)
-        wide = high * 1.62
+        # the set is 1.62 times as wide as it is high. In a narrow window the speakers get slim first, so the picture stays as big as it can.
+        # It stands on a box that's a tenth of that
+        across = max(SLIM, min(WIDE, w * 0.94 / (h * 0.86)))
+        high = min(h * 0.86, w * 0.94 / across)
+        wide = high * across
         x, y = (w - wide) / 2, max(4, (h - high * 1.115) / 2)
         self.body = (x, y, wide, high)
         th = high * 0.835
         self.tube = (x + (wide - th * 4 / 3) / 2, y + high * 0.052, th * 4 / 3, th)
-        self.box = (x + wide * 0.24, y + high * 1.022, wide * 0.52, high * 0.088)
-        row, size = y + high * 0.925, high * 0.042
+        self.box = (x + wide / 2 - high * 0.42, y + high * 1.022, high * 0.84, high * 0.088)
+        row, size = y + high * 0.939, high * 0.042
         right = x + wide * 0.93
         for i, k in enumerate(("up", "down", "louder", "softer", "power")):
             self.keys[k] = (right - (i + 1) * size * 2.1 - (i > 1) * size * 1.2 - (i > 3) * size * 1.2, row, size * 1.7, size)
-        self.keys["subs"] = (x + wide * 0.07, row, size * 1.7, size)
-        self.keys["setup"] = (x + wide * 0.07 + size * 4.2, row, size * 1.7, size)
-        a, b, bw, bh = self.box  # and on the box, left and right of the digits
-        for k, at in (("before", 0.06), ("rewind", 0.21), ("ahead", 0.66), ("after", 0.81)):
-            self.keys[k] = (a + bw * at, b + bh * 0.27, bw * 0.13, bh * 0.46)
-        self.keys["pause"] = (a + bw * 0.4, b + bh * 0.17, bw * 0.2, bh * 0.66)  # the digits themselves
+        for k, at in (("subs", 0), ("menu", 3.6), ("guide", 6.3)):
+            self.keys[k] = (x + wide * 0.07 + size * at, row, size * 1.7, size)
+        a, b, bw, bh = self.box  # and on the box, left of the digits
+        for i, k in enumerate(("before", "rewind", "pause", "ahead", "after")):
+            self.keys[k] = (a + bw * (0.04 + i * 0.132), b + bh * 0.27, bw * 0.115, bh * 0.46)
+        self.digits = (a + bw * 0.73, b + bh * 0.17, bw * 0.235, bh * 0.66)
 
     def key_at(self, x, y):
         """The button there, or "tube", or ""."""
@@ -528,12 +641,10 @@ def draw_set(cr, s):
     round_box(cr, a + 1.5, b + 1.5, bw - 3, bh - 3, bh * 0.08)
     cr.fill()
     cr.set_source_rgb(0.01, 0.025, 0.015)
-    round_box(cr, a + bw * 0.4, b + bh * 0.17, bw * 0.2, bh * 0.66, bh * 0.06)
+    round_box(cr, *s.digits, bh * 0.06)
     cr.fill()
     # buttons
     for k, (a, b, kw, kh) in s.keys.items():
-        if k == "pause":
-            continue
         shade = cairo.LinearGradient(0, b, 0, b + kh)
         shade.add_color_stop_rgb(0, 0.33, 0.33, 0.35)
         shade.add_color_stop_rgb(1, 0.17, 0.17, 0.18)
@@ -560,7 +671,22 @@ def draw_set(cr, s):
                 cr.move_to(cx - q * r, cy + q * dy)
                 cr.line_to(cx + q * r, cy + q * dy)
             cr.stroke()
-        elif k == "setup":  # two sliders
+        elif k == "guide":  # a little grid
+            for dy in (-1, 0, 1):
+                cr.move_to(cx - q * 1.7, cy + q * dy)
+                cr.line_to(cx - q * 1.0, cy + q * dy)
+                cr.move_to(cx - q * 0.4, cy + q * dy)
+                cr.line_to(cx + q * 1.7, cy + q * dy)
+            cr.stroke()
+        elif k == "pause":  # on, or on pause: an arrow and two bars
+            cr.move_to(cx - q * 1.5, cy - q)
+            cr.line_to(cx - q * 0.1, cy)
+            cr.line_to(cx - q * 1.5, cy + q)
+            cr.close_path()
+            for dx in (0.45, 1.2):
+                cr.rectangle(cx + q * dx, cy - q, q * 0.42, 2 * q)
+            cr.fill()
+        elif k == "menu":  # two sliders
             for dy, dx in ((-0.55, -0.6), (0.55, 0.6)):
                 cr.move_to(cx - q * 1.6, cy + q * dy)
                 cr.line_to(cx + q * 1.6, cy + q * dy)
@@ -589,9 +715,11 @@ def draw_set(cr, s):
     font(cr, max(7, h * 0.0165), SANS, False)
     cr.set_source_rgb(0.5, 0.5, 0.53)
     for text, (a, b, kw, _kh), (a2, *_rest) in (("CHANNEL", s.keys["down"], s.keys["up"]), ("VOLUME", s.keys["softer"], s.keys["louder"]),
-                                                       ("SUBTITLES", s.keys["subs"], s.keys["subs"]), ("SETUP", s.keys["setup"], s.keys["setup"])):
+                                                       ("SUBTITLES", s.keys["subs"], s.keys["subs"]), ("MENU", s.keys["menu"], s.keys["menu"]),
+                                                       ("GUIDE", s.keys["guide"], s.keys["guide"])):
         cr.move_to((a + a2 + kw) / 2 - cr.text_extents(text).x_advance / 2, b - h * 0.008)
         cr.show_text(text)
+
 
 SEG = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": ""}
 
@@ -614,7 +742,8 @@ def lights(cr, s, on, text, subs=False):
             cr.new_sub_path()
             cr.arc(x + kw + kh * 0.7, y + kh / 2, r, 0, 7)
             cr.fill()
-    a, b, w, h = s.box
+    a, _b, w, _h = s.digits
+    b, h = s.box[1], s.box[3]
     high, wide = h * 0.4, h * 0.21
     gap = wide * 0.5
     text, _space, half = text.partition(" ")  # AM or PM, in small letters behind it

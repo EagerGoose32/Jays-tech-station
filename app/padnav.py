@@ -355,6 +355,8 @@ class Nav:
             self._open(top)
         elif key == "back":
             self._back(top)
+        elif key in ("l1", "r1") and hasattr(top, "flip") and not self.picker and not self.held:  # a window with tabs
+            top.flip(1 if key == "r1" else -1)
         elif top is self.win and not self.picker and not self.held:
             {"l1": lambda: self._tab(-1), "r1": lambda: self._tab(1), "west": self._pin, "north": self._music,
              "l2": lambda: self._room(-1), "r2": lambda: self._room(1), "start": self.win.toggle_full}[key]()

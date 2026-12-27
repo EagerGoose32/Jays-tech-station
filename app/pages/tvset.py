@@ -15,7 +15,7 @@ import tube
 import tv
 import ui
 import weather
-from pages import tvsetup
+from pages import tvmenu, tvsetup
 from pages.watchbox import quiet_music
 
 NOISE = "av://lavfi:anoisesrc=color=white:amplitude=0.022"  # what an empty channel sounds like
@@ -51,14 +51,18 @@ DIM = 5 * 60                 # seconds on pause without a button: the picture go
 HUNT = 4                     # seconds on an episode without subtitles before we look for them online. (Flipping past isn't watching)
 LANDS = 3                    # seconds a jump gets, before we ask for the next one anyway
 SURE = 3                     # seconds in which a second ○ switches it off
+OFFER = 30                   # seconds you can press ✕ to go to what you wanted to be reminded of
+LOOK = 10                    # seconds between two looks if there's something to remind you of
+SOON = 20                    # and so many before it starts
+BIG = 560                    # pixels: with a picture on the set higher than this, it's as sharp as on a full screen
 
 
 class TvPage(ui.Page):
     id = "tv"
     title = "TV"
     icon = "video-display"
-    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the subtitles, on ✕ it's pause, and L1 and R1 wind (padnav.py)
-    HELD = ("open", "west", "north", "l1", "r1")
+    HOLD = 600                    # ms: this long on □ starts it over, on △ it's the last channel, and L1 and R1 wind (padnav.py)
+    HELD = ("west", "north", "l1", "r1")
     sub_sizes, sub_looks, fits = SUB_SIZES, SUB_LOOKS, FITS  # (for TV setup)
     changed = None                # TV setup is open: it wants to know when something else is on
 
@@ -79,7 +83,13 @@ class TvPage(ui.Page):
         self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_subtitles", True))
         self.sleep, self.sleep_at, self.pressed, self._again = 0, 0, 0, 0
         self.until, self.words = {}, ""   # {what's written on the screen: until when}
-        self.guide = None                 # {"at": row, "start": time, "rows": [...]} while it's open
+        self.guide = None                 # {"at": row, "t": when in it, "start": time, "rows": [...]} while it's open
+        self.menu = None                  # tvmenu.Menu while that's open
+        self._spots = []                  # what the mouse can press on the screen: [((x, y, w, h), what)]
+        self._over = None                 # a time: we want what the guide has then, from its beginning
+        self.marks = [m for m in su.conf_get("tv_reminders", []) if m["to"] > time.time()]  # what to remind you of: {"n", "at", "to", "id", "title", "about"}
+        self._marker = 0                  # the timer for those
+        self.offer = None                 # the one that starts now
         self._ask, self._playing, self._late = 0, 0, 0  # the newest question to the worker, the file we want to hear about, and when to give up on it
         self._fails = self._flip = self._tick = self._awake = self._held = 0
         self._anim = None                 # (going on?, since when)
@@ -107,6 +117,7 @@ class TvPage(ui.Page):
         self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, tube.W, tube.H)
         self.work = queue.Queue()
         self._worker = None
+        self._watch_marks()
 
     # ------------------------------------------------------------ coming and going
     def shown(self):
@@ -151,7 +162,7 @@ class TvPage(ui.Page):
             return
         self._dark = False
         self.on, self._anim, self.mode, self.wrong = True, None if ui.calm() else (True, time.monotonic()), "snow", ""
-        self.pressed, self.sleep, self.sleep_at, self._fails, self.guide, self.now, self.mute = time.monotonic(), 0, 0, 0, None, None, False
+        self.pressed, self.sleep, self.sleep_at, self._fails, self.guide, self.menu, self.now, self.mute = time.monotonic(), 0, 0, 0, None, None, None, False
         GLib.timeout_add(STEP, self._moving)
         self._bars()
         self._stay_awake(True)
@@ -173,7 +184,7 @@ class TvPage(ui.Page):
     def switch_off(self, quick=False):
         if not self.on:
             return
-        self.on, self.guide, self.until, self._playing, self._ask, self._late = False, None, {}, 0, self._ask + 1, 0
+        self.on, self.guide, self.menu, self.until, self._playing, self._ask, self._late = False, None, None, {}, 0, self._ask + 1, 0
         for src in (self._flip, self._held):
             if src:
                 GLib.source_remove(src)
@@ -222,11 +233,12 @@ class TvPage(ui.Page):
         return round(self.w * self.sharp), round(tube.H * self.sharp)
 
     def _canvas(self):
-        """The picture is 640 by 480 on the set. On a full screen it's as wide as that, and sharper."""
+        """The picture is 640 by 480 on the set, and sharper than that if it's a big one. On a full screen it's as wide as that, and always sharp."""
         a, bare = self.area.get_allocation(), self._full() and self.on
-        w, sharp = (tube.wide_for(a.width, a.height), SHARP) if bare else (tube.W, 1)
+        big = bare or tube.Shape(a.width, a.height).tube[3] * self.area.get_scale_factor() > BIG
+        w, sharp = tube.wide_for(a.width, a.height) if bare else tube.W, SHARP if big else 1
         if (w, sharp) == (self.w, self.sharp):
-            return
+            return self._fit()
         self.w, self.sharp = w, sharp
         wide, high = self._pixels()
         self.pixels = bytearray(wide * high * 4)
@@ -238,7 +250,7 @@ class TvPage(ui.Page):
 
     def _fit(self):
         """What happens to a show with another shape than your screen. On the set it's always all of it."""
-        how = su.conf_get("tv_fit", "") if self.sharp != 1 else ""
+        how = su.conf_get("tv_fit", "") if self._full() else ""
         if self.player:
             self.player.put("panscan", 1 if how == "zoom" else 0)
             self.player.put("keepaspect", "no" if how == "stretch" else "yes")
@@ -287,8 +299,8 @@ class TvPage(ui.Page):
             self._snows = self._snows or GLib.timeout_add(SNOW, self._snowing)
 
     def tune(self, n, over=None):
-        """over: a (row, which one) to start from its beginning."""
-        self.n = n
+        """over: a time. Then it's what the guide has there, from its beginning."""
+        self.n, self._over = n, over
         self.paused = False
         self._stay()
         self._ask += 1  # (whatever was looked up for the last channel)
@@ -301,9 +313,10 @@ class TvPage(ui.Page):
         self._late = time.monotonic() + WAIT
 
     def _find(self):
-        self._flip, self.shifted = 0, False
+        over = self._over
+        self._flip, self.shifted = 0, over is not None
         tuner = tv.Tuner(self.lib, self.n)
-        self._job(lambda: tuner.pick(self.n), self._found)
+        self._job(lambda: tuner.pick(self.n) if over is None else tuner.later(over), self._found)
         return False
 
     def _found(self, r):
@@ -316,7 +329,7 @@ class TvPage(ui.Page):
     def _start(self, row, i, at=0.0):
         self.paused = False
         self._stay()
-        self.now, self.wrong, self._fresh_one = (row, i), "", True
+        self.now, self.wrong, self._fresh_one, self._over = (row, i), "", True, None
         self._late = time.monotonic() + WAIT
         self.player.put("af", LOUD)
         self._playing = self.player.play(row[i][2]["file"], min(at, 0.97))
@@ -325,7 +338,7 @@ class TvPage(ui.Page):
         """NO SIGNAL. Looks again by itself, for when you plug the drive in."""
         self.paused = False
         self._stay()
-        self.mode, self.wrong, self.now, self._playing, self._late = "blue", why, None, 0, 0
+        self.mode, self.wrong, self.now, self._playing, self._late, self._over = "blue", why, None, 0, 0, None  # (the next look is for what's on)
         ui.announce(self.area, f"No signal. {why}")
         if self.player:
             self.player.do("stop")
@@ -349,6 +362,7 @@ class TvPage(ui.Page):
                 self._write("banner")
             self.mode, self._late, self._fails = "video", 0, 0
             self._tell()
+            self._new_buttons()
             self._find_logo()
             self._hunt_soon()
             if self.changed:
@@ -405,7 +419,12 @@ class TvPage(ui.Page):
             self.words = WARN
             self.until["message"] = now + 2
             self._redraw()
-        elif self.guide or self.until or self.paused:
+        elif self.menu and now - self.pressed > tvmenu.IDLE:
+            self.menu = None
+            self._redraw()
+        elif self.guide or self.menu or self.until or self.paused:
+            if self.menu:
+                self.menu.fill()  # (the next show can have started)
             self._redraw()
         return True
 
@@ -424,8 +443,23 @@ class TvPage(ui.Page):
             self.until.pop("message")
             self._redraw()
             return True
+        if self.menu:
+            menu = self.menu
+            if key in ("north", "guide"):
+                self.open_guide()
+            elif not menu.press(key) and self.menu is menu:
+                self.menu = None
+            self._redraw()
+            return True
         if self.guide:
             return self._in_guide(key, held)
+        if self.offer and self.until.get("offer", 0) > now and key in ("open", "back"):
+            m, self.offer = self.offer, None
+            self.until.pop("offer")
+            if key == "open":
+                self._to(m["n"], live=True)
+            self._redraw()
+            return True
         if key in ("up", "down"):
             self._by(1 if key == "up" else -1)
         elif key in ("l1", "r1"):
@@ -433,10 +467,10 @@ class TvPage(ui.Page):
             self.wind(way) if held else self.skip(1) if way > 0 else self.back()
         elif key in ("left", "right"):
             self.louder(4 if key == "right" else -4)
-        elif key == "open" and (held or self.paused):
-            self.pause()
-        elif key == "open":
+        elif key == "guide" or key == "north" and not held or key == "open" and self.mode == "blue":
             self.open_guide()
+        elif key in ("open", "pause"):
+            self.pause()
         elif key == "back":
             if self._full():
                 self.app.win.toggle_full()
@@ -444,15 +478,15 @@ class TvPage(ui.Page):
                 self.switch_off()
             else:
                 self.say(f"PRESS {self._labels()[1]} AGAIN TO TURN OFF".upper())
-        elif key == "north":
-            if held:
-                self.captions()
-            elif self.before is not None:
+        elif key in ("north", "last"):
+            if self.before is not None:
                 self._to(self.before)
-        elif key == "west":
-            if held:
-                self.start_over()
-            elif self.until.get("banner", 0) > now:
+        elif key == "over" or key == "west" and held:
+            self.start_over()
+        elif key in ("west", "menu"):
+            self.open_menu()
+        elif key == "info":
+            if self.until.get("banner", 0) > now:
                 self.until.pop("banner")
                 self._redraw()
             else:
@@ -463,44 +497,146 @@ class TvPage(ui.Page):
 
     def _in_guide(self, key, held=False):
         g = self.guide
-        if key in ("up", "down", "l1", "r1"):
-            many = len(g["rows"])
-            g["at"] = (g["at"] + (1 if key == "down" else -1)) % many if key in ("up", "down") else \
-                max(0, min(many - 1, g["at"] + (tube.ROWS if key == "r1" else -tube.ROWS)))
-        elif key in ("left", "right"):
-            g["start"] = max(g["first"], min(g["first"] + 24 * tube.HALF, g["start"] + (tube.HALF if key == "right" else -tube.HALF)))
-            self._fill_guide()
+        many, cell, now = len(g["rows"]), self._cell(), time.time()
+        if key in ("up", "down"):
+            g["at"] = (g["at"] + (1 if key == "down" else -1)) % many
+        elif key in ("l1", "r1"):
+            g["at"] = max(0, min(many - 1, g["at"] + (tube.ROWS if key == "r1" else -tube.ROWS)))
+        elif key == "right":
+            to = cell[1] + 1 if cell else g["t"] + tube.HALF
+            if to < g["first"] + 27 * tube.HALF:
+                g["t"] = to
+                self._see()
+        elif key == "left":
+            if not cell or cell[0] > now:  # (what's on now is the first one)
+                g["t"] = max(now, cell[0] - 1 if cell else g["t"] - tube.HALF)
+                self._see()
         elif key == "open":
             n = g["rows"][g["at"]][0]
             self.guide = None
-            if n != self.n or self.mode == "blue":
+            if cell and cell[0] > now:
+                self.play_later(n, cell[0])
+            elif n != self.n or self.mode == "blue":
                 self._to(n)
-        elif key == "back":
+        elif key in ("back", "north", "guide"):
             self.guide = None
-        elif key == "west" and held:
-            self.setup()
-        elif key == "west":
-            self.sleep = SLEEP[(SLEEP.index(self.sleep) + 1) % len(SLEEP)]
-            self.sleep_at = time.monotonic() + self.sleep * 60 if self.sleep else 0
-        elif key == "north":
-            self.captions()
+        elif key in ("west", "remind"):
+            if cell and cell[0] > now:
+                self.remind(g["rows"][g["at"]][0], cell)
+            else:
+                return True
+        elif key == "menu":
+            self.open_menu()
+        elif key == "last":
+            pass
         else:
             return False
+        if self.guide:
+            self._tell_cell()
         self._redraw()
         return True
+
+    def play_later(self, n, t):
+        """What that channel has then, now. After it, what comes after it."""
+        if n != self.n:
+            self.before = self.n
+        self._hello = True
+        self.tune(n, over=t + 1)
+
+    def open_menu(self):
+        self.guide, self.menu = None, tvmenu.Menu(self)
+        for what in ("message", "banner", "volume"):
+            self.until.pop(what, None)
+        self.menu.say()
+        self._redraw()
+
+    def sleepy(self, way=1):
+        """The sleep timer: the next choice, or the one before."""
+        self.sleep = SLEEP[(SLEEP.index(self.sleep) + way) % len(SLEEP)]
+        self.sleep_at = time.monotonic() + self.sleep * 60 if self.sleep else 0
+
+    def _new_buttons(self):
+        """Once, for who had the TV before 3.62: ✕ was the guide."""
+        nav = getattr(self.app, "nav", None)
+        if su.conf_get("tv_buttons") or not (nav and nav.on):
+            return
+        had, labels = su.conf_get("tv_last"), self._labels()
+        su.conf_set("tv_buttons", 2)
+        if had:
+            self.say(f"{labels[0]} PAUSES NOW. {labels[3]} IS THE GUIDE")
+            self.until["message"] = time.monotonic() + 10
 
     def _by(self, step):
         nums = [c["id"] for c in tv.guide(self.lib)]
         if nums:
             self._to(nums[(nums.index(self.n) + step) % len(nums)] if self.n in nums else nums[0])
 
-    def _to(self, n):
+    def _to(self, n, live=False):
+        """live: also if you're on it already, but not in step with the guide."""
         if n != self.n:
             if not self._flip:  # (flipping past them, those in between don't count)
                 self.before = self.n
             self.tune(n)
-        elif self.mode == "blue":
+        elif self.mode == "blue" or live and self.shifted:
             self.tune(n)
+
+    # ------------------------------------------------------------ reminders
+    def _marked(self, n, start):
+        return next((m for m in self.marks if m["n"] == n and abs(m["at"] - start) < 1), None)
+
+    def remind(self, n, cell):
+        """Say when that starts. Or don't, if you'd asked already."""
+        a, b, x, show = cell
+        m = self._marked(n, a)
+        if m:
+            self.marks.remove(m)
+        else:
+            self.marks.append({"n": n, "at": a, "to": b, "id": x["id"], "title": (show or x)["title"], "about": f"{kodi.number(x)} · {x['title']}" if show else str(x.get("year") or "")})
+        ui.announce(self.area, "No reminder" if m else "Reminder set")
+        self._keep_marks()
+
+    def _keep_marks(self):
+        su.conf_set("tv_reminders", self.marks)
+        self._watch_marks()
+
+    def _watch_marks(self):
+        if self.marks and not self._marker:
+            self._marker = GLib.timeout_add_seconds(LOOK, self._look_at_marks)
+
+    def _look_at_marks(self):
+        """Does something start that you wanted to be reminded of? Also with the TV off, or the window closed."""
+        now = time.time()
+        due = [m for m in self.marks if m["at"] - SOON <= now]
+        if due and not (self.on and (self.guide or self.menu or self.offer)):  # (those are over it. It comes after)
+            m = due[0]
+            self.marks.remove(m)
+            su.conf_set("tv_reminders", self.marks)
+            if m["to"] - 60 > now and self._still(m):  # (not if your PC slept through it)
+                self._offer(m)
+        self._marker = self._marker if self.marks else 0
+        return bool(self.marks)
+
+    def _still(self, m):
+        """Is that still what's on then? You can have changed the channels, or deleted it."""
+        if not self.lib:
+            return True
+        ch = next((c for c in tv.guide(self.lib, m["at"] + 1) if c["id"] == m["n"]), None)
+        return ch is not None and ch["on"]["id"] == m["id"]
+
+    def _offer(self, m):
+        if self.on and self.visible:
+            if m["n"] == self.n and not self.shifted:
+                return  # you're there
+            self.offer = m
+            self.until["offer"] = time.monotonic() + OFFER
+            ui.announce(self.area, f"{m['title']} starts on channel {m['n']}")
+            return self._redraw()
+        if not self.on:  # so that's where it goes on
+            self.n = m["n"]
+            su.conf_set("tv_last", self.n)
+        tell = getattr(self.app, "notify", None)
+        if tell:
+            tell("jays-tech-station-tv", f"{m['title']} is starting", f"On channel {m['n']} of your TV, {tube.span(m['at'], m['to'], weather.fahrenheit())}.", page="tv")
 
     def start_over(self):
         if self.now and self.mode == "video":
@@ -651,7 +787,7 @@ class TvPage(ui.Page):
     def _room(self):
         """Where the show itself is on the screen: (x, y, w, h), without the black next to it."""
         shape, w = self.player.aspect, self.w
-        if not shape or self.sharp != 1 and su.conf_get("tv_fit", ""):
+        if not shape or self._full() and su.conf_get("tv_fit", ""):
             return 0, 0, w, tube.H
         wide, high = min(w, tube.H * shape), min(tube.H, w / shape)
         return (w - wide) / 2, (tube.H - high) / 2, wide, high
@@ -794,7 +930,7 @@ class TvPage(ui.Page):
 
     def setup(self):
         """TV setup. What's on goes on behind it, so you hear what you change."""
-        self.pressed, self.guide = time.monotonic(), None
+        self.pressed, self.guide, self.menu = time.monotonic(), None, None
         self._redraw()
         GLib.idle_add(lambda: (tvsetup.TvSetup(self.app.win, self).run(), self.rechannel(), False)[-1])  # (it only returns once you close it)
 
@@ -814,6 +950,9 @@ class TvPage(ui.Page):
         """Channels moved. now: {number before: number now}. What you're watching goes on, under its new number."""
         self.n, self.before = now.get(self.n, self.n), now.get(self.before, self.before)
         su.conf_set("tv_last", self.n)
+        for m in self.marks:
+            m["n"] = now.get(m["n"], m["n"])
+        self._keep_marks()
         self._logo = None  # (yours can be called after the number)
         if self.on and self.mode == "video":
             self._find_logo()
@@ -888,14 +1027,16 @@ class TvPage(ui.Page):
             self.player.want_subs(on)
         self._redraw(True)
 
-    def captions(self):
+    def captions(self, quiet=False):
+        """On, or off again. quiet: something else says so."""
         if self.player and self.player.foreign and not self.cc:  # only for this one, so that doesn't change what you want
             self.player.want_subs(False)
-            self.say("SUBTITLES OFF")
+            if not quiet:
+                self.say("SUBTITLES OFF")
             return self._redraw(True)
         self.want_subs(not self.cc)
-        if self.guide:
-            pass  # (it says so there)
+        if quiet:
+            self._hunt_soon()
         elif self.cc and self.player and self.mode == "video" and self.player.sub is None:
             self.say("LOOKING FOR SUBTITLES" if self.getting and self.now[0][self.now[1]][3] else "NO SUBTITLES FOR THIS ONE")
             self._hunt_soon()
@@ -912,10 +1053,17 @@ class TvPage(ui.Page):
         yes, no, west, north = labels
         if not self.on:
             return None
+        if self.menu:
+            return f"▲ ▼ Choose     ◀ ▶ Change     {yes} OK     {no} Close     {north} Guide"
         if self.guide:
-            return f"{yes} Watch     {no} Close     ◀ ▶ Later     L1 R1 Page     {west} Sleep, hold: setup     {north} Subtitles"
-        does = f"{yes} Play" if self.paused else f"{yes} Guide, hold: pause"
-        return f"▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Skip, hold: ◀◀ ▶▶     {does}     {west} Info     {north} Last channel, hold: subtitles     {start} Full screen     {no} Off"
+            cell = self._cell()
+            later = bool(cell and cell[0] > time.time())
+            does = f"{yes} Play it now     {west} Remind me" if later else f"{yes} Watch"
+            return f"{does}     ▲ ▼ Channel     ◀ ▶ Earlier, later     L1 R1 Page     {no} Close"
+        if self.offer and "offer" in self.until:
+            return f"{yes} Go there     {no} No thanks"
+        return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu, hold: from the start     ▲ ▼ Channel     ◀ ▶ Volume     "
+                f"L1 R1 Skip, hold: ◀◀ ▶▶     {start} Full screen     {no} Off")
 
     def key(self, ev):
         """A key of the keyboard. True: it was for us."""
@@ -923,8 +1071,10 @@ class TvPage(ui.Page):
             return False
         name = Gdk.keyval_name(ev.keyval) or ""
         if name in ("o", "O"):
-            self.setup()
-            return True
+            if not self.on:
+                self.setup()
+                return True
+            return self.remote("menu")
         if self.on and name in ("m", "M", "c", "C", "s", "S", "z", "Z", "j", "J", "l", "L", "n", "N", "p", "P"):
             if name in "jJlL":
                 self.jump(JUMP if name in "lL" else -JUMP)
@@ -944,15 +1094,17 @@ class TvPage(ui.Page):
                 self.captions()
             self.pressed = time.monotonic()
             return True
-        if self.on and name == "space" and not self.guide:
-            return self.remote("open", held=True)
+        if self.on and name == "space" and not self.guide and not self.menu:
+            return self.remote("pause")
         if self.on and name.removeprefix("KP_").isdigit():
             return self._digit(name[-1])
-        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "l1" if self.guide else "up", "Page_Down": "r1" if self.guide else "down", "Return": "open", "KP_Enter": "open", "g": "open", "G": "open",
-                "space": "open", "Escape": "back", "Tab": "north", "i": "west", "I": "west"}.get(name)
+        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "l1" if self.guide else "up", "Page_Down": "r1" if self.guide else "down", "Return": "open", "KP_Enter": "open", "g": "guide", "G": "guide",
+                "space": "open", "Escape": "back", "Tab": "last", "i": "info", "I": "info"}.get(name)
         if name in ("r", "R"):
-            return self.remote("west", held=not self.guide) if self.on else False
-        return bool(what) and self.remote(what)
+            return self.remote("remind" if self.guide else "over") if self.on else False
+        if what == "open" and self.on and not (self.guide or self.menu or self.offer and "offer" in self.until):
+            what = "guide"  # (Enter. Space is pause)
+        return bool(what) and self.remote("open" if what == "guide" and not self.on else what)
 
     def _digit(self, d):
         """1 3: channel 13. One digit waits a moment for another."""
@@ -977,14 +1129,20 @@ class TvPage(ui.Page):
     def _click(self, _w, ev):
         self.area.grab_focus()
         what = self._form().key_at(ev.x, ev.y)
+        if what == "tube" and self.on and (self.guide or self.menu or self.offer and "offer" in self.until):
+            if ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 1:
+                self._press_on_screen(ev.x, ev.y)
+            return True
         if ev.type == Gdk.EventType._2BUTTON_PRESS and what == "tube":
             self.app.win.toggle_full()
         elif ev.type != Gdk.EventType.BUTTON_PRESS or ev.button != 1:
             return False
         elif what == "power" or what == "tube" and not self.on:
             self.switch_off() if self.on else self.switch_on()
-        elif what == "setup":
+        elif what == "menu" and not self.on:
             self.setup()
+        elif self.on and what in ("menu", "guide"):
+            self.remote("back" if (self.menu if what == "menu" else self.guide) else what)
         elif self.on and what == "subs":
             self.pressed = time.monotonic()
             self.captions()
@@ -1008,6 +1166,27 @@ class TvPage(ui.Page):
             self.pressed, self._pressed_at = time.monotonic(), (GLib.timeout_add(self.HOLD, held), way)
         return True
 
+    def _press_on_screen(self, x, y):
+        """The mouse on the guide or the menu. In the guide the first click goes there, and the next one is ✕."""
+        a, b, w, h = self._form().tube
+        x, y = (x - a) * self.w / w, (y - b) * tube.H / h
+        what = next((what for (sx, sy, sw, sh), what in self._spots if sx <= x < sx + sw and sy <= y < sy + sh), None)
+        self.pressed = time.monotonic()
+        if self.menu:
+            if what is None or not self.menu.click(*what):
+                self.menu = None
+        elif self.guide and what:
+            g, (at, start) = self.guide, what
+            t = max(time.time(), start or 0)
+            was, here = self._cell(), g["at"]
+            g["at"], g["t"] = at, t
+            if at == here and self._cell() == was:
+                return self.remote("open")
+            self._tell_cell()
+        elif not self.guide:
+            return self.remote("open")
+        self._redraw()
+
     def _unpress(self):
         down, self._pressed_at = self._pressed_at, None
         if down:
@@ -1022,6 +1201,8 @@ class TvPage(ui.Page):
 
     def _wheel(self, _w, ev):
         way = {Gdk.ScrollDirection.UP: 1, Gdk.ScrollDirection.DOWN: -1}.get(ev.direction, 0)
+        if self.on and way and (self.guide or self.menu):
+            return self.remote("up" if way > 0 else "down")
         if self.on and way:
             self.pressed = time.monotonic()
             self.louder(4 * way)
@@ -1044,7 +1225,7 @@ class TvPage(ui.Page):
         title, about, _when = self._about(*self._middle())
         name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "")
         said = f"Channel {self.n}, {name}: {title}" + (f", {about}" if about else "")
-        ui.describe(self.area, f"TV. {said}", "Arrow up and down for channels, left and right for volume, Enter for the guide")
+        ui.describe(self.area, f"TV. {said}", "Arrow up and down for channels, left and right for volume, Enter for the guide, O for the menu")
         ui.announce(self.area, said)
 
     def _middle(self):
@@ -1054,7 +1235,7 @@ class TvPage(ui.Page):
 
     def open_guide(self):
         first = time.time() // tube.HALF * tube.HALF
-        self.guide = {"at": 0, "first": first, "start": first, "rows": []}
+        self.menu, self.guide = None, {"at": 0, "t": time.time(), "first": first, "start": first, "rows": []}
         self._fill_guide()
         if not self.guide["rows"]:
             self.guide = None
@@ -1065,6 +1246,33 @@ class TvPage(ui.Page):
     def _fill_guide(self):
         g = self.guide
         g["rows"] = tv.listing(self.lib, g["start"], g["start"] + 3 * tube.HALF)
+
+    def _cell(self):
+        """What you're on in the guide: (from, to, what, its show), or None if that channel has nothing there."""
+        g = self.guide
+        some, t = g["rows"][g["at"]][2], max(g["t"], time.time())
+        return next((c for c in some if c[1] > t), some[-1] if some else None)
+
+    def _see(self):
+        """Turn the page until you see what you're on. A whole show, if there's room for it."""
+        g, page = self.guide, 3 * tube.HALF
+        if not g["start"] <= g["t"] < g["start"] + page:
+            g["start"] = max(g["first"], g["t"] // tube.HALF * tube.HALF)
+        self._fill_guide()
+        cell = self._cell()
+        if cell and (cell[0] < g["start"] or cell[1] > g["start"] + page and cell[0] >= g["start"] + tube.HALF):
+            start = max(g["first"], cell[0] // tube.HALF * tube.HALF)
+            if start != g["start"]:
+                g["start"] = start
+                self._fill_guide()
+
+    def _tell_cell(self):
+        """For a screen reader."""
+        n, name, _some = self.guide["rows"][self.guide["at"]]
+        cell = self._cell()
+        if cell:
+            title, about, when = self._about([cell], cell[0])
+            ui.announce(self.area, f"Channel {n}, {name}: {title}, {about}, {when}" + ", reminder set" * bool(self._marked(n, cell[0])))
 
     def _about(self, some, t):
         """(title, more about it, when) of what's on then."""
@@ -1135,18 +1343,21 @@ class TvPage(ui.Page):
         cr, now = cairo.Context(self.screen), time.monotonic()
         cr.scale(self.sharp, self.sharp)
         self.until = {k: t for k, t in self.until.items() if t > now}
+        if self.offer and "offer" not in self.until:
+            self.offer = None
         name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "") if self.guide or "number" in self.until or "banner" in self.until or self._logo else ""
         if not self.on and not self._anim:
             cr.set_source_rgb(0.025, 0.03, 0.032)
             cr.paint()
             return self.screen
         if self.guide:
-            g, t = self.guide, time.time()
+            g, t, cell = self.guide, time.time(), self._cell()
             yes, no, west, north = self._labels()
-            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s) for a, b, x, s in some]) for n, title, some in g["rows"]]
-            tube.guide(cr, self._inside, rows, g["at"], g["start"], t, self._about(g["rows"][g["at"]][2], max(t, g["start"])),
-                       [(yes, "WATCH"), (west, f"SLEEP {self.sleep or 'OFF'}"), (north, f"SUBS {'ON' if self._subs() else 'OFF'}"),
-                        ("O" if west == "I" else f"HOLD {west}", "SETUP"), (no, "CLOSE")], weather.fahrenheit(), self.w)
+            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s, bool(self.marks and self._marked(n, a))) for a, b, x, s in some]) for n, title, some in g["rows"]]
+            later, n = bool(cell and cell[0] > t), g["rows"][g["at"]][0]
+            keys = [(yes, "PLAY IT NOW"), ("R" if west == "I" else west, "NO REMINDER" if self._marked(n, cell[0]) else "REMIND ME")] if later else [(yes, "WATCH")]
+            self._spots = tube.guide(cr, self._inside, rows, g["at"], g["start"], t, self._about([cell], cell[0]) if cell else ("", "", ""),
+                                     [*keys, (no, "CLOSE")], weather.fahrenheit(), self.w, cell and cell[0])
         else:
             shaky = self.paused and not self._wound and not ui.calm() and not self._dim()
             cr.save()
@@ -1157,13 +1368,13 @@ class TvPage(ui.Page):
             if shaky:
                 tube.still(cr, self._k, self.w)
             low = self._wound or self.mute or any(k in self.until for k in ("position", "banner", "volume"))
-            if self.logos and self._logo and self._logo[0] == self.n and self.mode == "video" and self.player and not low and "number" not in self.until:
+            if self.logos and not self.offer and self._logo and self._logo[0] == self.n and self.mode == "video" and self.player and not low and "number" not in self.until:
                 self._draw_logo(cr, name)
             if self._dim():
                 tube.dim(cr)
-            if self.paused and not self._wound and "message" not in self.until:
+            if self.paused and not self._wound and not self.menu and not self.offer and "message" not in self.until:
                 tube.paused(cr)
-            if "number" in self.until:
+            if "number" in self.until and not (self.offer and self.w == tube.W):
                 tube.number(cr, self.n, name, self.w)
             if self._wound:
                 tube.winding(cr, self._wound[0], self._gear(), self._k, self.w, ui.calm())
@@ -1177,7 +1388,16 @@ class TvPage(ui.Page):
                 tube.banner(cr, self.n, name, title, about, when, tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
             elif "volume" in self.until or self.mute:
                 tube.volume(cr, self.level, self.mute, self.w)
-            if "message" in self.until:
+            if self.menu:
+                title, about, when = self._about(*self._middle()) if self.now else ("", "", "")
+                if self.shifted and self.player and self.now:
+                    when = f"{tube.length(self._where())} / {tube.length(self.player.long)}"
+                self._spots = self.menu.draw(cr, title or f"Channel {self.n}", " · ".join(x for x in (about, when) if x), self.w)
+            elif self.offer and "offer" in self.until:
+                yes, no = self._labels()[:2]
+                m = self.offer
+                self._spots = tube.offer(cr, f"{m['title']} is starting", f"On channel {m['n']}" + f"  ·  {m['about']}" * bool(m["about"]), [(yes, "GO THERE"), (no, "NO THANKS")], self.w)
+            elif "message" in self.until:
                 tube.message(cr, self.words)
         if self._anim:
             going, since = self._anim

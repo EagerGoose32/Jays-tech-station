@@ -451,6 +451,14 @@ class Tuner:
                 raise kodi.Trouble(f"{os.path.basename(drive)} isn't plugged in, so there's nothing on.")
         raise kodi.Trouble("There's nothing on that channel right now.")
 
+    def later(self, t):
+        """What's in the guide at that time, from its beginning: (row, which one, 0)"""
+        ch = next((c for c in guide(self.lib, t) if c["id"] == self.n), None)
+        if ch and ready(ch["on"]):
+            return ch["row"], ch["i"], 0.0
+        drive = ch and kodi.outside(ch["on"]["file"])
+        raise kodi.Trouble(f"{os.path.basename(drive)} isn't plugged in, so there's nothing on." if drive and not os.path.isdir(drive) else "That one isn't there any more.")
+
     def after(self, row, i):
         """What comes after it, also past the end of the day."""
         if i + 1 >= len(row):
