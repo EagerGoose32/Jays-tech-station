@@ -635,6 +635,11 @@ class JobsPage(ui.Page):
         return c
 
     # ------------------------------------------------------------ banner, status, save
+    def _unclear(self):
+        """What the 'before' report says about BitLocker, if it has no clear answer."""
+        r = diag.load(self.diag["diag_before"])
+        return diag.bitlocker_warning(r) if r else ""
+
     def _update_banner(self):
         enc = self.e["encryption"].get_active_id() if "encryption" in self.e else self.j.get("encryption")
         msgs = []
@@ -642,6 +647,9 @@ class JobsPage(ui.Page):
             msgs.append("🔒 BitLocker is on and there's no recovery key. Don't swap the drive, reset the BIOS/TPM, "
                         "update the BIOS or reinstall Windows until the customer finds it (aka.ms/myrecoverykey, "
                         "signed in with their Microsoft account).")
+        elif enc == "" and self._unclear():
+            msgs.append(f"🔒 {self._unclear()} It's in Settings → Privacy & security → Device encryption, or 'Manage "
+                        "BitLocker'. Then pick what you found under Drive encryption.")
         elif enc == "" and self.j.get("id"):
             msgs.append("BitLocker not checked yet: run the diagnostics stick (or check Settings → Privacy & "
                         "security → Device encryption) before you touch drives or the BIOS.")

@@ -2,12 +2,28 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.56.4
+## 3.56.5
 - Fixed: **your settings could all be wiped by one failed read.** If the settings file couldn't be read for a moment, the next thing you changed was saved over everything else. Now the file is left alone, and Tech Station goes on with the settings it already knew. What you change meanwhile is saved once the file can be read again, if you don't quit before that
 - **A damaged settings file is kept**, next to the new one, instead of being written over. You get a notification when something's wrong with your settings
 - Fixed: **updating could do the same**, and with a full drive it could leave the settings file cut off. It also left the file readable for other users of the PC until the next change
 - Two resets on one day each keep their own copy of the old settings. Before, the second one replaced the first
 - Saving a copy of your settings no longer gives you an empty one when they can't be read
+
+## 3.56.4
+- Fixed: **"Sync to stick" could delete every ISO on your toolkit stick.** With "Also delete ISOs from the stick that aren't in the library" ticked and your ISO folder missing (its drive unplugged, say), everything looked like it wasn't in the library. If the folder is missing or empty, nothing is changed now, and it says why
+- **It asks before it deletes**, with the names. New ISOs are copied first, so if a copy fails, nothing is deleted
+- Fixed: one ISO that couldn't be read hid the ones after it, and those could be deleted from the stick too
+- The Toolkit stick page also opens when your ISO folder is on a drive that's unplugged
+
+## 3.56.3
+- Fixed: **saving a wallet with a name you already used replaced the old one.** Also when you left the name empty twice, or the names only differed in a / or a dot. Now both stay, and the new one becomes "wallet 2"
+- Fixed: **`uninstall.sh --all` deleted your saved wallets** without a word. They stay now, and it says where they are
+- Deleting a wallet says which one it's about to delete, and if saving goes wrong it tells you
+
+## 3.56.2
+- Fixed: **the diagnostics stick said BitLocker was "off" when it couldn't tell.** That happened when Windows gave no answer, on a locked drive, and when a live Linux couldn't see the PC's drive at all. Now it says **couldn't tell: check by hand**, in the report, in Toolkit stick and at the top of the job
+- A drive that's encrypted with the lock paused (or not finished) isn't "off" any more either, because it can lock itself again
+- Reports you already have are read the new way too. To get the new check on your stick, press **Update the kit on the stick**
 
 ## 3.56.1
 - Fixed: **going back to All jobs could undo what you'd just attached.** With a job open on the Jobs page, a diagnostics report from Repair kit or a list from Move files was replaced by the older copy, and so was the BitLocker warning. A job only saves what you changed now, and it shows what was added when you come back to it

@@ -43,7 +43,8 @@ addresses, but it never connects to anything and **never sends or spends** — f
   Dogecoin), and see the first addresses and the account's watch-only key (xpub). Write the phrase down on paper.
 - **Import** — paste a 12/24-word phrase; it's validated (checksum and wordlist) before anything is shown.
 - **My wallets** — saved wallets, each **gpg-encrypted on disk**. Open one (gpg's pin dialog asks for its passphrase),
-  copy the watch-only key, reveal the phrase (behind a confirm), back up the encrypted file, or delete.
+  copy the watch-only key, reveal the phrase (behind a confirm), back up the encrypted file, or delete. Saving never
+  replaces a wallet: a name you already used gets a number. Removing Tech Station leaves them where they are.
 
 A recovery phrase **is** the money: anyone who sees it can take everything, and nobody can recover a lost one. Tech
 Station encrypts saved wallets and never handles your passphrase (gpg does), but it can't undo a phrase written down

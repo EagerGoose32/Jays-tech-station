@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Removes Jay's Tech Station. Your settings stay unless you pass --all; your files (reports, captures,
-# the wardriving database) are never touched. Add-ons have their own uninstallers:
+# the wardriving database) and saved wallets are never touched. Add-ons have their own uninstallers:
 #   addons/wifi-hub/uninstall.sh · addons/ds4-hub/install.sh --remove · addons/phone-keys/receiver/uninstall.sh ·
 #   addons/scan-lab/uninstall.sh
 # zram / earlyoom / saved CPU settings: switch them off in the app first if you don't want them.
@@ -51,5 +51,15 @@ sudo rm -rf /var/lib/jays-tech-station
 sudo systemctl daemon-reload
 sudo rm -rf /run/jays-tech-station
 sudo udevadm control --reload-rules
-[[ "${1:-}" == "--all" ]] && rm -rf "$CONF" "$HOME/.local/share/jays-tech-station/health.json" "$HOME/.local/share/jays-tech-station/checkups"
+if [[ "${1:-}" == "--all" ]]; then
+  rm -rf "$HOME/.local/share/jays-tech-station/health.json" "$HOME/.local/share/jays-tech-station/checkups"
+  if [[ -d "$CONF" ]]; then   # everything but the wallets: one of those can be the only copy of someone's coins
+    find "$CONF/" -mindepth 1 -maxdepth 1 ! -name wallets -exec rm -rf {} +
+    rmdir "$CONF/wallets" "$CONF" 2>/dev/null || true   # only goes if it's empty
+  fi
+fi
+if [[ -n "$(ls -A "$CONF/wallets" 2>/dev/null)" ]]; then
+  echo "Your saved wallets are still in $CONF/wallets"
+  echo "Only delete that folder if you have every recovery phrase on paper."
+fi
 echo "Jay's Tech Station removed."
