@@ -503,9 +503,7 @@ class BluetoothPage(ui.Page):
         core = self.wifi_core
 
         def work():
-            cfg = core.load_config()
-            cfg["bt_mode"] = mode
-            core.save_config(cfg)
+            core.update_config(bt_mode=mode)
             return core.bt_apply(mode)
 
         def done(res):

@@ -77,28 +77,64 @@ log = logging.getLogger(APP)
 # config
 # --------------------------------------------------------------------------
 
-def load_config():
+class ConfigError(Exception):
+    """The settings can't be read or saved right now. The file is left as it was."""
+
+
+def load_config(known=None):
+    """The settings, with a new PIN if there is none yet. A damaged file is kept next to the new one, which starts with what's
+    in known. A ConfigError if the file is there but can't be read: a new PIN then would lock your phones out."""
     cfg = dict(DEFAULTS)
     try:
         with open(CONF_PATH) as f:
-            cfg.update(json.load(f))
+            got = json.load(f)
+        if not isinstance(got, dict):
+            raise ValueError("not a list of settings")
+        cfg.update(got)
     except FileNotFoundError:
         pass
-    except Exception as e:  # corrupt file: keep defaults, keep the PIN safe
-        log.warning("config unreadable (%s), using defaults", e)
+    except OSError as e:
+        raise ConfigError(f"Can't read your Phone Keys settings right now ({e.strerror or e}). They're left as they are.") from e
+    except ValueError:
+        try:
+            kept = keep_damaged()
+        except OSError as e:
+            raise ConfigError(f"Your Phone Keys settings are damaged, and a copy can't be kept ({e.strerror or e}).") from e
+        cfg.update(known or {"pin": new_pin_value()})
+        save_config(cfg)
+        said = "" if known else f" Phone Keys started over with a new PIN: {cfg['pin']}"
+        print(f"The settings file was damaged. It's kept as {kept}.{said}", file=sys.stderr)
+        log.info("settings file damaged, kept as %s", kept)  # the line above says it already
     if not cfg.get("pin") or not str(cfg["pin"]).isdigit():
         cfg["pin"] = new_pin_value()
         save_config(cfg)
     return cfg
 
 
+def keep_damaged():
+    changed = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(os.stat(CONF_PATH).st_mtime))
+    n = 1
+    while True:
+        kept = f"{CONF_PATH}.damaged-{changed}" + (f"-{n}" if n > 1 else "")
+        try:
+            os.link(CONF_PATH, kept)
+            return kept
+        except FileExistsError:
+            if os.path.samefile(CONF_PATH, kept):  # kept already, but the save after it didn't work
+                return kept
+            n += 1
+
+
 def save_config(cfg):
-    os.makedirs(CONF_DIR, exist_ok=True)
-    tmp = CONF_PATH + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(cfg, f, indent=2)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, CONF_PATH)
+    try:
+        os.makedirs(CONF_DIR, exist_ok=True)
+        tmp = CONF_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(cfg, f, indent=2)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, CONF_PATH)
+    except OSError as e:
+        raise ConfigError(f"Can't save your Phone Keys settings ({e.strerror or e}). They're left as they were.") from e
 
 
 def new_pin_value():
@@ -336,8 +372,9 @@ class Guard:
 # --------------------------------------------------------------------------
 
 class Receiver:
-    def __init__(self, cfg, injector):
+    def __init__(self, cfg, injector, known=True):
         self.cfg = cfg
+        self.known = known       # False: the settings couldn't be read yet
         self.inj = injector
         self.guard = Guard()
         self.clients = {}
@@ -646,14 +683,20 @@ class Receiver:
     def run(self):
         self.start_bt()
         threading.Thread(target=self.adb_loop, daemon=True).start()
-        mtime = config_mtime()
+        mtime, stale = config_mtime(), not self.known
         while not self.stopping.is_set():
             m = config_mtime()
-            if m != mtime:
-                mtime = m
+            if m != mtime or stale:
                 old_bt = self.cfg.get("bt")
-                self.cfg.update(load_config())
-                log.info("config reloaded")
+                try:
+                    self.cfg.update(load_config(self.cfg if self.known else None))
+                    stale, self.known = False, True
+                    log.info("config reloaded")
+                except ConfigError as e:  # go on with what we have, and look again in a moment
+                    if not stale:
+                        log.warning("%s", e)
+                    stale = True
+                mtime = m
                 if self.cfg.get("bt") != old_bt:
                     log.info("Bluetooth setting changed: restart the receiver to apply")
             self.sync_tcp()
@@ -731,7 +774,11 @@ def cmd_run(_args):
         handlers=[logging.FileHandler(LOG_PATH, mode="w"), logging.StreamHandler(sys.stderr)])
     with open(PID_PATH, "w") as f:
         f.write(str(os.getpid()))
-    cfg = load_config()
+    try:
+        cfg, known = load_config(), True
+    except ConfigError as e:  # nobody gets in with this PIN. The receiver keeps trying to read the real one
+        log.warning("%s", e)
+        cfg, known = {**DEFAULTS, "pin": new_pin_value()}, False
     try:
         inj = Injector()
     except ImportError:
@@ -741,7 +788,7 @@ def cmd_run(_args):
         log.error("can't open /dev/uinput (%s). Log out and back in after install, "
                   "or run install.sh again.", ex)
         return 1
-    rx = Receiver(cfg, inj)
+    rx = Receiver(cfg, inj, known)
 
     def stop(*_):
         rx.stopping.set()
@@ -867,4 +914,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ConfigError as e:
+        sys.exit(str(e))
