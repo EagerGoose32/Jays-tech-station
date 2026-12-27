@@ -14,6 +14,8 @@ folder (Settings → Repair kit folder; `~/Documents/Repair Kit` by default): `j
    encryption* on the PC. If it's on and the customer doesn't have the recovery key
    (aka.ms/myrecoverykey), don't swap the drive, reset/update the BIOS or TPM, or reinstall: Windows will
    ask for the key and the data is gone without it. The job shows a red banner until it's sorted.
+   If the report says **couldn't tell** or **paused**, that is not "off": look on the PC yourself, then
+   pick what you found under *Drive encryption*.
 3. **Diagnose**: run the toolkit stick's diagnostics, then attach the report as **Before** (Toolkit
    stick → *Attach to a job…*, or pick it in the job). Its findings fill in *What I found*.
 4. **Quote**: add lines from your price list (set it under *Business details, prices & house-call
