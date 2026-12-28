@@ -12,7 +12,7 @@ import sysutil as su
 import tv
 import tvmine
 import ui
-from pages import tvchannel
+from pages import tvchannel, tvwhen
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
@@ -23,9 +23,9 @@ AS_IS = "file"  # (a dropdown needs a name for "whatever the file says")
 
 
 class TvSetup:
-    def __init__(self, parent, page, tab="channels", make=False):
-        """make: go straight to making a channel."""
-        self.page, self.make = page, make
+    def __init__(self, parent, page, tab="channels", make=False, when=False):
+        """make: go straight to making a channel. when: to "Play this when…"."""
+        self.page, self.make, self.when = page, make, when
         d = self.d = Gtk.Dialog(title="TV setup", transient_for=parent, modal=True, resizable=False)
         d.add_button("Close", Gtk.ResponseType.CANCEL)
         d.get_content_area().set_border_width(18)
@@ -74,8 +74,13 @@ class TvSetup:
         channels.add(ui.vbox(ui.label("Special days", "b"), ui.label("Something of yours that goes with today, in the evening. The guide says TODAY, and why.", "dim", "small", wrap=True), gap=2))
         channels.add(ui.setting_row("Holidays", ui.switch(su.conf_get("tv_holidays", True), lambda on: page.want_today("tv_holidays", on)), "Christmas episodes at Christmas, scary ones for "
                                     "Halloween, and some smaller days."))
-        channels.add(ui.setting_row("What's in the news", ui.switch(su.conf_get("tv_news", False), lambda on: page.want_today("tv_news", on)), "Reads Wikipedia's news every 2 hours. An actor who's in the "
+        self.news = ui.switch(su.conf_get("tv_news", False), lambda on: page.want_today("tv_news", on))
+        channels.add(ui.setting_row("What's in the news", self.news, "Reads Wikipedia's news every 2 hours. An actor who's in the "
                                     "news gets one of their movies on, and so do things like space, elections or a heat wave. Wikipedia doesn't hear what you have."))
+        self.whens = ui.button("Choose…", self._whens)
+        self.whens.set_sensitive(False)  # (until it knows what you have)
+        self.when_said = ui.setting_row("Play this when…", self.whens, "One of your episodes or movies for something in the news, or for a holiday. Like The Sopranos when Americans bomb Iran.")
+        channels.add(self.when_said)
         channels.add(self.lists)
         self.lib, self.open, self.rows = None, True, {}
         d.show_all()
@@ -325,9 +330,16 @@ class TvSetup:
             for k, name, what, n in some[kind]:
                 into.add(self._row(kind, k, name, what, n))
         self.lists.show_all()
+        self.whens.set_sensitive(bool(lib))
+        if self.when and lib:
+            self.when = False
+            GLib.idle_add(lambda: (self.open and self._whens(), False)[1])
         if self.make and lib:
             self.make = False
             GLib.idle_add(lambda: (self.open and self._edit(), False)[1])
+
+    def _whens(self):
+        tvwhen.Whens(self.d, self.lib, self.news.set_active, self.page.look_today).run()
 
     def _made(self):
         """The channels you made."""

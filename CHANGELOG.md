@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.71.0
+- **Play this when…** Pick any episode or movie you have, and what has to happen, and it gets on TV that day. In **TV setup → Channels**, or in Settings
+- 33 things to wait for in the news: rockets, hackers, a heist, somebody in power who quits, the military-industrial complex and more. Each one says how often it was in the news in 2026, and only what's there about once a month or more made the list. Or pick a holiday
+- You say around what time, and how often at most, because some things are in the news every day. "Any episode" of a show works too
+- What you picked goes first, and gets on even if that show isn't on any of your channels
+- A.J.'s episode of The Sopranos is in that list now, so you can change it or take it out
+- What goes with a holiday or the news by itself is only picked from what's on your channels. Before, it could pick something that had nowhere to go, and then nothing happened
+- News about Iraq and the cartels works now. It hardly ever did
+
 ## 3.70.1
 - A.J.'s episode of The Sopranos is also on when there's news about Americans bombing Iran, not only when they're on the ground there. News about strikes that stop, or that somebody only talks about, doesn't count
 

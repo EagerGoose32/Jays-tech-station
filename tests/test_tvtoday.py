@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "app"), HERE]
 import privacy  # noqa: E402
 import sysutil as su  # noqa: E402
+import test_home_window as T  # noqa: E402
 import test_tv as V  # noqa: E402
 import tv  # noqa: E402
 import tvtoday  # noqa: E402
@@ -168,6 +169,128 @@ class Today(V.Home):
         tv.guide(lib, t)
         tv.swap({("movie", 9): ("movie", 509)})
         self.assertIn(("movie", 509), tvtoday.picked("2026-12-25"))
+
+
+class Yours(Today):
+    """Play this when that happens."""
+
+    def test_an_event(self):
+        lib, t = library(), dt.datetime(2026, 12, 29, 16).timestamp()
+        x = self.quiet(lib, lib["shows"][4]["episodes"], t)
+        i = tvtoday.save_trigger({"event": "hack", "kind": "show", "title": "show:the sopranos", "season": 1, "episode": x["episode"], "name": x["title"], "hour": 20, "rest": 7})
+        self.assertEqual((i, [tr["id"] for tr in self.conf["tv_when"]]), (2, [1, 2]))                 # (A.J.'s stays)
+        news = lambda d: [story("Hackers break into a bank.", "Law and crime", (), day=dt.date(2026, 12, d))]  # noqa: E731
+        self.assertEqual([p[1] for p in tv.today(lib, news(29), t)[0]], [f"The Sopranos · S1 E{x['episode']}"])
+        self.assertEqual(tv.why(x, t), "In the news: hackers")
+        for d in (30, 31):                                                                        # once a week at most
+            tv.today(lib, news(d), t + (d - 29) * 86400)
+            self.assertNotIn(("episode", x["id"]), tvtoday.picked(f"2026-12-{d}"))
+        tv.today(lib, news(29), t + 7 * 86400)                                                    # not for old news
+        self.assertNotIn(("episode", x["id"]), tvtoday.picked("2027-01-05"))
+        tv.today(lib, [story("Hackers did it.", day=dt.date(2027, 1, 5))], t + 7 * 86400)
+        self.assertIn(("episode", x["id"]), tvtoday.picked("2027-01-05"))
+        tvtoday.drop_trigger(2)
+        tvtoday.drop_trigger(1)
+        self.assertEqual(tvtoday.triggers(), [])                                                  # (also A.J., if you want)
+
+    def test_a_holiday(self):
+        self.conf["tv_holidays"] = False
+        lib, t = library(), dt.datetime(2027, 3, 17, 12).timestamp()
+        m = self.quiet(lib, lib["movies"], t)
+        tvtoday.save_trigger({"event": "day:St. Patrick's Day", "kind": "movie", "title": f"movie:{m['title'].lower()} (1999)", "hour": 21, "rest": 1})
+        self.assertEqual(len(tv.today(lib, None, t)[0]), 1)
+        self.assertEqual({(x[1], x[2]) for x in self.rows(lib, t)}, {(m["title"], "For St. Patrick's Day")})
+        self.assertEqual(self.rows(lib, t + 86400), [])
+        self.assertTrue(all(any(h[0] == n for y in (2026, 2027) for d in range(365) for h in tvtoday.holidays(dt.date(y, 1, 1) + dt.timedelta(days=d)) if h[1]) for n in tvtoday.DAY_NAMES))
+
+    def test_on_no_channel(self):
+        lib, t = library(), dt.datetime(2026, 12, 29, 16).timestamp()
+        lib["shows"].append(V.show(9, "Nowhere", "western", 5))
+        self.assertFalse([u for u in tv._on_a_channel(lib) if u[1] and u[1]["title"] == "Nowhere"])
+        tvtoday.save_trigger({"event": "space", "kind": "show", "title": "show:nowhere", "season": None, "episode": None, "hour": 22, "rest": 30})
+        placed = tv.today(lib, [story("A rocket launches astronauts.", "Science and technology", ())], t)[0]
+        self.assertEqual((len(placed), placed[0][0] not in (8, 9), placed[0][1].startswith("Nowhere")), (1, True, True))
+        self.rows(lib, t)
+
+    def test_every_event(self):
+        said = {"ukraine": "Russia attacks Kyiv, Ukraine.", "korea": "North Korea fires a missile.", "peace": "Both sides agree to a ceasefire.", "coup": "Soldiers announce a coup d'état.",
+                "vote": "She wins the presidential election.", "resign": "Prime minister Bob Example resigns.", "protest": "Thousands of people protest in Paris.", "tariffs": "New tariffs begin.", "pope": "Pope Leo XIV visits Spain.",
+                "strike": "Nurses go on strike.", "deal": "Big Corp agrees to acquire Small Corp.", "arms": "The U.S. approves arms sales worth $10 billion.", "space": "NASA launches a probe.", "ai": "OpenAI releases a model.",
+                "hack": "A cyberattack hits a city.", "cartel": "Police seize cocaine.", "heist": "Thieves steal three paintings.", "corrupt": "He is charged with bribery.", "spies": "Two spies are arrested.", "storm": "A tornado hits Ohio.",
+                "fire": "Wildfires spread in Spain.", "flood": "Heavy rain causes floods.", "quake": "A 7.0 earthquake strikes.", "heat": "A heat wave begins.", "snow": "A blizzard closes roads.", "plane": "A small plane crashes.",
+                "virus": "A measles outbreak grows.", "awards": "The Academy Awards are held.", "football": "In American football, they win.", "soccer": "In association football, they win.", "basketball": "In basketball, they win.",
+                "racing": "In NASCAR, he wins.", "iran": "U.S. Marines land on Kharg Island, Iran."}
+        self.assertEqual(set(said), set(tvtoday.EVENTS))
+        for k, text in said.items():
+            self.assertTrue(tvtoday.happened(k, story(text, "Business and economy")), k)
+            self.assertFalse(tvtoday.happened(k, story("A man opens a small shop in town.", "Business and economy")), k)
+        self.assertFalse(tvtoday.happened("vote", story("Their team wins against the president's eleven.", "Sports")))
+        self.assertFalse(tvtoday.happened("space", story("The Nasa, an Indigenous group, protest.")))
+        self.assertFalse(tvtoday.happened("deal", story("The militia completes a merger with the army.")))
+        self.assertTrue(all(e[3] >= 12 for e in tvtoday.EVENTS.values()))                         # about once a month, or it isn't worth waiting for
+
+
+@unittest.skipUnless(T.SCREEN, "needs a screen")
+class Windows(Today):
+    def setUp(self):
+        super().setUp()
+        from pages import tvwhen
+        self.m, self.lib, self.did = tvwhen, library(), []
+        self.conf["weather_unit"] = "f"
+        self.lib["shows"][4]["episodes"][70].update(season=6, episode=19, title="The Second Coming")
+
+    def when(self, tr=None):
+        w = self.m.When(None, self.lib, tv.units(self.lib), tr)
+        self.addCleanup(w.d.destroy)
+        return w
+
+    def test_making_one(self):
+        w = self.when()
+        self.assertEqual((w.event.get_active_id(), w.season.get_active_id(), w.rest_row.get_visible()), ("space", "1", True))
+        self.assertIn("The news is off now", w.often.get_text())
+        w.event.set_active_id("arms")
+        self.assertIn("of 2026", w.often.get_text())
+        w.title.set_active_id("movie:die hard (1999)")
+        self.assertFalse(any(row.get_visible() for row in w.show_rows))
+        self.assertEqual(w.what(), {"id": None, "event": "arms", "kind": "movie", "title": "movie:die hard (1999)", "hour": 20, "rest": 7})
+        w.kind.set_active_id("days")
+        w.event.set_active_id("day:Christmas")
+        w.title.set_active_id("show:hill")
+        w.season.set_active_id("any")
+        self.assertEqual((w.rest_row.get_visible(), w.show_rows[1].get_visible(), w.often.get_text()), (False, False, "Once a year, on the day itself."))
+        out = w.what()
+        self.assertEqual((out["event"], out["season"], out["episode"], out["rest"]), ("day:Christmas", None, None, 1))
+        self.assertEqual(len(tvtoday.its_units(out, tv.units(self.lib))), 60)
+
+    def test_changing_one(self):
+        w = self.when(tvtoday.READY[0])
+        self.assertEqual(w.what(), tvtoday.READY[0])  # (opening it and pressing Save changes nothing)
+
+    def test_the_list(self):
+        from gi.repository import Gtk
+        w = self.m.Whens(None, self.lib, lambda on: (self.did.append(on), self.conf.__setitem__("tv_news", on)), lambda: self.did.append("look"))
+        self.addCleanup(w.d.destroy)
+        tr = tvtoday.READY[0]
+        its = tvtoday.its_units(tr, w.units)
+        self.assertEqual((w.name_of(tr, its), w.said(tr, its)), ("The Sopranos: The Second Coming", "Americans bomb Iran, or are on the ground there, around 9 PM. Every time"))
+        self.assertIn("don't have this one", w.said(tr, []))
+        self.assertTrue(w.off.get_visible())
+        with mock.patch.object(Gtk.Dialog, "run", return_value=Gtk.ResponseType.OK):  # Save, right away
+            w._edit()
+        self.assertEqual((self.did, len(self.conf["tv_when"]), w.off.get_visible(), len(w.list_.get_children())), ([True, "look"], 2, False, 2))
+        with mock.patch.object(Gtk.Dialog, "run", return_value=Gtk.ResponseType.REJECT), mock.patch.object(self.m.ui, "confirm", return_value=True):
+            w._edit(self.conf["tv_when"][1])
+        self.assertEqual(len(self.conf["tv_when"]), 1)
+
+    def test_no_library(self):
+        w = self.m.When(None, {"shows": [], "movies": []}, [])
+        self.addCleanup(w.d.destroy)
+        self.assertFalse(w.ok.get_sensitive())
+
+
+for _c in (Yours, Windows):
+    for _n in [n for n in dir(Today) if n.startswith("test_") and n not in vars(_c)]:
+        setattr(_c, _n, None)  # (those ran already)
 
 
 if __name__ == "__main__":
