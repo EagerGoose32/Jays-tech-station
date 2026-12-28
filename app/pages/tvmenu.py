@@ -4,7 +4,7 @@ import sysutil as su
 import tube
 import ui
 
-STEP = 0.5     # seconds the subtitles move at a time
+STEP = 0.1     # seconds the subtitles move at a time. (Hold it, and it goes on)
 ASKED = 12     # seconds you see the controls if you ask for them
 IDLE = 60      # seconds without a button, and it's gone again
 CHANGES = ("subs", "which", "timing", "track", "shape", "sleep")  # these have a value. The others do something

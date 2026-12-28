@@ -13,7 +13,7 @@ import tv
 import ui
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
-STEP = 0.5      # seconds the subtitles move when you press − or +
+STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
 MANY = 10       # with more shows than this you can search
 NO_ROOM = "All the numbers are taken. Switch another one off first."
 BEST = "best"   # the subtitles we'd pick
@@ -121,14 +121,16 @@ class TvSetup:
         self.inside = ui.button("Put them inside the video…", self._put_inside, tip="So they go wherever the video goes")
         self.shift_said = ui.label("", x=0.5)
         self.shift_said.set_width_chars(15)
-        self.sooner, self.later = ui.button("−", lambda: self._shift(-STEP)), ui.button("+", lambda: self._shift(STEP))
-        ui.describe(self.sooner, "Subtitles half a second sooner")
-        ui.describe(self.later, "Subtitles half a second later")
+        small, big = STEPS
+        self.nudges = {by: ui.button(f"{'−' if by < 0 else '+'}{abs(by):g}", lambda by=by: self._shift(by)) for by in (-big, -small, small, big)}
+        for by, b in self.nudges.items():
+            ui.describe(b, f"Subtitles {abs(by):g} seconds {'later' if by > 0 else 'sooner'}")
         self.sub_row = ui.hideable(ui.vbox(
             ui.setting_row("Which ones", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
                            "It's kept for this movie or episode."),
             ui.hbox(self.hunt, self.inside), self.pick_said,
-            ui.setting_row("Timing", ui.hbox(self.sooner, self.shift_said, self.later), "If they come before or after somebody talks. Kept for this one, on the TV tab."), gap=14))
+            ui.setting_row("Timing", ui.hbox(self.nudges[-big], self.nudges[-small], self.shift_said, self.nudges[small], self.nudges[big]),
+                           "Too late? − brings them sooner. Too early? + holds them back. In seconds, and kept for this one, on the TV tab."), gap=14))
         area.add(self.sub_row)
         self.sub_none = ui.hideable(ui.label("Switch the TV on, and here you can choose a subtitle file for what's on.", "dim", "small", wrap=True))
         area.add(self.sub_none)
