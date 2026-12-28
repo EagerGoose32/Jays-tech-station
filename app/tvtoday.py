@@ -160,7 +160,7 @@ def _get(page):
 GRIM = re.compile(r"\b(kill(s|ed|ing)?|dead|deaths?|die[sd]?|dying|injur\w+|wounded|murder\w*|massacre\w*|shooting|stabb\w+|bomb\w*|attack\w*|crash\w*|rape\w*|abus\w+|suicide|execut(es|ed|ions?)|victims?|missing)\b", re.I)
 SAD = ("Disasters and accidents", "Law and crime", "Armed conflicts and attacks")
 
-# Americans on the ground in Iran. Not plans, threats, or ships on their way there, and airstrikes aren't on the ground.
+# Americans in Iran: on the ground, or bombing it. Not plans, threats, or ships on their way there.
 _US = r"(U\.?S\.?|United States|American)('s)?"
 _UNIT = rf"({_US}( [\w-]+){{0,3}} (troops|soldiers|(ground|special|special operations) forces|marines|paratroopers|commandos|rangers|special operators|infantry)|(U\.?S\.? )?(marines|navy seals|seal team \w+|delta force|green berets|army rangers|(82nd|101st) airborne)|(troops|soldiers|marines) from the {_US})"
 _DOES = r"(land(s|ed|ing)?|raid(s|ed|ing)?|storm(s|ed|ing)?|seiz(e|es|ed|ing)|captur(e|es|ed|ing)|enter(s|ed|ing)?|cross(es|ed|ing)?|invad(e|es|ed|ing)|secur(e|es|ed|ing)|recover(s|ed|ing)?|rescu(e|es|ed|ing)|clash(es|ed|ing)?|fight(s|ing)?|fought|kill(s|ed)?|wound(s|ed)?|withdr(aw|aws|ew|awing)|advanc(e|es|ed|ing)|parachut\w+|launch(es|ed)?|carr(y|ies|ied) out|conduct(s|ed)?|are on the ground|occup(y|ies|ied)|take control|took control|deployed (in|inside|into|to|on))"
@@ -170,12 +170,17 @@ _FEET = r"\b(land(s|ed)?|raid\w*|storm(s|ed|ing)?|seiz(e|es|ed|ing)|enter(s|ed|i
 _MAYBE = r"\b(could|may|might|would|will|plan(s|ned|ning)?|considers?|considering|weigh(s|ing)|threat\w*|warn(s|ed|ing)?|rul(es|ed|ing) out|no (ground )?troops|if|prepar\w+|propos\w+|calls? for|urg(e|es|ed|ing)|den(y|ies|ied)|oppos\w+|against (a|any|sending)|demand\w*|options?|to (invade|send|deploy)|intelligence that)\b"
 
 
+def _parts(text):
+    """Its sentences."""
+    return re.split(r"(?<!\bU\.S\.)(?<!\bNo\.)(?<=[.;])\s+(?=[A-Z])", text)
+
+
 def on_the_ground(s):
     """Is this about American troops, doing something on the ground in Iran?"""
     where = " / ".join(s.up)
     if "Iran" not in s.text + where:
         return False
-    for part in re.split(r"(?<!\bU\.S)(?<!\bNo)(?<=[.;])\s+(?=[A-Z])", s.text):
+    for part in _parts(s.text):
         if re.search(_MAYBE, part, re.I) or re.search(_AIR, part, re.I) and not re.search(_FEET, part, re.I):
             continue
         there = re.search(_THERE, part) or re.search(r"(operation|raid|invasion|landing|battle|offensive|incursion|assault)s?( \w+)? (in|on|of) (Iran\b|Kharg|Qeshm)", where, re.I)
@@ -185,9 +190,33 @@ def on_the_ground(s):
     return False
 
 
+_ROLE = r"(?i:military|army|navy|air force|marine corps|forces|warplanes|jets|bombers|fighter jets|aircraft|drones?|warships?|central command|centcom|armed forces)"
+_WHO = rf"({_US}( {_ROLE})*|CENTCOM|Pentagon)( \([^)]*\))?( B-?(2|52|1) [\w ]*bombers)?( and (Israel|Israeli)( {_ROLE})?)?"
+_SAYS = rf"( (says?|said|announces?|announced|confirms?|confirmed|reports?|claims?|states?|on X|that|its?|they|their|the|{_US}|{_ROLE}|has|have|had|also|again|jointly|\w+ly))*"
+_HITS = r"((carr(y|ies|ied) out|conduct(s|ed)?|launch(es|ed)?|begin(s)?|began|complet(e|es|ed)|start(s|ed)?|resum(e|es|ed)|continu(e|es|ed)|perform(s|ed)?|expand(s|ed)?)( [\"\w,'’-]+){0,6} (air ?strikes?|strikes?|bombings?|bombing campaign|attacks?|raids?|sorties)|bomb(s|ed)?|strikes?|struck|attack(s|ed)?|hit(s)?|target(s|ed)?|destroy(s|ed)?|airstrikes?)"
+_PLACES = r"(Iran(?!ian|[–-]backed| war| conflict)|Iranian (military|nuclear|missile|naval|air|oil|coastal|radar|drone|government|soil|territory|targets?|sites?|bases?|ports?|cit(y|ies)|positions?|facilit(y|ies)|infrastructure|islands?)|Tehran|Kharg|Qeshm|Bandar Abbas|Chabahar|Bushehr|Isfahan|Natanz|Fordow|Abadan|Ahvaz|Shiraz|Tabriz|Kermanshah|Khuzestan|IRGC|Islamic Revolutionary Guard)"
+
+
+_OVER = r"\b(no( \S+){0,3} (air ?)?strikes|not (conduct\w*|strik\w+)|halt(s|ed|ing)?|paus(e|es|ed|ing)|cancel\w*|call(s|ed)? off|suspend\w*|stop(s|ped)?|funeral|fears?|marches|protest\w*|potential|first day of|initial|early stages)\b"
+
+
+def bombing(s):
+    """Is this about Americans bombing Iran?"""
+    if "Iran" not in s.text + " / ".join(s.up):
+        return False
+    does = rf"\b{_WHO}{_SAYS} {_HITS}\b[^.;]*\b{_PLACES}"
+    did = rf"\b{_US}([ –-]Israeli)?( military)? (\"self-defense\" )?(missile |air|air |drone |bunker buster )?(strikes?|bombings?|raids?)\b[^.;]*\b{_PLACES}"
+    by = rf"\b{_PLACES}\b[^.;]*\b(hit|struck|damag\w+|destroyed|killed|bombed|sustains[^.;]*) [^.;]*\b(Israeli( and |[ –-]))?{_US}([ –-]Israeli)? (military )?(air ?)?(strikes?|missiles?)"
+    return any(re.search(does, x) or re.search(did, x) or re.search(by, x) for x in _parts(re.sub(r"\s*\([A-Z][^)]*\)", "", s.text)) if not re.search(_MAYBE, x, re.I) and not re.search(_OVER, x, re.I))
+
+
+def in_iran(s):
+    return on_the_ground(s) or bombing(s)
+
+
 # The exact right thing for exactly that news: (its name, is it that?, the show, season, episode, the episode's title, when)
 MOMENTS = (
-    ("Iran", on_the_ground, "The Sopranos", 6, 19, "The Second Coming", 21),  # A.J. saw it coming
+    ("Iran", in_iran, "The Sopranos", 6, 19, "The Second Coming", 21),  # A.J. saw it coming
 )
 
 # Other news there's something for: (its name, words in the news, words in a title or description, titles that go with it, is it fine if people died? Only where all of it is serious)

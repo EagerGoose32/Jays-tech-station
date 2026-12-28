@@ -117,6 +117,16 @@ class Today(V.Home):
                      "Two American troops are killed in Jordan by an Iranian missile.", "The death toll of American soldiers killed in the Iran war rises to 14."):
             self.assertFalse(tvtoday.on_the_ground(story(text)), text)
 
+    def test_bombs_too(self):
+        for text in ("The U.S. CENTCOM launches strikes against Iran for a seventh consecutive night. (The Guardian)", "U.S. and Israeli warplanes strike Iranian military targets on Kharg Island.",
+                     "The United States Central Command says its forces have conducted airstrikes on Iran.", 'The U.S. Central Command announces that it launched "self-defense" airstrikes in southern Iran.',
+                     "The Pasteur Institute of Iran sustains heavy damage in Israeli–U.S. strikes.", "Explosions were heard amidst a new wave of U.S. strikes, including Bandar Abbas."):
+            self.assertTrue(tvtoday.in_iran(story(text)), text)
+        for text in ("The United States halts strikes against Iran.", "Iran reports no U.S. military strikes against Iran.", "Iranian drones strike the U.S. embassy in Kuwait City.", "Israel carries out airstrikes on Tehran.",
+                     "President Trump cancels a round of strikes on Iran.", "Trump says the U.S. will strike Iran if talks fail.", "Iran carries out strikes against United States bases in Bahrain.",
+                     "Protesters oppose the U.S. strikes in Iran, and call for peace."):
+            self.assertFalse(tvtoday.in_iran(story(text)), text)
+
     def test_no_jokes_about_the_dead(self):
         lib, t = library(), dt.datetime(2026, 12, 29, 16).timestamp()
         x = self.quiet(lib, lib["shows"][4]["episodes"], t)
