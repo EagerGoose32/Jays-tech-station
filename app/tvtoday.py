@@ -338,6 +338,34 @@ TOPICS = (
 )
 
 
+PEOPLE = "people"
+TOPIC = "topic:"
+# What it picks by itself, and what that's called where you switch it on and off (the first word of TOPICS is how the guide says it)
+SAID = {"space": "Space", "aliens": "UFOs and aliens", "the election": "American elections", "artificial intelligence": "Artificial intelligence", "a strike": "Workers on strike", "weed": "Weed",
+        "the heat": "Heat waves", "the snow": "Snowstorms", "baseball": "Baseball", "soccer": "The soccer World Cup", "the Olympics": "The Olympics", "NASCAR": "NASCAR", "the pope": "The pope",
+        "the stock market": "The stock market", "video games": "Video games", "surveillance": "Surveillance", "nuclear weapons": "Nuclear weapons", "Iraq": "Iraq", "the cartels": "The Mexican cartels"}
+
+
+def by_itself():
+    """What it picks for without you saying so: ([(key, name)] of the news, [(key, name)] of the holidays)"""
+    return ([(PEOPLE, "Actors and directors")] + sorted(((TOPIC + t[0], SAID[t[0]]) for t in TOPICS), key=lambda x: x[1].casefold()),
+            [(DAY + n, n[:1].upper() + n[1:]) for n in DAY_NAMES])
+
+
+def wanted(key):
+    return key not in su.conf_get("tv_today_off", [])
+
+
+def want(key, on):
+    """One of those on or off. What's on TV today already stays."""
+    su.conf_set("tv_today_off", [k for k in su.conf_get("tv_today_off", []) if k != key] + [key] * (not on))
+    if on and key.startswith(DAY):  # (that can be today)
+        with _lock:
+            for d in _state()["days"].values():
+                d.pop("holidays", None)
+            _save()
+
+
 # ------------------------------------------------------------------ what you have that goes with it
 def _known_as(x, show):
     k = tvmine.key
@@ -446,7 +474,9 @@ def pick_holidays(day, units):
         if its.get("holidays"):
             return
         dice = random.Random(f"today|{day}")
-        for name, itself, words, titles, grown in holidays(dt.date.fromisoformat(day))[:2]:
+        for name, itself, words, titles, grown in [h for h in holidays(dt.date.fromisoformat(day)) if wanted(DAY + h[0])][:2]:
+            if any(why == f"For {name}" for why, _hour, *_yours in its.get("on", {}).values()):
+                continue  # (it has some already: you switched another one on)
             some = fitting(units, words, titles, grown)
             for hour in (20, 18, 22) if itself else (20,):
                 u = _choose(day, some, dice)
@@ -494,7 +524,7 @@ def pick_news(day, units, news, people):
             if sh:
                 shows.setdefault(sh["id"], []).append((x, sh))
         for n in news:
-            if n.part not in (FRONT, "Arts and culture"):
+            if n.part not in (FRONT, "Arts and culture") or not wanted(PEOPLE):
                 continue
             for who in n.links:
                 if count >= MOST or who not in people or _ago(day, s["used"].get(f"person:{who}")) < ONCE:
@@ -507,7 +537,7 @@ def pick_news(day, units, news, people):
         for name, said, words, titles, grim in TOPICS:
             if count >= MOST:
                 break
-            if _ago(day, s["used"].get(f"topic:{name}")) < RESTS or not any(
+            if not wanted(TOPIC + name) or _ago(day, s["used"].get(f"topic:{name}")) < RESTS or not any(
                     re.search(rf"(?<!\w)({said})(?!\w)", n.text, re.I) and (grim or not (GRIM.search(n.text) or n.part in SAD)) for n in news):
                 continue
             u = _choose(day, fitting(units, words, titles, grown=True), dice)
