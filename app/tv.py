@@ -663,6 +663,8 @@ def _put_on(lib, day, picked, start, end, t):
         while m + 1 < len(row) and row[m + 1][0] <= over and row[m][2:] not in picked:
             m += 1
         by = over - row[m][0]
+        if any(a + by >= end and tuple(what) in picked for a, _b, *what in row[m:]):  # late at night: it would push off something else that goes with today, and that one this one, every time we look
+            continue
         rest = []
         for a, b, *what in row[m:]:
             if a + by < end:

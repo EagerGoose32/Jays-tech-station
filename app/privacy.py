@@ -31,7 +31,7 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "subs": ("Missing subtitles for the TV", "Gestdown, which passes on what's on Addic7ed and SuperSubtitles",
              "The name, season and number of an episode that has no subtitles, and your subtitle language. Once for each: they're kept next to the video.",
              "tv_sub_get", False),
-    "news": ("The news, for what's on TV", "Wikipedia", "Nothing about you: three pages that are the same for everyone, every 2 hours. Which of your shows and movies go with it is worked out on this PC.",
+    "news": ("The news, for what's on TV", "Wikipedia", "Nothing about you: the news of the last 30 days and who's in it, the same questions for everyone, every 2 hours. Which of your shows and movies go with it is worked out on this PC.",
              "tv_news", False),
     "library": ("New movies and shows for Kodi", "The site your Kodi library uses, like TMDB or TVmaze",
                 "The names of new videos on your drive, so Kodi can get their description and poster. Kodi asks, not Tech Station: what's counted here is that "
