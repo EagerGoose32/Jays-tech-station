@@ -15,6 +15,9 @@ SAFE = 26                      # those sets cut off the edges, so nothing import
 MOST = 1280                    # no wider than this, however wide your screen is
 WIDE, SLIM = 1.62, 1.4         # how wide the set is for its height: with big speakers, and with thin ones
 BUG = (104, 54)                # the most room a channel's logo takes
+WALL, RIM = 0.30, 0.62         # how much of the picture's light the wall gets, and the plastic right next to the tube
+FADED = 4                      # the light has no sharp edges, so its shapes are drawn this many times smaller
+OUT = 0.24                     # of the time it takes to go off: the picture is a line then
 _noise = []
 
 
@@ -390,10 +393,10 @@ def _playing(cr, x, y, wide, on):
         cr.fill()
 
 
-def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None, on=None, more=None):
+def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None, on=None, more=None, kind=""):
     """The whole screen: channels down, half hours across. small(cr): draws the picture that's still on, w by 480. rows: [(number, name,
     [(from, to, title, a movie?, a reminder?, new?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when)
-    of that one. more: what it's about ("" if nobody knows), or None if there's nothing like that in your library. on: what's playing, see _playing(). keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
+    of that one. kind: what that channel has at that time of the day ("Sci-fi cartoons"). more: what it's about ("" if nobody knows), or None if there's nothing like that in your library. on: what's playing, see _playing(). keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
     edge, spots = SAFE if w == W else 14, []  # (a flat screen doesn't cut anything off)
     pic = 150 * w / H
     cr.set_source_rgb(0.02, 0.03, 0.13)
@@ -415,7 +418,7 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
     room = right - x - cr.text_extents(clock(now, twelve)).x_advance - 14
     if rows:  # which channel this is about
         font(cr, 15, SANS)
-        write(cr, x, 39, fit(cr, f"{rows[at][0]}  {rows[at][1]}", room), (0.6, 0.72, 1), shadow=0)
+        write(cr, x, 39, fit(cr, f"{rows[at][0]}  {kind or rows[at][1]}", room), (0.6, 0.72, 1), shadow=0)
     title, about, when = info
     font(cr, 22, SANS)
     y = 72
@@ -629,6 +632,124 @@ def power(cr, k, w=W):
     cr.fill()
 
 
+def going_off(cr, video, k, w=W, where=None):
+    """The picture (a surface of the whole screen) goes off, k from 0 to 1, where: (x, y, w, h) of the show, if that isn't all of it. It's squeezed into a line, that into a dot, and then the glass glows a bit longer."""
+    cr.set_source_rgb(0, 0, 0)
+    cr.paint()
+    flat, short = min(1, k / (OUT * 0.55)), max(0, min(1, (k / OUT - 0.55) / 0.45))
+    if k < OUT:
+        cr.save()
+        cr.translate(w / 2, H / 2)
+        cr.scale(max(0.006, (1 - short) ** 1.6), max(3 / H, (1 - flat) ** 1.8))
+        cr.translate(-w / 2, -H / 2)
+        cr.rectangle(*(where or (0, 0, w, H)))
+        cr.clip()
+        cr.save()
+        cr.scale(w / video.get_width(), H / video.get_height())
+        cr.set_source_surface(video, 0, 0)
+        cr.paint()
+        cr.restore()
+        cr.set_source_rgba(0.93, 0.96, 1, 0.75 * flat)
+        cr.paint()
+        cr.restore()
+    a = 0.13 * min(1, k / OUT) * (1 - k) ** 1.5
+    if a > 0.002:
+        glow = cairo.RadialGradient(w / 2, H / 2, 10, w / 2, H / 2, w * 0.6)
+        glow.add_color_stop_rgba(0, 0.7, 0.78, 0.85, a)
+        glow.add_color_stop_rgba(1, 0.7, 0.78, 0.85, a * 0.25)
+        cr.set_source(glow)
+        cr.paint()
+
+
+# ------------------------------------------------------------------ the light it gives
+def light_of(px, stride, w, h):
+    """The average color of the left and the right half of a picture, 0 to 1 each. px: its bytes, blue first. Looks at a few hundred spots."""
+    out = []
+    for a in (0, w // 2):
+        sums, many = [0, 0, 0], 0
+        for r in range(12):
+            at = int((r + 0.5) * h / 12) * stride + a * 4
+            row = px[at:at + w // 2 * 4]
+            for c in range(3):
+                sums[c] += sum(row[2 - c::40])
+            many += len(row[2::40])
+        out.append([v / many / 255 for v in sums])
+    return out
+
+
+def light_shapes(s):
+    """Where the light of each half goes: [left, right], for room(). Once per size."""
+    out, (x, y, w, h), (tx, ty, tw, th) = [], s.body, s.tube
+    for side in (0, 1):
+        m = cairo.ImageSurface(cairo.FORMAT_A8, math.ceil(s.w / FADED) + 1, math.ceil(s.h / FADED) + 1)
+        cr = cairo.Context(m)
+        cr.scale(1 / FADED, 1 / FADED)
+        cx = x + w * (0.78 if side else 0.22)
+        wall = cairo.RadialGradient(cx, y + h * 0.45, h * 0.15, cx, y + h * 0.45, h * 1.1)
+        for at, a in ((0, WALL), (0.5, WALL * 0.55), (1, 0)):
+            wall.add_color_stop_rgba(at, 0, 0, 0, a)
+        cr.set_source(wall)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_DEST_OUT)  # behind the set, not on it
+        cr.set_source_rgba(0, 0, 0, 1)
+        round_box(cr, x - 6, y - 4, w + 12, h + 8, h * 0.05)
+        cr.fill()
+        round_box(cr, *s.box, h * 0.01)
+        cr.fill()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        cr.save()
+        round_box(cr, x, y, w, h, h * 0.045)
+        cr.clip()
+        cr.push_group()                            # the plastic, most of all right next to the tube
+        many = 26
+        for i in range(many):
+            d = h * 0.30 * (1 - i / many) ** 1.7
+            cr.set_source_rgba(0, 0, 0, RIM / many * (0.6 + 0.8 * i / many))
+            round_box(cr, tx - d, ty - d, tw + 2 * d, th + 2 * d, h * 0.045 + d)
+            cr.fill()
+        fade = cairo.LinearGradient(tx, 0, tx + tw, 0)  # the left light turns into the right one
+        fade.add_color_stop_rgba(0, 0, 0, 0, 1 - side)
+        fade.add_color_stop_rgba(1, 0, 0, 0, side)
+        cr.pop_group_to_source()
+        cr.mask(fade)
+        cr.restore()
+        out.append(m)
+    return out
+
+
+def room(cr, shapes, lit):
+    """The light of the picture on the wall and the set. lit: [(r, g, b) of the left, and of the right]. Before the picture itself."""
+    cr.save()
+    cr.scale(FADED, FADED)
+    cr.set_operator(cairo.OPERATOR_ADD)
+    for color, m in zip(lit, shapes):
+        cr.set_source_rgb(*color)
+        p = cairo.SurfacePattern(m)
+        p.set_filter(cairo.FILTER_BILINEAR)
+        cr.mask(p)
+    cr.restore()
+
+
+def beside(cr, where, w, lit):
+    """A full screen with an old show: its light next to it, where it's black. where: (x, y, w, h) of the show."""
+    x, _y, wide, _h = where
+    if x < 8:
+        return
+    for color, a, z in ((lit[0], x, 0), (lit[1], x + wide, w)):
+        p = cairo.LinearGradient(a, 0, z, 0)
+        for at, k in ((0, 0.26), (0.35, 0.13), (1, 0.02)):
+            p.add_color_stop_rgb(at, *(v * k for v in color))
+        cr.set_source(p)
+        cr.rectangle(min(a, z), 0, abs(z - a), H)
+        cr.fill()
+
+
+def sleepy(cr, mins, w=W):
+    """The sleep timer is almost over. Small: you may be asleep."""
+    font(cr, 16)
+    write(cr, w - SAFE - 6, H - 40, f"SLEEP {mins}", (0.2, 0.7, 0.24), right=True)
+
+
 # ------------------------------------------------------------------ the set
 def round_box(cr, x, y, w, h, r):
     cr.new_sub_path()
@@ -640,8 +761,9 @@ def round_box(cr, x, y, w, h, r):
 class Shape:
     """Where everything is, in a room of w by h. bare: only the tube, for a full screen."""
 
-    def __init__(self, w, h, bare=False):
-        self.w, self.h, self.bare = w, h, bare
+    def __init__(self, w, h, bare=False, lit=False):
+        """lit: the picture lights the room."""
+        self.w, self.h, self.bare, self.lit = w, h, bare, lit
         self.keys = {}  # {what it does: (x, y, w, h)}
         if bare:
             wide = wide_for(w, h) / H  # all of it, unless your screen has a very odd shape
@@ -689,7 +811,7 @@ def draw_set(cr, s):
     cr.paint()
     x, y, w, h = s.body
     glow = cairo.RadialGradient(x + w / 2, y + h * 0.5, h * 0.2, x + w / 2, y + h * 0.5, w * 0.78)
-    for at, a in ((0, 0.42), (0.55, 0.22), (1, 0)):
+    for at, a in ((0, 0.42), (0.55, 0.22), (1, 0)) if not s.lit else ((0, 0.24), (0.55, 0.12), (1, 0)):  # (a lamp in the corner. Less of it if the TV gives light)
         glow.add_color_stop_rgba(at, 0.62, 0.12, 0.13, a)
     cr.set_source(glow)
     cr.paint()

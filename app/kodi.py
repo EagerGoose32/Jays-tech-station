@@ -121,7 +121,7 @@ def _seconds(text):
 
 
 def _networks(text):
-    """Who aired it, the way Kodi writes it. Only shows: for a movie Kodi has the film studios there."""
+    """Who aired it, the way Kodi writes it. For a movie: the film studios."""
     return [n for n in dict.fromkeys(" ".join(n.split()) for n in (text or "").split(" / ")) if n]
 
 
@@ -133,10 +133,18 @@ FACTS = """strPath || strFileName AS file, playCount, lastPlayed, dateAdded, res
     (SELECT MAX(iVideoDuration) FROM streamdetails s WHERE s.idFile = v.idFile) AS real"""
 
 
+def _if_there(c, view, **columns):
+    """For a SELECT: these columns of Kodi's by a name of ours, or NULL where this Kodi doesn't have them."""
+    have = {r[1] for r in c.execute(f"PRAGMA table_info({view})")}
+    return ", ".join(f"{col if col in have else 'NULL'} AS {name}" for name, col in columns.items())
+
+
 def _movies(c):
     out = []
-    for r in c.execute(f"SELECT idMovie AS id, c00 AS title, c01 AS plot, premiered, uniqueid_value AS uid, uniqueid_type AS kind, c14 AS genre, c11 AS told, {FACTS} FROM movie_view v"):
+    more = _if_there(c, "movie_view", rated="c12", studio="c18", fans="rating")
+    for r in c.execute(f"SELECT idMovie AS id, c00 AS title, c01 AS plot, premiered, uniqueid_value AS uid, uniqueid_type AS kind, c14 AS genre, c11 AS told, {more}, {FACTS} FROM movie_view v"):
         t = _title(r, "movie")
+        t["rated"], t["networks"], t["fans"] = r["rated"] or "", _networks(r["studio"]), r["fans"] or 0  # (its studios)
         t["year"], t["extra"] = (r["premiered"] or "")[:4], bool(EXTRA.search(t["file"]))
         t["genres"] = _genres(r["genre"])
         t["same"] = (r["kind"], r["uid"]) if r["uid"] else (sort_name(t["title"]), t["year"])
@@ -174,11 +182,12 @@ def _shows(c):
         e.update(show=r["idShow"], season=r["season"] or 0, episode=r["episode"] or 0)
         episodes.setdefault(r["idShow"], []).append(e)
     out = []
-    for r in c.execute("SELECT idShow AS id, c00 AS title, c01 AS plot, c08 AS genre, c14 AS studio FROM tvshow_view"):
+    more = _if_there(c, "tvshow_view", rated="c13", since="c05", fans="rating")
+    for r in c.execute(f"SELECT idShow AS id, c00 AS title, c01 AS plot, c08 AS genre, c14 AS studio, {more} FROM tvshow_view"):
         mine = sorted(episodes.get(r["id"], []), key=lambda e: (e["season"], e["episode"], e["id"]))
         if mine:
             out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "about": " ".join((r["plot"] or "").split()),
-                        "genres": _genres(r["genre"]), "networks": _networks(r["studio"]), "episodes": mine, "next": up_next(mine),
+                        "genres": _genres(r["genre"]), "networks": _networks(r["studio"]), "rated": r["rated"] or "", "year": (r["since"] or "")[:4], "fans": r["fans"] or 0, "episodes": mine, "next": up_next(mine),
                         "last": max(e["last"] for e in mine), "added": max(e["added"] for e in mine)})
     return out
 

@@ -175,6 +175,8 @@ class SettingsPage(ui.Page):
                                     "if you have a Kodi library."), False, False, 0)
         x.pack_start(ui.setting_row("TV setup", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv")).run()), "Which channels there "
                                     "are, also by network or for one show, and which language it speaks. Also in the TV's own menu."), False, False, 0)
+        x.pack_start(ui.setting_row("TV channels of your own", ui.button("Make one…", lambda: TvSetup(self.app.win, self.app.page("tv"), make=True).run()), "Old horror, short "
+                                    "cartoons, whatever you like: by genre, year, length and more, and by variables you make up yourself, like a mood."), False, False, 0)
         self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
         x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
                                     "of."), False, False, 0)

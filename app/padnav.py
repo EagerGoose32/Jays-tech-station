@@ -729,7 +729,7 @@ class Nav:
     def _tv(self):
         """The TV, if it's on and in front of you."""
         page = getattr(self.win, "pages", {}).get("tv") if self.win else None
-        there = page is not None and getattr(page, "on", False) and page.visible and self.front() is self.win and not self.picker and not self.held
+        there = page is not None and (getattr(page, "on", False) or getattr(page, "night", False)) and page.visible and self.front() is self.win and not self.picker and not self.held
         return page if there and self.win.view.get_visible_child_name() == "pages" else None
 
     def _for_tv(self, key):

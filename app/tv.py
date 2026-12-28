@@ -15,15 +15,28 @@ from xml.sax.saxutils import escape
 import kodi
 import mpvlib
 import sysutil as su
+import tvmine
 
 MORNING = 5                       # a TV day starts at this hour, so nothing changes while you watch at night
 CARTOON, FUNNY, SCARY = {"animation", "anime", "cartoon"}, {"comedy", "sitcom"}, {"horror", "thriller", "mystery"}
 HEAVY = {"drama", "crime"}
-OURS = 2                          # one more whenever there's another channel by itself, so it's there today already
+OURS = 3                          # one more whenever there's another channel by itself, so it's there today already
 FEW_SHOWS, FEW_MOVIES = 2, 6      # fewer than this is no channel
 A_LOT, ALL_DAY = 40, 3            # a show with this many episodes can have a channel of its own. The biggest ones, no more than this many
 NET, SHOW = range(20, 40), range(40, 100)  # the numbers for channels you add yourself
 LONG = 35 * 60                    # longer than this and a show gets one episode at a time, else two
+# A part of the day has the same kind of thing on every day: the same genre and the same style. These are the hours they start. Movies need longer ones
+PARTS, MOVIE_PARTS = (5, 8, 10, 12, 14, 16, 18, 20, 22, 0, 2), (5, 8, 12, 16, 20, 0)
+LANDS = 45 * 60                   # the last movie of a part is one that ends this close to the next, if there is one
+LATE_FOR = (11 * 60, 40 * 60)     # what starts so shortly before the next part (episodes, movies) is of that one already
+MINDS = 4                         # so many days the channels remember where their shows were
+CHOICE = 8                        # out of so many that have waited the longest
+# What a title is most of all, in this order, what to call it, and how late it belongs: 0 for the morning, 4 for the night
+GENRES = (("horror", "Horror", 4), ("mystery", "Mystery", 3), ("thriller", "Thriller", 3), ("crime", "Crime", 3), ("science fiction", "Sci-fi", 2), ("fantasy", "Fantasy", 2),
+          ("war", "War", 2), ("western", "Western", 1), ("action", "Action", 2), ("adventure", "Adventure", 1), ("romance", "Romance", 2), ("documentary", "Documentary", 1),
+          ("music", "Music", 1), ("history", "History", 1), ("family", "Family", 0), ("comedy", "Comedy", 2), ("drama", "Drama", 3))
+ALIKE = {"sci-fi": ("science fiction",), "sci-fi & fantasy": ("science fiction", "fantasy"), "action & adventure": ("action", "adventure"), "war & politics": ("war",),
+         "suspense": ("thriller",), "sitcom": ("comedy",), "musical": ("music",), "children": ("family",), "kids": ("family",)}
 GUESS = {"episode": 25 * 60, "movie": 100 * 60}  # how long it is, if nobody knows
 SHORTEST = 60
 FIRST_IN_LINE = 3                 # so many new titles get on a channel today. The rest take their turn like everything else
@@ -80,11 +93,11 @@ def _networks(shows):
 
 
 def picks():
-    """What you chose in TV setup. off: numbers of our own channels, and shows that don't get one by themselves. nets, shows: the ones you added.
+    """What you chose in TV setup. made: the channels you made yourself (tvmine.py). off: numbers of our own channels, and shows that don't get one by themselves. nets, shows: the ones you added.
     numbers: {"net:hbo": 20}, also of what's off again, so it comes back where it was. places: {"13": 5}, the ones you moved. They only trade places
     with each other, so two are never on the same number, also when one is off for a while."""
     mine = su.conf_get("tv_channels") or {}
-    return {"off": mine.get("off", []), "nets": mine.get("nets", []), "shows": mine.get("shows", []), "numbers": mine.get("numbers", {}),
+    return {"made": mine.get("made", []), "off": mine.get("off", []), "nets": mine.get("nets", []), "shows": mine.get("shows", []), "numbers": mine.get("numbers", {}),
             "places": mine.get("places", {})}
 
 
@@ -122,14 +135,24 @@ def channels(lib):
         by_name.setdefault(key(x[0]["title"]), (x[0]["title"], []))[1].append(x)
     for kind, some, there in (("net", mine["nets"], nets), ("show", mine["shows"], by_name)):
         out += [(mine["numbers"][f"{kind}:{k}"], *there[k]) for k in some if k in there and f"{kind}:{k}" in mine["numbers"]]
+    movies = [m for m in lib["movies"] if plain(m) and not shock(m)]
+    for ch in mine["made"]:
+        its_shows, its_movies = tvmine.members(ch["rules"], shows, movies)
+        if its_shows or its_movies:
+            out.append((ch["id"], ch["name"], its_shows + its_movies))
     return sorted(out, key=lambda c: c[0])
+
+
+def try_out(lib, rules):
+    """What a channel with these rules would have on: ([(show, its episodes)], [movies])"""
+    return tvmine.members(rules, _playable(lib), [m for m in lib["movies"] if plain(m) and not shock(m)])
 
 
 def choices(lib):
     """For TV setup: {"own", "net", "show": [(key, name, what's in it, the number you see or None if it's off)]}"""
     mine, shows = picks(), _playable(lib)
     own, big = _own(shows, lib)
-    on = {(("net:" if n in NET else "show:") + key(name)): place(n, mine) for n, name, _some in channels(lib) if n > 9}
+    on = {(("net:" if n in NET else "show:") + key(name)): place(n, mine) for n, name, _some in channels(lib) if n > 9 and n not in tvmine.NUMBERS}
     nets = sorted(_networks(shows).items(), key=lambda x: (-len(x[1][1]), x[0]))
     names = {}
     for s, eps in shows:
@@ -213,78 +236,321 @@ def day_of(t):
     return d.isoformat(), start, end
 
 
-def _shows(some, long, dice):
-    """Shows take turns, each going on where it was. Never ends."""
-    at = {s["id"]: dice.randrange(len(eps)) for s, eps in some}
-    last = None
-    while True:
-        turn = dice.sample(some, len(some))
-        if len(turn) > 1 and turn[0][0]["id"] == last:
-            turn.append(turn.pop(0))
-        for s, eps in turn:
-            last = s["id"]
-            for _ in range(1 if long["episode", eps[at[last]]["id"]] > LONG else 2):
-                yield eps[at[last]]
-                at[last] = (at[last] + 1) % len(eps)
+def _genres_of(t):
+    """The genres that say something, without how it's made (animation)."""
+    return {x for g in t["genres"] if g for x in ALIKE.get(g, (g,))} - tvmine.CARTOON
 
 
-def _movies(some, _long, dice):
-    while True:
-        yield from dice.sample(some, len(some))
+def _style(unit):
+    """(is it a movie?, a cartoon?, for whom). Kids' shows and those for grown-ups don't mix."""
+    t = unit if isinstance(unit, dict) else unit[0]
+    who = tvmine.who(t.get("rated")) if t["kind"] == "show" else ""
+    return t["kind"] == "movie", bool(t["genres"] & tvmine.CARTOON), who if who in ("Kids", "Grown-ups") else ""
 
 
-def plan(lib, name, start, end):
-    """A whole day: {number: [channel name, [[start, end, kind, id]...]]}"""
-    long, out = lengths(lib), {}
-    for n, title, some in channels(lib):
-        t, row = start, []
-        for x in (_movies if n in (8, 9) else _shows)(some, long, random.Random(f"{name}|{n}")):
-            row.append([t, t + long[x["kind"], x["id"]], x["kind"], x["id"]])
-            t = row[-1][1]
-            if t >= end:
-                break
-        out[n] = [title, row]
+def _id(unit):
+    return ("movie", unit["id"]) if isinstance(unit, dict) else ("show", unit[0]["id"])
+
+
+def kinds(some):
+    """What a part of the day can be: {(genre, *style): the shows or movies of that genre and that style}. Something with more genres is in more
+    of them. It takes a few movies, or two shows, or one that would have no place otherwise. What's left without a genre is together, by its style."""
+    out = {}
+    for unit in some:
+        for g in _genres_of(unit if isinstance(unit, dict) else unit[0]):
+            out.setdefault((g, *_style(unit)), []).append(unit)
+    more = {_id(u) for k, x in out.items() if not k[1] and len(x) > 1 for u in x}  # (shows that have company somewhere)
+    out = {k: x for k, x in out.items() if (len(x) >= FEW_MOVIES if k[1] else len(x) > 1 or _id(x[0]) not in more)}
+    there = {_id(u) for x in out.values() for u in x}
+    for unit in some:
+        if _id(unit) not in there:
+            out.setdefault(("", *_style(unit)), []).append(unit)
     return out
+
+
+def kind_name(k):
+    """'Sci-fi cartoons', 'Horror movies', 'Cartoons for kids'"""
+    g, movie, cartoon, who = k
+    genre = next((name for x, name, _late in GENRES if x == g), g.capitalize())
+    what = "cartoon movies" if movie and cartoon else "movies" if movie else "cartoons" if cartoon else "shows"
+    return (f"{genre} {what}" if genre else what.capitalize()) + {"Kids": " for kids", "Grown-ups": " for grown-ups"}.get(who, "")
+
+
+def _late(k):
+    return {"Kids": -4, "Grown-ups": 2}.get(k[3], 0) + next((late for x, _name, late in GENRES if x == k[0]), 1.5) - k[2] * 0.5
+
+
+def _habit(title, groups, parts, was=()):
+    """Which kind is on in which part of the day, for a channel: [kind], the first at 5 AM. If there are more kinds than parts, it's twice as long, and the
+    second half is for the weekend. It's worked out once and then stays (was), as long as there is any. Everything gets its turn if it can, and scary things come late."""
+    size = lambda k: (len(groups[k]), k)  # noqa: E731
+    old = [k if (k := tuple(x)) in groups else None for x in was]
+    if len(old) in (parts, 2 * parts) and None not in old:
+        return old
+    todo, picked = {_id(u) for x in groups.values() for u in x}, []
+    while todo and len(picked) < 2 * parts:  # the one with the most that wasn't on yet
+        best = max(groups, key=lambda k: (len(todo & {_id(u) for u in groups[k]}), size(k)))
+        picked.append(best)
+        todo -= {_id(u) for u in groups[best]}
+    many = parts if len(picked) <= parts else 2 * parts
+    dice, more = random.Random(f"habit|{title}"), sorted(groups, key=size, reverse=True)[:max(3, len(picked))]
+    while len(picked) < many:  # and the big ones more often
+        picked += dice.sample(more, len(more))[:many - len(picked)]
+    dice.shuffle(picked)
+    new = []
+    for half in range(0, many, parts):
+        some = sorted(picked[half:half + parts], key=_late)
+        for i in range(1, parts):  # not the same kind twice in a row, if it can be helped
+            j = next((j for j in range(i, parts) if some[j] != some[i - 1]), None)
+            if j is not None:
+                some.insert(i, some.pop(j))
+        new += some
+    if len(old) == many:           # (a kind is gone: only its parts change)
+        new = [k or n for k, n in zip(old, new)]
+    return new
+
+
+def _parts(start, end, hours):
+    """When each part of that day starts, and then its end."""
+    day = dt.datetime.fromtimestamp(start).date()
+    return [dt.datetime.combine(day + dt.timedelta(days=h < MORNING), dt.time(h)).timestamp() for h in hours] + [end]
+
+
+class _Line:
+    """Hands out what comes next on one channel. mind: {"at": {show: its next episode}, "aired": [movies, the last one at the end], "habit": [...]}, what
+    it still knows of the day before. Shows go on where they were, and the movie that has waited the longest comes first."""
+
+    def __init__(self, title, some, mind, long, dice, busy, order=""):
+        self.long, self.dice, self.busy, self.order = long, dice, busy, order
+        self.at = {int(k): i for k, i in mind.get("at", {}).items()}
+        self.aired, self.title, self.was = list(mind.get("aired", [])), title, mind.get("habit", [])
+        self.all, self.turn, self.last, self.twice = some, [], None, 0
+        self.place = {}  # {show: which of its episodes is next}
+        for u in some:
+            if not isinstance(u, dict):
+                its, i = u[1], self.at.get(u[0]["id"])
+                self.place[u[0]["id"]] = next((k for k, e in enumerate(its) if e["id"] == i), None)
+                if self.place[u[0]["id"]] is None:
+                    self.place[u[0]["id"]] = 0 if order == "order" else dice.randrange(len(its))
+        if order == "order":
+            self.row = [x for u in some for x in ([u] if isinstance(u, dict) else u[1])]
+            i = mind.get("next")
+            self.next = next((k for k, x in enumerate(self.row) if [x["kind"], x["id"]] == i), 0)
+
+    def _free(self, x, t):
+        """Not on another channel at that moment."""
+        k = x["kind"], x["id"]
+        return not any(a < t + self.long[k] and t < b for a, b in self.busy.get(k, ()))
+
+    def give(self, units, t, edge):
+        """What's on at t, out of these. edge: when the next part of the day starts."""
+        if self.order == "order":
+            x = self.row[self.next]
+            self.next = (self.next + 1) % len(self.row)
+            return x
+        movies = [u for u in units if isinstance(u, dict)]
+        shows = [u for u in units if not isinstance(u, dict)]
+        if movies and (not shows or self.dice.random() < len(movies) / len(units)):
+            return self._movie(movies, t, edge)
+        return self._episode(shows, t)
+
+    def _movie(self, some, t, edge):
+        old = {i: k for k, i in enumerate(self.aired)}
+        some = sorted(self.dice.sample(some, len(some)), key=lambda m: old.get(m["id"], -1))
+        some = [m for m in some if self._free(m, t)] or some
+        never = [m for m in some if m["id"] not in old]
+        good = [(off, k, m) for k, m in enumerate((never or some[:max(1, len(some) // 2)])[:CHOICE]) if (off := abs(t + self.long["movie", m["id"]] - edge)) <= LANDS]
+        m = min(good)[2] if good else some[0]
+        self.aired = [i for i in self.aired if i != m["id"]] + [m["id"]]
+        self.last = None
+        return m
+
+    def _episode(self, some, t):
+        ids = {u[0]["id"]: u for u in some}
+        next_ = lambda u: u[1][self.place[u[0]["id"]]]  # noqa: E731
+        u = ids.get(self.last) if self.twice else None  # two short ones in a row, like they did
+        self.twice = 0
+        if u is None or not self._free(next_(u), t):
+            self.turn = [i for i in self.turn if i in ids]
+            if not self.turn:
+                self.turn = self.dice.sample(sorted(ids), len(ids))
+                if len(ids) > 1 and self.turn[0] == self.last:
+                    self.turn.append(self.turn.pop(0))
+            i = next((i for i in self.turn if self._free(next_(ids[i]), t)), self.turn[0])
+            self.turn.remove(i)
+            u = ids[i]
+            self.twice = self.long["episode", next_(u)["id"]] <= LONG
+        i, e = u[0]["id"], next_(u)
+        self.last, self.place[i] = i, (self.place[i] + 1) % len(u[1])
+        self.at[i] = u[1][self.place[i]]["id"]
+        return e
+
+    def day(self, start, end):
+        """([[from, to, kind, id]], [[from, what kind of things]]) of a whole day."""
+        only_movies = all(isinstance(u, dict) for u in self.all)
+        groups = {} if self.order else kinds(self.all)
+        if len(self.all) == 1 or len(groups) < 2:
+            groups = {}
+        edges = _parts(start, end, MOVIE_PARTS if only_movies else PARTS) if groups else [start, end]
+        parts = len(edges) - 1
+        self.was = habit = _habit(self.title, groups, parts, self.was) if groups else []
+        if len(habit) > parts:
+            habit = habit[parts:] if dt.datetime.fromtimestamp(start).weekday() > 4 else habit[:parts]
+        t, row, k = start, [], 0
+        names = [[a, kind_name(h)] for a, h in zip(edges, habit)]
+        while t < end:
+            x = self.give(groups[habit[k]] if groups else self.all, t, edges[k + 1])
+            row.append([t, t + self.long[x["kind"], x["id"]], x["kind"], x["id"]])
+            t = row[-1][1]
+            while k + 1 < len(edges) - 1 and t + LATE_FOR[only_movies] >= edges[k + 1]:
+                k += 1
+        return row, names
+
+    def mind(self):
+        out = {"at": {str(k): i for k, i in self.at.items()}, "aired": self.aired, "habit": [list(k) for k in self.was]}
+        if self.order == "order":
+            out["next"] = [self.row[self.next]["kind"], self.row[self.next]["id"]]
+        return out
+
+
+def plan(lib, name, start, end, minds=None, kept=None, told=None):
+    """A whole day: {number: [channel name, [[start, end, kind, id]...]]}. minds: {"4": what that channel remembers of the day before}. kept: channels
+    that are planned already, so the same thing isn't on in two places at once. told: a dict for ("minds", "parts") of this day, if you want them."""
+    long, out, busy, kept = lengths(lib), {}, {}, kept or {}
+    made = {ch["id"]: ch for ch in picks()["made"]}
+
+    def note(row):
+        for a, b, kind, i in row:
+            busy.setdefault((kind, i), []).append((a, b))
+    for _title, row in kept.values():
+        note(row)
+    some = [c for c in channels(lib) if not (c[0] in kept and kept[c[0]][0] == c[1])]
+    for n, title, its in sorted(some, key=lambda c: (len(c[2]), c[0])):  # (who has the least to choose from goes first)
+        mind = (minds or {}).get(str(n), {})
+        line = _Line(title, its, mind if mind.get("title") == title else {}, long, random.Random(f"{name}|{n}"), busy, made.get(n, {}).get("order", ""))
+        row, parts = line.day(start, end)
+        note(row)
+        out[n] = [title, row]
+        if told is not None:
+            told.setdefault("minds", {})[str(n)] = {"title": title, **line.mind()}
+            told.setdefault("parts", {})[str(n)] = parts
+    return dict(sorted(out.items()))
 
 
 def _folder():
     return os.path.join(su.HOME, ".cache/jays-tech-station/tv-guide")
 
 
+def _mind_file():
+    return os.path.join(su.HOME, ".cache/jays-tech-station/tv-mind.json")
+
+
+def _mind():
+    """What the channels remember of the last few days: {day: {number: see _Line.mind()}}"""
+    try:
+        with open(_mind_file()) as f:
+            all_ = json.load(f)
+        return all_ if isinstance(all_, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember(name, minds):
+    """So tomorrow goes on where this day ends."""
+    try:
+        all_ = _mind()
+        all_[name] = {**all_.get(name, {}), **minds}
+        os.makedirs(os.path.dirname(_mind_file()), exist_ok=True)
+        with open(_mind_file() + ".new", "w") as f:
+            json.dump(dict(sorted(all_.items())[-MINDS:]), f)
+        os.replace(_mind_file() + ".new", _mind_file())
+    except OSError as e:
+        print("tv guide:", e)
+
+
+def _mine():
+    """What you chose, as far as it changes what's on."""
+    mine = {k: v for k, v in picks().items() if k not in ("numbers", "places", "made")}
+    return {"ours": OURS, **mine, "made": {str(ch["id"]): tvmine.print_of(ch) for ch in picks()["made"]}}
+
+
+def _made(lib, name, start, end, kept):
+    """What isn't in that day yet: ({number: [name, what's on]}, {number: what kind of things when})"""
+    told, all_ = {}, _mind()
+    before = max((d for d in all_ if d < name), default=None)
+    new = plan(lib, name, start, end, all_.get(before, {}), kept, told)
+    if new:
+        _remember(name, told["minds"])
+    return new, told.get("parts", {})
+
+
 def _day(lib, t):
     """The plan of that day. Kept once it's made: a new movie, or an episode that turns out longer, would change all that comes after. Other
     channels in TV setup only change those."""
     name, start, end = day_of(t)
-    mine, was = {"ours": OURS, **{k: v for k, v in picks().items() if k not in ("numbers", "places")}}, {}
+    mine, was, parts, gone = _mine(), {}, {}, {}
     path = os.path.join(_folder(), name + ".json")
     try:
         with open(path) as f:
             told = json.load(f)
-            picked = told.pop("picks", None)
+            picked, parts, gone = told.pop("picks", None), told.pop("parts", {}), told.pop("gone", {})
             kept = {int(n): (title, [(float(a), float(b), k, int(i)) for a, b, k, i in row]) for n, (title, row) in told.items()}
+        _kinds[name] = parts
         off = {(x["kind"], x["id"]) for x in lib["movies"] + [e for s in lib["shows"] for e in s["episodes"]] if shock(x)}
         if kept and not any((k, i) in off for _title, row in kept.values() for _a, _b, k, i in row):  # (made before you put it in that folder)
             if picked == mine:
                 return kept
-            was = kept
+            if picked and picked.get("ours") != OURS:  # by a version that did it another way: today is made again, once
+                raise ValueError
+            old = (picked or {}).get("made", {})
+            was = {n: x for n, x in kept.items() if str(n) not in mine["made"] or old.get(str(n)) == mine["made"][str(n)]}
+            for n, (made, title, row) in gone.items():  # one you switched off and on again has the day it had
+                if made == mine["made"].get(n) and not any((k, i) in off for _a, _b, k, i in row):
+                    was.setdefault(int(n), (title, [tuple(x) for x in row]))
+            gone = {**gone, **{str(n): [old.get(str(n)), *x] for n, x in kept.items()}}
         elif not kept and picked == mine and not channels(lib):  # (you switched them all off)
             return kept
     except (OSError, ValueError, TypeError, AttributeError):
         pass
-    new = plan(lib, name, start, end)
-    new.update({n: was[n] for n in new if n in was and was[n][0] == new[n][0]})
-    _keep(path, mine, new, t)
+    there = {n: title for n, title, _some in channels(lib)}
+    was = {n: x for n, x in was.items() if there.get(n) == x[0]}
+    gone = {n: x for n, x in gone.items() if int(n) not in there}
+    new, more = _made(lib, name, start, end, was)
+    _kinds[name] = {**{n: x for n, x in parts.items() if int(n) in was}, **more}
+    new = dict(sorted({**new, **was}.items()))
+    _keep(path, mine, new, t, gone)
     return new
 
 
-def _keep(path, mine, day, t):
+_kinds = {}  # {day: {number: [[from, what kind of things]]}}, of the days we looked at
+
+
+def kind_of(n, t):
+    """What kind of things are on then, on the channel with that number (ours): 'Comedy cartoons'. "" if it's just that channel."""
+    some = _kinds.get(day_of(t)[0], {}).get(str(n), [])
+    return next((what for a, what in reversed(some) if a <= t), "")
+
+
+def ours(n):
+    """The number of ours for the channel you see on n. The opposite of place()."""
+    return next((int(k) for k, v in picks()["places"].items() if v == n), n)
+
+
+def _keep(path, mine, day, t, gone=None):
+    """gone: {number: (its rules, name, what was on)} of the channels that are off now. None: as they are."""
     try:
         os.makedirs(_folder(), exist_ok=True)
         for old in os.listdir(_folder()):
             if old[:10] < day_of(t - 86400)[0]:
                 os.remove(os.path.join(_folder(), old))
+        if gone is None:
+            try:
+                with open(path) as f:
+                    gone = json.load(f).get("gone", {})
+            except (OSError, ValueError, AttributeError):
+                gone = {}
         with open(path + ".new", "w") as f:
-            json.dump({"picks": mine, **day}, f)
+            json.dump({"picks": mine, "parts": _kinds.get(os.path.basename(path)[:10], {}), "gone": gone, **day}, f)
         os.replace(path + ".new", path)
     except OSError as e:
         print("tv guide:", e)
@@ -296,7 +562,10 @@ def welcome(lib, new, t=None):
     t = time.time() if t is None else t
     name, start, end = day_of(t)
     day, long, placed, moves, seen = dict(_day(lib, t)), lengths(lib), [], {}, picks()
-    fresh = plan(lib, name, start, end) if any(n not in day for n, _t, _s in channels(lib)) else {}
+    fresh = {}
+    if any(n not in day for n, _t, _s in channels(lib)):
+        fresh, more = _made(lib, name, start, end, day)
+        _kinds[name] = {**_kinds.get(name, {}), **more}
     for n, title, some in channels(lib):
         if n not in day:  # these make a channel that wasn't there
             day[n] = fresh[n]
@@ -305,7 +574,7 @@ def welcome(lib, new, t=None):
         row = [tuple(r) for r in day[n][1]]
         k = min(bisect.bisect_right([r[0] for r in row], t) + 1, len(row))
         later = {r[2:] for r in row[k:]}
-        all_ = [(e, s) for s, eps in some for e in eps] if n not in (8, 9) else [(m, None) for m in some]
+        all_ = [x for u in some for x in ([(u, None)] if isinstance(u, dict) else [(e, u[0]) for e in u[1]])]
         come = [(x, s) for x, s in all_ if (x["kind"], x["id"]) in new and (x["kind"], x["id"]) not in later][:FIRST_IN_LINE]
         at = first = row[k][0] if k < len(row) else row[-1][1]
         put = []
@@ -320,14 +589,15 @@ def welcome(lib, new, t=None):
                     put.append((a + at - first, b + at - first, kind, i))
                     moves[place(n, seen), kind, i, a] = put[-1][0]
             day[n] = (title, row[:k] + put)
-    mine = {"ours": OURS, **{k: v for k, v in seen.items() if k not in ("numbers", "places")}}
+    mine = _mine()
     if placed or fresh:
         _keep(os.path.join(_folder(), name + ".json"), mine, day, t)
     name, start, _end = day_of(end + 1)
     if os.path.exists(os.path.join(_folder(), name + ".json")):  # you looked at tomorrow already: a channel that's new has to be there too
         day = dict(_day(lib, start + 1))
-        more = {n: x for n, x in plan(lib, name, start, _end).items() if n not in day}
+        more, parts = _made(lib, name, start, _end, day)
         if more:
+            _kinds[name] = {**_kinds.get(name, {}), **parts}
             _keep(os.path.join(_folder(), name + ".json"), mine, {**day, **more}, t)
     return sorted(placed, key=lambda p: p[2]), moves
 
@@ -352,12 +622,19 @@ def swap(ids):
         try:
             with open(path) as f:
                 day = json.load(f)
-            new = {n: x if n == "picks" else [x[0], [[a, b, *ids.get((k, i), (k, i))] for a, b, k, i in x[1]]] for n, x in day.items()}
+            new = {n: x if n in ("picks", "parts", "gone") else [x[0], [[a, b, *ids.get((k, i), (k, i))] for a, b, k, i in x[1]]] for n, x in day.items()}
             if new != day:
                 with open(path + ".swap", "w") as f:
                     json.dump(new, f)
                 os.replace(path + ".swap", path)
         except (OSError, ValueError, TypeError, AttributeError, IndexError) as e:
+            print("tv guide:", e)
+    for name, day in _mind().items():  # and where the channels were
+        try:
+            ep = lambda i: ids.get(("episode", i), (0, i))[1]  # noqa: E731
+            _remember(name, {n: {**x, "at": {s: ep(i) for s, i in x.get("at", {}).items()}, "aired": [ids.get(("movie", i), (0, i))[1] for i in x.get("aired", [])],
+                                 **({"next": [*ids.get(tuple(x["next"]), x["next"])]} if "next" in x else {})} for n, x in day.items()})
+        except (TypeError, AttributeError, IndexError) as e:
             print("tv guide:", e)
     old = su.conf_get("tv_new") or {}
     renamed = {f"{a}:{i}": f"{b}:{j}" for (a, i), (b, j) in ids.items()}
@@ -378,14 +655,14 @@ def guide(lib, t=None):
     if not lib:
         return out
     known, mine = titles(lib), picks()
-    for n, (name, row) in sorted((place(n, mine), x) for n, x in _day(lib, t).items()):
+    for n, ours, (name, row) in sorted((place(n, mine), n, x) for n, x in _day(lib, t).items()):
         row = [(a, b, *known[k, i]) for a, b, k, i in row if (k, i) in known]  # (what you deleted leaves a gap)
         if row:
             i = min(max(0, bisect.bisect_right([r[0] for r in row], t) - 1), len(row) - 1)
             if t >= row[i][1] and i + 1 < len(row):
                 i += 1
             a, b, x, show = row[i]
-            out.append({"kind": "channel", "id": n, "title": name, "on": x, "show": show, "from": a, "to": b, "row": row, "i": i,
+            out.append({"kind": "channel", "id": n, "ours": ours, "title": name, "on": x, "show": show, "from": a, "to": b, "row": row, "i": i,
                         "poster": (show or x)["poster"]})
     return out
 
