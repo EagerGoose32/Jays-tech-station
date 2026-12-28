@@ -8,6 +8,7 @@ import os
 import random
 import re
 import statistics
+import threading
 import time
 from contextlib import closing
 from xml.sax.saxutils import escape
@@ -16,6 +17,7 @@ import kodi
 import mpvlib
 import sysutil as su
 import tvmine
+import tvtoday
 
 MORNING = 5                       # a TV day starts at this hour, so nothing changes while you watch at night
 CARTOON, FUNNY, SCARY = {"animation", "anime", "cartoon"}, {"comedy", "sitcom"}, {"horror", "thriller", "mystery"}
@@ -55,6 +57,8 @@ SUBS = mpvlib.SUBS
 PICTURES = (".png", ".svg", ".webp", ".jpg", ".jpeg")  # what a channel's logo can be
 READ = {"tv_sub_lang": ("want", "en"), "tv_sub_first": ("first", ""), "tv_sub_sounds": ("sounds", False)}  # the settings about which subtitles, and what mpvlib.subtitles() calls them
 SENDER = "techstation"
+EARLY = 5 * 3600                  # what a day is about counts as on already if it's on this long before we'd put it on
+_writing = threading.RLock()      # a day gets changed by one at a time
 SPEAK = "en"                      # the language to hear, until you pick another in TV setup
 # What the buttons do while the TV is on, and only in full screen video. The rest stays the way it is in Kodi
 KEYS = {"up": ("up", "pageup"), "down": ("down", "pagedown"), "off": ("escape", "backspace", "browser_back"), "last": ("tab",)}
@@ -518,6 +522,9 @@ def _day(lib, t):
     new, more = _made(lib, name, start, end, was)
     _kinds[name] = {**{n: x for n, x in parts.items() if int(n) in was}, **more}
     new = dict(sorted({**new, **was}.items()))
+    now = time.time()
+    tvtoday.pick_holidays(name, units(lib))
+    _put_on(lib, new, tvtoday.picked(name), start, end, max(t, now) if start <= now < end else t)
     _keep(path, mine, new, t, gone)
     return new
 
@@ -557,6 +564,12 @@ def _keep(path, mine, day, t, gone=None):
 
 
 def welcome(lib, new, t=None):
+    """See _welcome()."""
+    with _writing:
+        return _welcome(lib, new, t)
+
+
+def _welcome(lib, new, t):
     """New titles get on today, right after what's coming up next: nothing that's on, or lined up, changes. What was planned after that moves back.
     new: {(kind, id)}. Returns ([(channel you see, title, when)], {(channel, kind, id, when it was): when it is now})"""
     t = time.time() if t is None else t
@@ -602,6 +615,75 @@ def welcome(lib, new, t=None):
     return sorted(placed, key=lambda p: p[2]), moves
 
 
+def units(lib):
+    """[(episode or movie, its show or None)]: everything that can be on."""
+    return [(e, s) for s, eps in _playable(lib) for e in eps] + [(m, None) for m in lib["movies"] if plain(m) and not shock(m)]
+
+
+def _put_on(lib, day, picked, start, end, t):
+    """What goes with today (tvtoday.py) gets on a channel it belongs on, close to the time it should. Nothing that's on now, or up next, changes. What it's
+    on instead of isn't on then, and the rest moves back a bit. Changes day, and returns like welcome()."""
+    long, seen, placed, moves = lengths(lib), picks(), [], {}
+    order = {ch["id"] for ch in seen["made"] if ch.get("order")}
+    some = [c for c in channels(lib) if c[0] in day and day[c[0]][0] == c[1]]
+    there = titles(lib)
+    for (kind, i), (_why, hour) in sorted(picked.items(), key=lambda p: (p[1][1], p[0])):
+        if (kind, i) not in there:
+            continue
+        x, show = there[kind, i]
+        if shock(x) or not plain(x):
+            continue
+        at = dt.datetime.combine(dt.datetime.fromtimestamp(start).date() + dt.timedelta(days=hour < MORNING), dt.time(hour)).timestamp()
+        if any(r[2:] == (kind, i) and r[0] >= at - EARLY for _title, row in day.values() for r in map(tuple, row)):
+            continue
+        homes = [c for c in some if any(u is x or not isinstance(u, dict) and any(e is x for e in u[1]) for u in c[2])]
+        if not homes:
+            continue
+        busy = lambda n: sum(tuple(r[2:]) in picked for r in day[n][1])  # noqa: E731
+        n, title, _its = min(homes, key=lambda c: (c[0] in order, len(c[2]) == 1, c[0] in tvmine.NUMBERS, busy(c[0]), c[0]))
+        row = [tuple(r) for r in day[n][1]]
+        first = 0 if t <= start else bisect.bisect_right([r[0] for r in row], t) + 1
+        if first >= len(row):
+            continue
+        k = min(range(first, len(row)), key=lambda k: abs(row[k][0] - at))
+        begin = row[k][0]
+        if begin >= end:
+            continue
+        over = begin + long[kind, i]
+        m = k
+        while m + 1 < len(row) and row[m + 1][0] <= over and row[m][2:] not in picked:
+            m += 1
+        by = over - row[m][0]
+        rest = []
+        for a, b, *what in row[m:]:
+            if a + by < end:
+                rest.append((a + by, b + by, *what))
+                moves[place(n, seen), *what, a] = a + by
+        day[n] = (title, [*row[:k], (begin, over, kind, i), *rest])
+        placed.append((place(n, seen), called(x, show), begin))
+    return sorted(placed, key=lambda p: p[2]), moves
+
+
+def today(lib, news=None, t=None):
+    """What goes with today gets on, also what's in the news since the last time (tvtoday.news, or None). Returns ([(channel you see, title, when)], moves) like welcome()."""
+    with _writing:
+        t = time.time() if t is None else t
+        name, start, end = day_of(t)
+        day = dict(_day(lib, t))
+        tvtoday.pick_holidays(name, units(lib))
+        if news:
+            tvtoday.pick_news(name, units(lib), news, tvtoday.people())
+        placed, moves = _put_on(lib, day, tvtoday.picked(name), start, end, t)
+        if placed:
+            _keep(os.path.join(_folder(), name + ".json"), _mine(), day, t)
+        return placed, moves
+
+
+def why(x, t):
+    """Why that is on, that day: 'For Christmas', 'In the news: Iran'. "" if it's just its turn."""
+    return tvtoday.picked(day_of(t)[0]).get((x["kind"], x["id"]), ("",))[0]
+
+
 def note_new(new, t=None):
     """Remember what's new, for the guide."""
     t = time.time() if t is None else t
@@ -617,6 +699,7 @@ def new_ones(t=None):
 
 def swap(ids):
     """Kodi gave some titles another number (a video with a new name): the same ones stay on at the same time. ids: {(kind, id): (kind, new id)}"""
+    tvtoday.swap(ids)
     for name in su.listdir(_folder()):
         path = os.path.join(_folder(), name)
         try:

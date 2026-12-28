@@ -71,6 +71,11 @@ class TvSetup:
                                 "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel."))
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
+        channels.add(ui.vbox(ui.label("Special days", "b"), ui.label("Something of yours that goes with today, in the evening. The guide says TODAY, and why.", "dim", "small", wrap=True), gap=2))
+        channels.add(ui.setting_row("Holidays", ui.switch(su.conf_get("tv_holidays", True), lambda on: page.want_today("tv_holidays", on)), "Christmas episodes at Christmas, scary ones for "
+                                    "Halloween, and some smaller days."))
+        channels.add(ui.setting_row("What's in the news", ui.switch(su.conf_get("tv_news", False), lambda on: page.want_today("tv_news", on)), "Reads Wikipedia's news every 2 hours. An actor who's in the "
+                                    "news gets one of their movies on, and so do things like space, elections or a heat wave. Wikipedia doesn't hear what you have."))
         channels.add(self.lists)
         self.lib, self.open, self.rows = None, True, {}
         d.show_all()

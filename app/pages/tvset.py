@@ -226,6 +226,22 @@ class TvPage(ui.Page):
                 said = f"NEW ON {n} AT {tube.clock(at, weather.fahrenheit())}: {name.split(' · ')[0].upper()}"
                 self.say(said if len(said) < 39 else said[:37].rstrip() + "…")
 
+    def today_changed(self, placed, moves):
+        """Something got on because of what day it is, or what's in the news (tv.today)."""
+        if placed:
+            self.library_changed({}, (), moves)
+            if self.on and self.visible and not self.offer:
+                n, name, at = placed[0]
+                said = f"TODAY ON {n} AT {tube.clock(at, weather.fahrenheit())}: {name.split(' · ')[0].upper()}"
+                self.say(said if len(said) < 39 else said[:37].rstrip() + "…")
+
+    def want_today(self, key, on):
+        """key: "tv_holidays" or "tv_news"."""
+        su.conf_set(key, on)
+        look = getattr(self.app, "look_at_today", None)
+        if on and look:
+            look(now=True)
+
     # ------------------------------------------------------------ on and off
     def switch_on(self):
         if self.on:
@@ -1597,7 +1613,10 @@ class TvPage(ui.Page):
         return (cell[2]["about"] or (cell[3] or cell[2])["about"] if cell else "") if self._stories else None
 
     def _kind_of(self, n, cell):
-        """'Sci-fi cartoons': what that channel always has around then."""
+        """'Sci-fi cartoons': what that channel always has around then. Or why that one is on today: 'For Christmas'."""
+        why = tv.why(cell[2], cell[0]) if cell else ""
+        if why:
+            return why
         if cell and self._kind[0] != (n, cell[0]):
             self._kind = (n, cell[0]), tv.kind_of(tv.ours(n), cell[0] + tv.LATE_FOR[cell[3] is None])
         return self._kind[1] if cell else ""
@@ -1748,7 +1767,7 @@ class TvPage(ui.Page):
         if self.guide:
             g, t, cell = self.guide, time.time(), self._cell()
             yes, no, west, north = self._labels()
-            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s, bool(self.marks and self._marked(n, a)), (x["kind"], x["id"]) in self.new) for a, b, x, s in some]) for n, title, some in g["rows"]]
+            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s, bool(self.marks and self._marked(n, a)), "TODAY" if tv.why(x, a) else "NEW" if (x["kind"], x["id"]) in self.new else "") for a, b, x, s in some]) for n, title, some in g["rows"]]
             later, n = bool(cell and cell[0] > t), g["rows"][g["at"]][0]
             keys = [(yes, "PLAY IT NOW"), ("R" if west == "I" else west, "NO REMINDER" if self._marked(n, cell[0]) else "REMIND ME")] if later else [(yes, "WATCH")]
             title, about, when = self._about([cell], cell[0]) if cell else ("", "", "")
