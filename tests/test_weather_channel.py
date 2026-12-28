@@ -505,7 +505,7 @@ def tv_rain():
 
 
 for _name in dir(S.Set):  # (what's in there is tested there already)
-    if _name.startswith("test_"):
+    if _name.startswith("test_") and _name not in vars(Channel):
         setattr(Channel, _name, None)
 
 

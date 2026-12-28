@@ -38,6 +38,7 @@ class Menu:
         page, p = self.page, self.page.player
         here = self.rows[self.at][0] if self.rows else ""
         self.video, self.weather = bool(p and page.mode == "video"), page.mode == "weather"
+        self.live = page.live.here
         self.some, self.tracks = [], mpvlib.heard_as(p.tracks) if self.video else []
         self.rows = {"": self._top, "subs": self._subs, "picture": self._picture, "sound": self._sound, "set": self._set}[self.where]()
         which = [r[0] for r in self.rows]
@@ -49,7 +50,7 @@ class Menu:
         page = self.page
         rows = [("sound", "Sound", tunes.WHICH[tunes.which()])] if self.weather else [
             ("subs", "Subtitles", "On" if page._subs() else "Off"), ("picture", "Picture", tvlook.called(page.n)), ("sound", "Sound", tvlook.VOICES[tvlook.voices()][0])]
-        return [*rows,
+        return [*[("station", "Station", page.live.name)] * self.live, *rows,
                 ("sleep", "Sleep timer", f"{page.sleep} minutes" if page.sleep else "Off"), ("set", "The set", None),
                 *[("over", "Start it from the beginning", None)] * self.video, ("keys", "Show the controls", None), ("setup", "All TV settings…", None)]
 
@@ -217,6 +218,8 @@ class Menu:
             page.repaint()
         elif which == "music":
             page.weather.want_music(turn([k for k in tunes.WHICH if k not in ("mine", "both") or tunes.folder()], tunes.which()))
+        elif which == "station":
+            page.live.turn(way)
         elif which == "voices":
             page.want_sound("tv_voices", turn(list(tvlook.VOICES), tvlook.voices()))
         elif which in ("bass", "treble"):
