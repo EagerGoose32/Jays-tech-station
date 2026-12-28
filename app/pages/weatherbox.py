@@ -1,7 +1,7 @@
 """The weather in Home's top corner, and the little window where you pick your town."""
 import time
 
-from gi.repository import Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 
 import privacy
 import sysutil as su
@@ -48,6 +48,9 @@ class WeatherBox:
 
     def reload(self):
         """You changed the town, the units or the switch."""
+        tv = self.app.page("tv") if hasattr(self.app, "page") else None
+        if tv:
+            tv.weather.again()
         self.next, self.again = 0, True
         self.tick()
 
@@ -83,19 +86,20 @@ class WeatherBox:
 
 
 class TownWindow:
-    def __init__(self, app, box):
-        self.box = box
-        d = self.d = Gtk.Dialog(title="Weather", transient_for=app.win, modal=True)
+    def __init__(self, app, box, parent=None, then=None):
+        """box: Home's (None: we look for it). parent: the window this belongs to. then: called once it's closed."""
+        self.box = box or app.page("home").weather
+        d = self.d = Gtk.Dialog(title="Weather", transient_for=parent or app.win, modal=True)
         d.set_default_size(480, -1)
         area = d.get_content_area()
         inside = ui.vbox(gap=10)
         for side in ("start", "end", "top", "bottom"):
             getattr(inside, f"set_margin_{side}")(16)
         area.pack_start(inside, True, True, 0)
-        inside.pack_start(ui.label("Weather on Home", "h"), False, False, 0)
+        inside.pack_start(ui.label("Your weather", "h"), False, False, 0)
         inside.pack_start(ui.label(
             "It comes from Norway's weather service, which covers the whole world. They see your internet address (a VPN hides that) "
-            "and a spot within about 5 miles of you, only while Home is open.", "dim", "small", wrap=True), False, False, 0)
+            "and a spot within about 5 miles of you, only while Home or the TV's weather channel is open. The channel also asks for a few bigger towns around you.", "dim", "small", wrap=True), False, False, 0)
         self.entry = Gtk.Entry(placeholder_text="Your town or ZIP code", hexpand=True)
         self.entry.connect("activate", lambda *_: self.look())
         self.find = ui.button("Find", self.look, "go")
@@ -119,6 +123,8 @@ class TownWindow:
         inside.pack_start(foot, False, False, 0)
         self.open = True
         d.connect("destroy", lambda *_: setattr(self, "open", False))
+        if then:
+            d.connect("destroy", lambda *_: GLib.idle_add(lambda: (then(), False)[1]))
         d.show_all()
 
     def _unit(self, u):

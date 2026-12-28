@@ -25,6 +25,7 @@ HEAVY = {"drama", "crime"}
 OURS = 3                          # one more whenever there's another channel by itself, so it's there today already
 FEW_SHOWS, FEW_MOVIES = 2, 6      # fewer than this is no channel
 A_LOT, ALL_DAY = 40, 3            # a show with this many episodes can have a channel of its own. The biggest ones, no more than this many
+WEATHER = 2                       # the weather channel (pages/tvweather.py). Not made of your library, so it isn't in guide(), and Kodi and Home don't have it
 NET, SHOW = range(20, 40), range(40, 100)  # the numbers for channels you add yourself
 LONG = 35 * 60                    # longer than this and a show gets one episode at a time, else two
 # A part of the day has the same kind of thing on every day: the same genre and the same style. These are the hours they start. Movies need longer ones

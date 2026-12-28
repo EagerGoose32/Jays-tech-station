@@ -1,8 +1,8 @@
 """The weather for the top of Home, from MET Norway (free, covers the world, no account). Off until you switch it on.
 
-They get your position rounded to a tenth of a degree, so within about 5 miles, and only while Home is open. The position comes
-from a town you picked, or from the places this PC already knows; nobody is asked where you are. Nothing is saved except the
-town. No windows in here."""
+They get your position rounded to a tenth of a degree, so within about 5 miles, and only while Home or the TV's weather channel
+(forecast.py) is open. The position comes from a town you picked, or from the places this PC already knows; nobody is asked where
+you are. Nothing is saved except the town. No windows in here."""
 import datetime as dt
 import email.utils
 import gzip
@@ -19,7 +19,7 @@ import sysutil as su
 URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 TOWNS = "https://nominatim.openstreetmap.org/search"
 HEADERS = {"User-Agent": "JaysTechStation (+https://github.com/EagerGoose32/Jays-tech-station)", "Accept-Encoding": "gzip"}
-CREDIT = "Weather from MET Norway (CC BY 4.0). Towns from OpenStreetMap contributors."
+CREDIT = "Weather from MET Norway (CC BY 4.0). Towns from OpenStreetMap contributors and GeoNames (CC BY 4.0)."
 EVERY = 1800         # seconds between asks, or longer if they say so
 WET = 0.1            # mm in an hour that counts as rain
 FAHRENHEIT = {"US", "PR", "GU", "VI", "BS", "BZ", "KY", "PW", "FM", "MH", "LR"}
@@ -100,20 +100,26 @@ def get(now=None):
     if at is None:
         raise NoPlace()
     where = (round(at["lat"], 1), round(at["lon"], 1))
-    if _had.get("where") != where or now >= _had["until"]:
-        head = dict(HEADERS)
-        if _had.get("where") == where and _had["modified"]:
-            head["If-Modified-Since"] = _had["modified"]
-        req = urllib.request.Request(f"{URL}?lat={where[0]}&lon={where[1]}", headers=head)
-        try:
-            with privacy.urlopen(req, "weather") as r:
-                j, h = json.loads(_text(r)), r.headers
-                _had.update(where=where, json=j, modified=h.get("Last-Modified"), until=_until(h, now))
-        except urllib.error.HTTPError as e:
-            if e.code != 304:
-                raise
-            _had["until"] = _until(e.headers, now)  # nothing new since last time
+    fetch(URL, where, _had, now)
     return {"where": at["name"], **read(_had["json"], now)}
+
+
+def fetch(url, where, had, now):
+    """The forecast for that spot in had["json"]. had is the answer of last time (or {}): it only asks if that one is too old. had["at"]: when they said it."""
+    if had.get("where") == where and now < had["until"]:
+        return
+    head = dict(HEADERS)
+    if had.get("where") == where and had["modified"]:
+        head["If-Modified-Since"] = had["modified"]
+    req = urllib.request.Request(f"{url}?lat={where[0]}&lon={where[1]}", headers=head)
+    try:
+        with privacy.urlopen(req, "weather") as r:
+            j, h = json.loads(_text(r)), r.headers
+            had.update(where=where, json=j, modified=h.get("Last-Modified"), until=_until(h, now), at=now)
+    except urllib.error.HTTPError as e:
+        if e.code != 304:
+            raise
+        had.update(until=_until(e.headers, now), at=now)  # nothing new since last time
 
 
 def _until(headers, now):
@@ -130,8 +136,10 @@ def due():
 
 
 def forget():
+    import forecast
     su.conf_set("weather_place", None)
     _had.clear()
+    forecast.forget()
 
 
 # ---------------------------------------------------------------- reading the answer
