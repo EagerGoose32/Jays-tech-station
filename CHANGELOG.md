@@ -2,6 +2,16 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.65.0
+- **Kodi's library keeps itself up to date.** Put something new on your drive, rename it, delete it, or change a description (.nfo), and about half a minute after the drive goes quiet Kodi knows. Home, Media and the TV guide follow. A drive you plug in gets looked at too. You don't see any of it: a Kodi without a window or sound does the work, and closes again. If you start a movie meanwhile, it gets out of the way
+- **What it's about.** Descriptions from Kodi's library: next to the heading on Home and Media for the poster you're on, in a show for each episode, and in the TV guide for what you're looking at there
+- **New things are on TV the same day.** They come right after what's up next on their channel, with NEW in the guide for a few days. What's on stays on. If it's a lot at once, the first three go first and the rest take their turn
+- Rename a video and you keep your place in it. Kodi itself takes it for another one, and leaves the old one on your list
+- It's careful: a drive that's unplugged or can't be read is never taken for deleted videos, and if a big part is gone at once it leaves Kodi's list alone
+- New titles get looked up online by Kodi, at the site you chose there. It goes by what you picked on the Privacy page ("only while my VPN is on", "never"). The switch is **Settings → Keep Kodi up to date**, with a button to look now
+- **Kodi comes with Tech Station now**: the installer gets it if you don't have it. One you have stays as it is. If it's missing, Home says so, with a button
+- If Kodi is open but doesn't answer, starting a movie says so, instead of opening a second Kodi
+
 ## 3.64.0
 - **The TV tells you its buttons.** Once the first show plays, there's a strip along the bottom of the screen: pause, guide, menu, channel, volume, off. On a full screen too, and with the names of your controller, or the keys if you don't use one. It's gone after a few seconds, or when you press something, and the subtitles make room for it
 - It only does that the first 3 times you switch the TV on. Want to see it again? □ (O on the keyboard) → **Show the controls**

@@ -28,6 +28,7 @@ python3 app/techstation.py
 | `app/ratings.py` | The hearts and stars you give songs, in a list of their own (never in the music files) |
 | `app/mix.py`, `app/pages/shufflebox.py` | Shuffling your own way: which songs and in what order, and the window with the options |
 | `app/kodi.py`, `app/pages/watchbox.py` | The movies and shows on Home and Media: reading Kodi's library (never writing to it), and asking Kodi to play |
+| `app/fresh.py` | Keeps that library in step with the drive: hears changes, and gets Kodi to update (in one you don't see, `kodi.Hidden`). Read the note at the top before you use Kodi's own "refresh" |
 | `app/tv.py` | The TV channels: which there are, what's on when (worked out from the date, nothing runs for it), and flipping while Kodi plays |
 | `app/pages/tvset.py`, `app/pages/tvmenu.py`, `app/pages/tvsetup.py`, `app/tube.py`, `app/mpvlib.py` | The TV tab, its own menu and its setup: the page and its remote, drawing the set and what's on its screen (640 by 480, or as wide as yours), and mpv handing us the pictures. A channel's logo comes from `tv.logo()`. No real networks' logos in here, please: people can add their own |
 | `app/subhunt.py` | Subtitles from the internet for episodes without any, next to the video, and putting them inside it without changing anything else |

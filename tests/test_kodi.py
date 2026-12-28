@@ -28,19 +28,20 @@ def library(top, movies, episodes, art=()):
     os.makedirs(db, exist_ok=True)
     open(os.path.join(db, "MyVideos99.db"), "w").close()  # an older Kodi's
     c = sqlite3.connect(os.path.join(db, "MyVideos121.db"))
-    c.executescript(f"""CREATE TABLE movie_view (idMovie, c00, premiered, uniqueid_value, uniqueid_type, {FILE}, c11, c14, idFile);
-        CREATE TABLE episode_view (idEpisode, idShow, c00, c12, c13, {FILE}, c09, idFile); CREATE TABLE tvshow_view (idShow, c00, c08, c14);
+    c.executescript(f"""CREATE TABLE movie_view (idMovie, c00, premiered, uniqueid_value, uniqueid_type, {FILE}, c11, c14, idFile, c01);
+        CREATE TABLE episode_view (idEpisode, idShow, c00, c12, c13, {FILE}, c09, idFile, c01); CREATE TABLE tvshow_view (idShow, c00, c08, c14, c01);
+        CREATE TABLE path (strPath, strContent, exclude);
         CREATE TABLE streamdetails (idFile, iVideoDuration);
         CREATE TABLE art (media_id, media_type, type, url);""")
     for i, title, year, uid, f, plays, last, at, of in movies:
-        c.execute("INSERT INTO movie_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)", (i, title, f"{year}-01-01", uid, "tmdb", os.path.dirname(f) + "/",
-                                                                             os.path.basename(f), plays, last, f"2026-01-{i:02}", at, of))
+        c.execute("INSERT INTO movie_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?)", (i, title, f"{year}-01-01", uid, "tmdb", os.path.dirname(f) + "/",
+                                                                             os.path.basename(f), plays, last, f"2026-01-{i:02}", at, of, f"What {title} is about"))
     shows = {}
     for i, show, season, n, title, f, plays, last, at, of in episodes:
         sid = shows.setdefault(show, len(shows) + 1)
-        c.execute("INSERT INTO episode_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", (i, sid, title, str(season), str(n), os.path.dirname(f) + "/",
-                                                                               os.path.basename(f), plays, last, "2026-01-01", at, of))
-    c.executemany("INSERT INTO tvshow_view VALUES (?,?,NULL,NULL)", [(i, s) for s, i in shows.items()])
+        c.execute("INSERT INTO episode_view VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?)", (i, sid, title, str(season), str(n), os.path.dirname(f) + "/",
+                                                                               os.path.basename(f), plays, last, "2026-01-01", at, of, f"In {title}:\n  things" if n == 1 else None))
+    c.executemany("INSERT INTO tvshow_view VALUES (?,?,NULL,NULL,?)", [(i, s, f"All about {s}") for s, i in shows.items()])
     c.executemany("INSERT INTO art VALUES (?,?,?,?)", art)
     c.commit()
     c.close()
@@ -231,6 +232,45 @@ class OnHome(T.Home):
 
     def names(self, some):
         return [p.t["title"] for p in some if p.get_visible()]
+
+    def test_what_it_is_about(self):
+        p = self.w.movies.shown[0]
+        self.w.rest(p)
+        self.assertTrue(T.until(lambda: self.w.movies.story.get_text()))
+        self.assertIn(f"What {p.t['title']} is about", self.w.movies.story.get_text())
+        self.assertEqual(self.w.shows.story.get_text(), "")
+        self.assertIn(f"What {p.t['title']} is about", p.get_tooltip_text())
+        self.w.rest(None)
+        self.assertTrue(T.until(lambda: not self.w.movies.story.get_text()))
+
+    def test_what_an_episode_is_about(self):
+        hill = next(p for p in self.w.shows.shown if p.t["title"] == "Hill")
+        self.w.press(hill)
+        panel = self.w.panel
+        self.assertEqual(panel.story.get_text(), "All about Hill")
+        panel.pick(1)
+        panel.rows[0].emit("enter-notify-event", T.Gdk.Event.new(T.Gdk.EventType.ENTER_NOTIFY))
+        self.assertEqual(panel.story.get_text(), "S1 E1 · One  In One: things")
+        panel.rows[0].emit("leave-notify-event", T.Gdk.Event.new(T.Gdk.EventType.LEAVE_NOTIFY))
+        self.assertEqual(panel.story.get_text(), "All about Hill")
+
+    def test_no_kodi(self):
+        box = self.w
+        with mock.patch.object(kodi, "homes", list), mock.patch.object(kodi, "installed", lambda: None):
+            box.look()
+            self.assertTrue(T.until(lambda: box.setup.get_visible()))
+        self.assertTrue(box.widget.get_visible())
+        self.assertFalse(any(s.widget.get_visible() for s in box.sections))
+        self.assertIn("missing", box.set_title.get_text())
+        with mock.patch.object(kodi, "homes", list), mock.patch.object(kodi, "installed", lambda: ["kodi"]):
+            box.look()
+            self.assertTrue(T.until(lambda: not box.widget.get_visible()))  # there, but empty: Home doesn't nag, Media says how
+            box.roomy = True
+            box.look()
+            self.assertTrue(T.until(box.widget.get_visible))
+        box.look()
+        self.assertTrue(T.until(lambda: not box.setup.get_visible()))
+        self.assertTrue(box.movies.widget.get_visible())
 
     def test_rows(self):
         w = self.w

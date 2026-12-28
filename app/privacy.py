@@ -31,6 +31,9 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "subs": ("Missing subtitles for the TV", "Gestdown, which passes on what's on Addic7ed and SuperSubtitles",
              "The name, season and number of an episode that has no subtitles, and your subtitle language. Once for each: they're kept next to the video.",
              "tv_sub_get", False),
+    "library": ("New movies and shows for Kodi", "The site your Kodi library uses, like TMDB or TVmaze",
+                "The names of new videos on your drive, so Kodi can get their description and poster. Kodi asks, not Tech Station: what's counted here is that "
+                "it was sent looking.", "lib_fresh", True),
     "updates": ("Look for updates every day", "GitHub", "Nothing about you or this PC.", "update_check", False),
     "town": ("Finding a town you type", "OpenStreetMap", "The town or ZIP you type for the weather or a map, once.", None, None),
     "wigle": ("WiGLE account", "WiGLE", "Your runs and token, when you press Upload or Load my stats.", None, None),

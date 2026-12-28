@@ -1,21 +1,28 @@
-"""Your movies and shows, the way Kodi knows them: what there is, how far you got, and the posters it saved. Only ever reads Kodi's
-library. Playing goes through Kodi itself, over its remote control on this PC, so it keeps your place. No GTK in here."""
+"""Your movies and shows, the way Kodi knows them: what there is, what it's about, how far you got, and the posters it saved. Only ever reads
+Kodi's library. Playing, and changing something in there (fresh.py), goes through Kodi itself, over its remote control on this PC. No GTK in here."""
 import json
 import math
 import os
+import random
 import re
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
+import tempfile
+import threading
 import time
 import urllib.parse
 from contextlib import closing
+
+import psutil
 
 import sysutil as su
 
 PORT = 9090          # where Kodi listens, for programs on this PC only. On by default
 START_UP = 45        # seconds to wait for Kodi to start
+LATE = 10            # and for one that's open already
 QUIET = 3            # seconds nothing plays before we call it over (the next episode may start by itself)
 LOOK = 20            # seconds between looks at whether it still plays
 DONE = 0.9           # this far in, you've seen it: the rest is credits
@@ -39,6 +46,14 @@ def newest(folder, name):
     """The database with the highest number: MyVideos121.db is a newer Kodi's than MyVideos119.db. "" if there is none."""
     found = [(int(m[1]), f) for f in su.listdir(folder) if (m := re.fullmatch(name + r"(\d+)\.db", f))]
     return os.path.join(folder, max(found)[1]) if found else ""
+
+
+def installed():
+    """How to start the Kodi you have, or None."""
+    if shutil.which("kodi"):
+        return ["kodi"]
+    apps = ("/var/lib/flatpak/app", os.path.join(su.HOME, ".local/share/flatpak/app"))
+    return ["flatpak", "run", "tv.kodi.Kodi"] if shutil.which("flatpak") and any(os.path.isdir(os.path.join(d, "tv.kodi.Kodi")) for d in apps) else None
 
 
 def where():
@@ -97,7 +112,7 @@ def number(e):
 
 def _title(r, kind):
     return {"kind": kind, "id": r["id"], "title": r["title"] or "", "file": r["file"] or "", "plays": r["playCount"] or 0, "last": r["lastPlayed"] or "",
-            "at": r["at"] or 0, "of": r["of_"] or 0, "added": r["dateAdded"] or "", "long": r["real"] or _seconds(r["told"]) or r["of_"] or 0}
+            "about": " ".join((r["plot"] or "").split()), "at": r["at"] or 0, "of": r["of_"] or 0, "added": r["dateAdded"] or "", "long": r["real"] or _seconds(r["told"]) or r["of_"] or 0}
 
 
 def _seconds(text):
@@ -120,7 +135,7 @@ FACTS = """strPath || strFileName AS file, playCount, lastPlayed, dateAdded, res
 
 def _movies(c):
     out = []
-    for r in c.execute(f"SELECT idMovie AS id, c00 AS title, premiered, uniqueid_value AS uid, uniqueid_type AS kind, c14 AS genre, c11 AS told, {FACTS} FROM movie_view v"):
+    for r in c.execute(f"SELECT idMovie AS id, c00 AS title, c01 AS plot, premiered, uniqueid_value AS uid, uniqueid_type AS kind, c14 AS genre, c11 AS told, {FACTS} FROM movie_view v"):
         t = _title(r, "movie")
         t["year"], t["extra"] = (r["premiered"] or "")[:4], bool(EXTRA.search(t["file"]))
         t["genres"] = _genres(r["genre"])
@@ -154,15 +169,16 @@ def up_next(episodes):
 
 def _shows(c):
     episodes = {}
-    for r in c.execute(f"SELECT idEpisode AS id, idShow, c00 AS title, CAST(c12 AS INTEGER) AS season, CAST(c13 AS INTEGER) AS episode, c09 AS told, {FACTS} FROM episode_view v"):
+    for r in c.execute(f"SELECT idEpisode AS id, idShow, c00 AS title, c01 AS plot, CAST(c12 AS INTEGER) AS season, CAST(c13 AS INTEGER) AS episode, c09 AS told, {FACTS} FROM episode_view v"):
         e = _title(r, "episode")
         e.update(show=r["idShow"], season=r["season"] or 0, episode=r["episode"] or 0)
         episodes.setdefault(r["idShow"], []).append(e)
     out = []
-    for r in c.execute("SELECT idShow AS id, c00 AS title, c08 AS genre, c14 AS studio FROM tvshow_view"):
+    for r in c.execute("SELECT idShow AS id, c00 AS title, c01 AS plot, c08 AS genre, c14 AS studio FROM tvshow_view"):
         mine = sorted(episodes.get(r["id"], []), key=lambda e: (e["season"], e["episode"], e["id"]))
         if mine:
-            out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "genres": _genres(r["genre"]), "networks": _networks(r["studio"]), "episodes": mine, "next": up_next(mine),
+            out.append({"kind": "show", "id": r["id"], "title": r["title"] or "", "about": " ".join((r["plot"] or "").split()),
+                        "genres": _genres(r["genre"]), "networks": _networks(r["studio"]), "episodes": mine, "next": up_next(mine),
                         "last": max(e["last"] for e in mine), "added": max(e["added"] for e in mine)})
     return out
 
@@ -205,6 +221,26 @@ def read():
             "movies": sorted(movies, key=by_name), "extras": sorted(extras, key=by_name)}
 
 
+def folders():
+    """The folders Kodi looks for movies and shows in, as far as they're on this PC or on a drive plugged into it."""
+    at = where()
+    if at is None:
+        return []
+    with closing(_open(at[2])) as c:
+        some = sorted(r["strPath"].rstrip("/") for r in c.execute("SELECT strPath FROM path WHERE strContent IN ('movies', 'tvshows') AND strPath LIKE '/%' "
+                                                                  "AND COALESCE(exclude, 0) = 0"))
+    return [f for f in some if f and not any(f.startswith(o + "/") for o in some)]
+
+
+def everything():
+    """(movies, shows) with nothing left out: also what you have twice."""
+    at = where()
+    if at is None:
+        return [], []
+    with closing(_open(at[2])) as c:
+        return _movies(c), _shows(c)
+
+
 def plays(t):
     """What starts when you press it: a show plays its next episode, a TV channel has something on."""
     return t["on"] if t["kind"] == "channel" else (t["next"] or t["episodes"][0]) if t["kind"] == "show" else t
@@ -221,6 +257,17 @@ def line(t):
     return " · ".join(x for x in (number(p) if p["kind"] == "episode" else "", left(p) if far(p) else "up next") if x)
 
 
+def told(t, next_=False):
+    """(what it's called, what it's about). next_: for a show, the episode that's next, if there's something about that one."""
+    e = plays(t) if t["kind"] in ("show", "channel") else t
+    show = t if t["kind"] == "show" else t.get("show") if t["kind"] == "channel" else None
+    if e["kind"] == "episode" and (next_ or t["kind"] == "channel") and e["about"]:
+        return f"{show['title']} · {number(e)} · {e['title']}" if show else f"{number(e)} · {e['title']}", e["about"]
+    if show:
+        return show["title"], show["about"]
+    return (f"{number(e)} · {e['title']}" if e["kind"] == "episode" else e["title"] + (f" ({e['year']})" if e.get("year") else "")), e["about"]
+
+
 def outside(path):
     """The drive it's on, if that's one you can unplug: /media/you/Movies"""
     parts = path.split("/")
@@ -235,9 +282,9 @@ def unplugged(lib):
 
 
 # ------------------------------------------------------------------ talking to Kodi. Nothing here on the GTK thread
-def _dial(wait=5):
-    """The only line out of here, and it doesn't leave this PC."""
-    return socket.create_connection(("127.0.0.1", PORT), wait)
+def _dial(wait=5, port=None):
+    """The only line out of here, and it doesn't leave this PC. port: of the hidden one."""
+    return socket.create_connection(("127.0.0.1", port or PORT), wait)
 
 
 class Line:
@@ -274,9 +321,9 @@ def _messages(s):
         yield from some
 
 
-def ask(method, wait=5, **params):
+def ask(method, wait=5, port=None, **params):
     """Kodi's answer. OSError if it isn't there, Trouble if it says no."""
-    with closing(_dial(wait)) as s:
+    with closing(_dial(wait, port)) as s:
         s.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode())
         for msg in _messages(s):
             if msg.get("id") == 1:
@@ -286,9 +333,9 @@ def ask(method, wait=5, **params):
     raise OSError("Kodi closed")
 
 
-def awake():
+def awake(port=None):
     try:
-        return ask("JSONRPC.Ping", 2) == "pong"
+        return ask("JSONRPC.Ping", 2, port) == "pong"
     except (OSError, Trouble):
         return False
 
@@ -344,9 +391,20 @@ def wake(full=True):
     at = where()
     if at is None:
         raise Trouble("Kodi's library is gone.")
-    drop_keys()
-    if not awake():
-        return _start(at[1] + ["-fs"] * full)  # full screen from the first moment, whatever it was last time
+    with GATE:
+        hidden = Hidden.now
+        if hidden:  # or your movie would play where nobody can see it
+            hidden.close()
+        mend()
+        drop_keys()
+        if running() and not awake():  # just started, or it can't be told anything. A second one next to it helps nobody
+            end = time.monotonic() + LATE
+            while not awake():
+                if time.monotonic() > end:
+                    raise Trouble("Kodi is open, but it doesn't answer. Close it and try again.")
+                time.sleep(0.5)
+        if not awake():
+            return _start(at[1] + ["-fs"] * full)  # full screen from the first moment, whatever it was last time
     if full:
         fill_screen()
     return None
@@ -362,6 +420,202 @@ def play(t, over=False, full=True):
     except OSError:
         raise Trouble(HOW_TO) from None
     return ours
+
+
+# ------------------------------------------------------------------ a Kodi you don't see, to bring the library up to date (fresh.py)
+GATE = threading.Lock()  # one at a time decides if a Kodi has to be started
+BUTTONS = ("a", "b", "x", "y", "start", "back", "guide", "up", "down", "left", "right", "leftthumb", "rightthumb", "lefttrigger", "righttrigger", "leftbumper", "rightbumper")
+
+
+SHUT = ("services.webserver", "services.upnp", "services.airplay", "services.zeroconf", "videolibrary.updateonstartup", "musiclibrary.updateonstartup")
+OURS = ("<advancedsettings version=\"1.0\"><jsonrpc><tcpport>{port}</tcpport></jsonrpc><setting id=\"services.esenabled\">true</setting>" + "".join(  # (without
+    # that one it doesn't listen to us)
+    f'<setting id="{x}">false</setting>' for x in SHUT) + "</advancedsettings>")
+
+
+def _spare(data):
+    """Your Kodi settings from before the hidden one opened. Only there while it's open, or if it never got to put them back."""
+    return os.path.join(data, "guisettings.xml.tech-station")
+
+
+def mend():
+    """If the PC or Tech Station went off while the hidden Kodi was open, what we had switched off in there can still be off. Only that goes back: you may
+    have changed other things since. (With a Kodi open there's no use, it writes its own when it closes.)"""
+    at = where()
+    if at is None or not os.path.exists(_spare(at[0])) or running():
+        return
+    drop_keys()
+    file = os.path.join(at[0], "guisettings.xml")
+    try:
+        with open(_spare(at[0]), encoding="utf-8") as f:
+            old = f.read()
+        with open(file, encoding="utf-8") as f:
+            now = new = f.read()
+        for x in (*SHUT, "services.esenabled"):
+            one = re.compile(rf'<setting id="{re.escape(x)}"[^>]*?(?:/>|>[^<]*</setting>)')
+            was = one.search(old)
+            if was:
+                new = one.sub(lambda _m, was=was: was[0], new)
+        if new != now:
+            with open(file + ".new", "w", encoding="utf-8") as f:
+                f.write(new)
+            os.replace(file + ".new", file)
+        os.remove(_spare(at[0]))
+    except (OSError, ValueError) as e:
+        print("kodi's settings:", e)
+
+
+def running(but=None):
+    """Is there a Kodi open, whoever opened it? but: not counting that one and what it started. Two at once both write in the same library."""
+    ours = set()
+    if but is not None:
+        try:
+            p = psutil.Process(but)
+            ours = {but, *(c.pid for c in p.children(recursive=True))}
+        except psutil.Error:
+            pass
+    return any(re.fullmatch(r"kodi([.-](bin|x11|wayland|gbm))*", p.info["name"] or "") and p.pid not in ours and p.info["status"] != psutil.STATUS_ZOMBIE
+               for p in psutil.process_iter(["name", "status"]))
+
+
+def _deaf():
+    """Buttons that do nothing. A controller is heard by every program that listens, also by a Kodi you can't see."""
+    keys = "".join(f"<{b}>noop</{b}>" for b in BUTTONS) + "".join(f'<{b} holdtime="500">noop</{b}>' for b in ("a", "b"))
+    keys += "".join(f'<{s} direction="{d}">noop</{s}>' for s in ("leftstick", "rightstick") for d in ("up", "down", "left", "right"))
+    return "<keymap>" + "".join(f'<{w}><joystick profile="game.controller.default">{keys}</joystick></{w}>' for w in ("global", "Home")) + "</keymap>"
+
+
+class Hidden:
+    """Kodi on a screen that isn't there (Xvfb): no window, no sound, deaf to the controller, and your Kodi settings stay the way they are. It
+    listens on a port of its own: if you open Kodi meanwhile, yours gets the usual one.
+    Start it on a thread that lives as long as it does: the screen goes when that thread does, and Kodi with it."""
+    now = None
+
+    def __init__(self):
+        """Trouble if it can't. Hold GATE."""
+        at = where()
+        if at is None or not shutil.which(at[1][0]):
+            raise Trouble("Kodi isn't installed.")
+        if not shutil.which("Xvfb") or not shutil.which("xauth"):
+            raise Trouble("One small thing is missing. In a terminal: sudo apt install xvfb xauth")
+        mend()
+        self.screen = self.kodi = None
+        self.closed = self.leave = False
+        self.spare = _spare(at[0])
+        self.port = random.randrange(20000, 32000)
+        self._shut = threading.Lock()
+        self.set = os.path.join(at[0], "guisettings.xml")
+        self.was = self._settings()
+        self.tmp = tempfile.mkdtemp(prefix="tech-station-kodi-", dir=self._place(at[1]))
+        Hidden.now = self
+        try:
+            if self.was is not None:
+                with open(self.spare, "wb") as f:
+                    f.write(self.was)
+            self._open(at[1])
+        except BaseException as e:
+            self.close()
+            if isinstance(e, OSError):
+                raise Trouble(f"Couldn't start Kodi: {e.strerror}") from None
+            raise
+
+    @staticmethod
+    def _place(start):
+        """One from Flathub can't see /tmp."""
+        cache = os.path.join(su.HOME, ".var/app/tv.kodi.Kodi/cache")
+        return cache if start[0] == "flatpak" and os.path.isdir(cache) else None
+
+    def _settings(self):
+        try:
+            with open(self.set, "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def _open(self, start):
+        key, pass_ = os.path.join(self.tmp, "key"), os.urandom(16).hex()  # (or anyone else on this PC could look at that screen)
+        su.run(["xauth", "-f", key, "add", ":0", ".", pass_])
+        r, w = os.pipe()
+        try:
+            self.screen = subprocess.Popen((["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []) +
+                                           ["Xvfb", "-displayfd", str(w), "-screen", "0", "1280x720x24", "-nolisten", "tcp", "-auth", key],
+                                           pass_fds=(w,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        finally:
+            os.close(w)
+        with open(r, "rb") as f:
+            n = f.readline().decode().strip()  # (it writes that down once it's ready, or nothing if it couldn't)
+        if not n:
+            raise Trouble("Couldn't make a screen for Kodi to hide on.")
+        su.run(["xauth", "-f", key, "add", f":{n}", ".", pass_])
+        quiet = os.path.join(self.tmp, "quiet")
+        with open(quiet, "w") as f:
+            f.write("pcm.!default { type null }\nctl.!default { type null }\n")
+        with open(os.path.join(self.tmp, "ours.xml"), "w") as f:
+            f.write(OURS.format(port=self.port))
+        env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY" and not k.startswith("__NV")}
+        env.update(DISPLAY=f":{n}", XAUTHORITY=key, LIBGL_ALWAYS_SOFTWARE="1", __GLX_VENDOR_LIBRARY_NAME="mesa", KODI_AE_SINK="ALSA", ALSA_CONFIG_PATH=quiet, PULSE_SERVER="unix:/nonexistent")
+        try:
+            os.makedirs(os.path.dirname(keymap()), exist_ok=True)
+            with open(keymap(), "w") as f:
+                f.write(_deaf())
+        except OSError as e:
+            raise Trouble(f"Couldn't write in Kodi's folder: {e.strerror}") from None
+        gentle = ["nice", "-n", "15"] + ["ionice", "-c", "3"] * bool(shutil.which("ionice"))
+        self.kodi = subprocess.Popen(gentle + start + ["--windowing=x11", "--settings=" + os.path.join(self.tmp, "ours.xml")], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+        end = time.monotonic() + START_UP
+        while not awake(self.port):
+            if self.leave:
+                raise Trouble("Tech Station is closing.")
+            if self.kodi.poll() is not None or time.monotonic() > end:
+                raise Trouble(HOW_TO)
+            time.sleep(0.3)
+        drop_keys()  # it has read them, and the next Kodi is one you want to use
+
+    def close(self):
+        """Gone, and everything the way it was. Fine to call twice, and from another thread."""
+        with self._shut:
+            if self.closed:
+                return
+            self.closed = True
+            for n in range(5 if self.kodi else 0):
+                try:
+                    ask("Application.Quit", port=self.port)  # (it doesn't hear that while it's still starting, so more than once)
+                except (OSError, Trouble):  # not even that far yet, or on its way out
+                    if n in (0, 3) and self.kodi.poll() is None:
+                        try:
+                            os.killpg(self.kodi.pid, signal.SIGTERM)
+                        except OSError:
+                            pass
+                try:
+                    self.kodi.wait(4)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            for p in (self.kodi, self.screen):
+                if p and p.poll() is None:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    p.wait()
+            drop_keys()
+            if self.kodi and self.was is not None and self._settings() not in (None, self.was):  # it writes down the size of its screen, and that it has no sound
+                try:
+                    with open(self.set + ".new", "wb") as f:
+                        f.write(self.was)
+                    os.replace(self.set + ".new", self.set)
+                except OSError as e:
+                    print("kodi's settings:", e)
+            if self._settings() == self.was:  # (or mend() has another go)
+                try:
+                    os.remove(self.spare)
+                except OSError:
+                    pass
+            self.kodi = self.screen = None
+            if Hidden.now is self:
+                Hidden.now = None
+            shutil.rmtree(self.tmp, ignore_errors=True)
 
 
 def wait_till_over():

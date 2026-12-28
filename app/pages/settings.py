@@ -8,10 +8,11 @@ import shlex
 import shutil
 import sys
 
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 import claudecode
 import daily
+import kodi
 import layout
 import longterm
 import places
@@ -205,6 +206,12 @@ class SettingsPage(ui.Page):
         self.sw_watch = ui.switch(su.conf_get("home_watch", True), lambda v: self._home("home_watch", v))
         x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters and TV channels from your Kodi library, on Home and on the Media tab. "
                                     "Only there if you have one. They're already on this PC, so nothing goes online."), False, False, 0)
+        self.sw_fresh = ui.switch(su.conf_get("lib_fresh", True), self._fresh)
+        self.fresh, self._asks_fresh = ui.label("", "dim", "small", wrap=True), 0
+        x.pack_start(ui.setting_row("Keep Kodi up to date", self.sw_fresh, "Something new, renamed or deleted on your drive, or a description you changed (.nfo): "
+                                    "Kodi's library, the posters here and the TV guide follow. It happens in a Kodi you don't see, which looks up new titles online the way "
+                                    "you set it up there."), False, False, 0)
+        x.pack_start(ui.hbox(self.fresh, ui.button("Look now", self._fresh_now), expand_first=True), False, False, 0)
         self.sw_full = ui.switch(su.conf_get("watch_full", True), lambda v: su.conf_set("watch_full", v))
         x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "Kodi goes full screen when you start something here, also if you "
                                     "last had it in a small window. The \\ key in Kodi switches between the two."), False, False, 0)
@@ -375,6 +382,7 @@ class SettingsPage(ui.Page):
             self.start_page.append("settings", "Settings")
             self.start_page.set_active_id(cur if cur else "home") or self.start_page.set_active_id("home")
             self._loading = False
+            self.fill_fresh()
             groups = layout.load(list(win.pages))
             hid = layout.hidden()
             self.side_info.set_text(f"{len(groups)} categories · {sum(len(g['pages']) for g in groups)} pages"
@@ -459,11 +467,41 @@ class SettingsPage(ui.Page):
             self.addon_box.pack_start(row, False, False, 0)
         self.addon_box.show_all()
 
+    def _fresh(self, on):
+        if self._loading:
+            return
+        su.conf_set("lib_fresh", on)
+        if self.app.keeper:
+            if on:
+                self.app.keeper.look()
+            self.fill_fresh()
+
+    def _fresh_now(self):
+        if self.app.keeper:
+            self.app.keeper.look()
+            self.fresh.set_text("Looking at your drive…")
+            self.fill_fresh(True)
+
+    def fill_fresh(self, asked=False):
+        """How it's going. Again in a moment, as long as it's at it."""
+        k = self.app.keeper
+        if k is None:
+            return self.fresh.set_text("Tech Station just started. Give it a few seconds.")
+        if not asked:
+            self.fresh.set_text(k.status())
+        if (asked or k.doing or k.asked) and not self._asks_fresh:
+            def again():
+                self._asks_fresh = 0
+                self.fill_fresh()
+                return False
+            self._asks_fresh = GLib.timeout_add_seconds(2, again)
+
     def _fill_tools(self):
         for ch in self.tools_grid.get_children():
             self.tools_grid.remove(ch)
         helper = os.path.exists(su.HELPER)
         rows = [("Root helper", "Drives, firewall, boot, power", helper)] + \
+            [("kodi", "Movies, shows and TV", bool(kodi.installed()) or bool(su.FAKE))] + \
             [(cmd, what, bool(shutil.which(cmd)) or bool(su.FAKE)) for cmd, what in TOOLS]
         for i, (cmd, what, ok) in enumerate(rows):
             col, row = (i % 2) * 3, i // 2

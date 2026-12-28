@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.64.0"
+VERSION = "3.65.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -1102,6 +1102,7 @@ class App(Gtk.Application):
         self.vitals, self._noting = vitals.History(longterm.Diary()), False  # what the Health page remembers
         self.space = space.Watch()  # how full the drives Linux lives on are
         self._saved = self._warned = 0
+        self.keeper = None  # keeps Kodi in step with your drive (fresh.py)
         self._opened = False  # has the window been up since this start?
         self.said, self._asking = "", False
         show = Gio.SimpleAction.new("page", GLib.VariantType("s"))  # clicking a notification can open a page
@@ -1249,6 +1250,7 @@ class App(Gtk.Application):
             GLib.timeout_add_seconds(10, self._check_settings)
             self._note_vitals()
             GLib.timeout_add_seconds(vitals.EVERY, self._note_vitals)
+            GLib.timeout_add_seconds(15, self._keep_library)
         if first and (tray_mode or su.conf_get("tray", True)):
             self.tray = Tray(self)
             self.hold()
@@ -1313,6 +1315,28 @@ class App(Gtk.Application):
                 self._show_space()
         su.background(work, done)
         return True
+
+    def _keep_library(self):
+        """Tray or not: what's new on your drive gets into Kodi's library, and from there to Home, Media and the TV."""
+        import fresh
+        from pages.watchbox import WatchBox
+
+        def changed(said, ids, placed, moves):
+            for pid in ("home", "media"):
+                box = getattr(self.page(pid), "watch", None)
+                if box:
+                    box.look()
+            tv_page = self.page("tv")
+            if tv_page:
+                tv_page.library_changed(ids, placed, moves)
+            self.win.show_rooms()  # (the TV tab comes with your first shows)
+            if said:
+                self.say(said)
+            return False
+        if not su.FAKE and self.keeper is None:
+            self.keeper = fresh.Keeper(lambda *a: GLib.idle_add(changed, *a), lambda: WatchBox.playing)
+            self.keeper.start()
+        return False
 
     def _memory_warning(self):
         """Before Linux starts closing things: say who's holding the memory while there's still time to save."""
@@ -1542,6 +1566,8 @@ class App(Gtk.Application):
 
     def leave(self):
         self.nav.stop()
+        if self.keeper:
+            self.keeper.stop()
         for p in self.pages:  # finish a running drive / recording / backup cleanly
             if hasattr(p, "shutdown"):
                 try:

@@ -10,7 +10,7 @@ W, H = 640, 480
 GREEN, YELLOW, WHITE, NAVY = (0.25, 1, 0.3), (1, 0.87, 0.2), (1, 1, 1), (0.05, 0.08, 0.3)
 MONO, SANS = "DejaVu Sans Mono", "DejaVu Sans"
 HALF = 1800                    # seconds in a column of the guide
-ROWS = 7                       # channels on a page of it
+ROWS = 7                       # channels on a page of it. One less if it says what a show is about
 SAFE = 26                      # those sets cut off the edges, so nothing important was there
 MOST = 1280                    # no wider than this, however wide your screen is
 WIDE, SLIM = 1.62, 1.4         # how wide the set is for its height: with big speakers, and with thin ones
@@ -390,10 +390,10 @@ def _playing(cr, x, y, wide, on):
         cr.fill()
 
 
-def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None, on=None):
+def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None, on=None, more=None):
     """The whole screen: channels down, half hours across. small(cr): draws the picture that's still on, w by 480. rows: [(number, name,
-    [(from, to, title, a movie?, a reminder?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when)
-    of that one. on: what's playing, see _playing(). keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
+    [(from, to, title, a movie?, a reminder?, new?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when)
+    of that one. more: what it's about ("" if nobody knows), or None if there's nothing like that in your library. on: what's playing, see _playing(). keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
     edge, spots = SAFE if w == W else 14, []  # (a flat screen doesn't cut anything off)
     pic = 150 * w / H
     cr.set_source_rgb(0.02, 0.03, 0.13)
@@ -428,19 +428,25 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
         y += 21
     _keys(cr, x, 142 + edge, keys, right - x)
     # the grid
-    left, top = edge + (118 if w == W else 150), 160 + edge
+    left, top, many = edge + (118 if w == W else 150), 160 + edge, ROWS
+    if more is not None:  # (always there, or the channels would jump up and down)
+        font(cr, 13, SANS, False)
+        some = _lines(cr, more, right - edge)
+        for i, part in enumerate(some[:1] + [fit(cr, " ".join(some[1:]), right - edge)] * (len(some) > 1)):
+            write(cr, edge, top + 11 + 17 * i, part, (0.86, 0.9, 1), shadow=0)
+        top, many = top + 40, ROWS - 1
     if on:
-        _playing(cr, edge - 2, edge + 154, right - edge + 4, on)
+        _playing(cr, edge - 2, top - 6, right - edge + 4, on)
         top += 26
-    high = min(50, (H - edge - top - 26) / max(1, min(ROWS, len(rows))))
+    high = min(50, (H - edge - top - 26) / max(1, min(many, len(rows))))
     col = (right - left) / 3
     font(cr, 15, SANS)
     for i in range(3):
         _box(cr, left + i * col, top, col, 26, (0.13, 0.18, 0.46))
         write(cr, left + i * col + 8, top + 19, clock(start + i * HALF, twelve), WHITE, shadow=0)
     _box(cr, edge, top, left - edge, 26, (0.13, 0.18, 0.46))
-    first = max(0, min(at - ROWS // 2, len(rows) - ROWS))
-    for r, (n, name, some) in enumerate(rows[first:first + ROWS]):
+    first = max(0, min(at - many // 2, len(rows) - many))
+    for r, (n, name, some) in enumerate(rows[first:first + many]):
         y, here = top + 26 + r * high, first + r == at
         _box(cr, edge, y, left - edge, high, YELLOW if here else (0.13, 0.18, 0.46))
         spots.append(((edge, y, left - edge, high), (first + r, None)))
@@ -452,7 +458,7 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
         cr.save()
         cr.rectangle(left, y, right - left, high)
         cr.clip()
-        for a, b, what, movie, marked in some:
+        for a, b, what, movie, marked, *new in some:
             x0, x1 = (left + max(-6, (t - start) / HALF * col) for t in (a, b))
             on, live = here and a == cell, a <= now < b
             blue_ = (0.3, 0.13, 0.42) if movie else (0.08, 0.13, 0.42)
@@ -463,6 +469,11 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
             if marked and room > 26:
                 _bell(cr, seen + 13, y + high / 2, ink if on else YELLOW)
                 seen, room = seen + 17, room - 17
+            if any(new) and room > 60:
+                _box(cr, seen + 6, y + high / 2 - 7, 29, 14, ink if on else YELLOW)
+                font(cr, 10, SANS)
+                write(cr, seen + 8.5, y + high / 2 + 3.7, "NEW", YELLOW if on else (0.02, 0.02, 0.1), shadow=0)
+                seen, room = seen + 33, room - 33
             size, lines = _name(cr, what, room, high)
             font(cr, size, SANS)
             for text, down in lines:

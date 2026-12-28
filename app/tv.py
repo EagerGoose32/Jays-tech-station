@@ -26,6 +26,8 @@ NET, SHOW = range(20, 40), range(40, 100)  # the numbers for channels you add yo
 LONG = 35 * 60                    # longer than this and a show gets one episode at a time, else two
 GUESS = {"episode": 25 * 60, "movie": 100 * 60}  # how long it is, if nobody knows
 SHORTEST = 60
+FIRST_IN_LINE = 3                 # so many new titles get on a channel today. The rest take their turn like everything else
+STAYS_NEW = 3 * 86400             # seconds the guide says NEW
 FLIP = 0.3                        # seconds: flip fast and only the channel you end on starts
 OPENING = 45                      # seconds a file gets to start, with a drive that has to wake up
 STUCK = 8                         # seconds after Kodi gave up on a file before we do too
@@ -265,23 +267,102 @@ def _day(lib, t):
             if picked == mine:
                 return kept
             was = kept
-        elif not kept and picked == mine:  # (you switched them all off)
+        elif not kept and picked == mine and not channels(lib):  # (you switched them all off)
             return kept
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     new = plan(lib, name, start, end)
     new.update({n: was[n] for n in new if n in was and was[n][0] == new[n][0]})
+    _keep(path, mine, new, t)
+    return new
+
+
+def _keep(path, mine, day, t):
     try:
         os.makedirs(_folder(), exist_ok=True)
         for old in os.listdir(_folder()):
             if old[:10] < day_of(t - 86400)[0]:
                 os.remove(os.path.join(_folder(), old))
         with open(path + ".new", "w") as f:
-            json.dump({"picks": mine, **new}, f)
+            json.dump({"picks": mine, **day}, f)
         os.replace(path + ".new", path)
     except OSError as e:
         print("tv guide:", e)
-    return new
+
+
+def welcome(lib, new, t=None):
+    """New titles get on today, right after what's coming up next: nothing that's on, or lined up, changes. What was planned after that moves back.
+    new: {(kind, id)}. Returns ([(channel you see, title, when)], {(channel, kind, id, when it was): when it is now})"""
+    t = time.time() if t is None else t
+    name, start, end = day_of(t)
+    day, long, placed, moves, seen = dict(_day(lib, t)), lengths(lib), [], {}, picks()
+    fresh = plan(lib, name, start, end) if any(n not in day for n, _t, _s in channels(lib)) else {}
+    for n, title, some in channels(lib):
+        if n not in day:  # these make a channel that wasn't there
+            day[n] = fresh[n]
+        elif day[n][0] != title:  # another channel has that number from tomorrow on
+            continue
+        row = [tuple(r) for r in day[n][1]]
+        k = min(bisect.bisect_right([r[0] for r in row], t) + 1, len(row))
+        later = {r[2:] for r in row[k:]}
+        all_ = [(e, s) for s, eps in some for e in eps] if n not in (8, 9) else [(m, None) for m in some]
+        come = [(x, s) for x, s in all_ if (x["kind"], x["id"]) in new and (x["kind"], x["id"]) not in later][:FIRST_IN_LINE]
+        at = first = row[k][0] if k < len(row) else row[-1][1]
+        put = []
+        for x, s in come:
+            if at < end:
+                put.append((at, at + long[x["kind"], x["id"]], x["kind"], x["id"]))
+                placed.append((place(n, seen), called(x, s), at))
+                at = put[-1][1]
+        if put:
+            for a, b, kind, i in row[k:]:
+                if a + at - first < end:
+                    put.append((a + at - first, b + at - first, kind, i))
+                    moves[place(n, seen), kind, i, a] = put[-1][0]
+            day[n] = (title, row[:k] + put)
+    mine = {"ours": OURS, **{k: v for k, v in seen.items() if k not in ("numbers", "places")}}
+    if placed or fresh:
+        _keep(os.path.join(_folder(), name + ".json"), mine, day, t)
+    name, start, _end = day_of(end + 1)
+    if os.path.exists(os.path.join(_folder(), name + ".json")):  # you looked at tomorrow already: a channel that's new has to be there too
+        day = dict(_day(lib, start + 1))
+        more = {n: x for n, x in plan(lib, name, start, _end).items() if n not in day}
+        if more:
+            _keep(os.path.join(_folder(), name + ".json"), mine, {**day, **more}, t)
+    return sorted(placed, key=lambda p: p[2]), moves
+
+
+def note_new(new, t=None):
+    """Remember what's new, for the guide."""
+    t = time.time() if t is None else t
+    old = {k: at for k, at in (su.conf_get("tv_new") or {}).items() if t - at < STAYS_NEW}
+    su.conf_set("tv_new", {**old, **{f"{kind}:{i}": int(t) for kind, i in new}})
+
+
+def new_ones(t=None):
+    """{(kind, id)} of what came in the last few days."""
+    t = time.time() if t is None else t
+    return {(k.split(":")[0], int(k.split(":")[1])) for k, at in (su.conf_get("tv_new") or {}).items() if t - at < STAYS_NEW}
+
+
+def swap(ids):
+    """Kodi gave some titles another number (a video with a new name): the same ones stay on at the same time. ids: {(kind, id): (kind, new id)}"""
+    for name in su.listdir(_folder()):
+        path = os.path.join(_folder(), name)
+        try:
+            with open(path) as f:
+                day = json.load(f)
+            new = {n: x if n == "picks" else [x[0], [[a, b, *ids.get((k, i), (k, i))] for a, b, k, i in x[1]]] for n, x in day.items()}
+            if new != day:
+                with open(path + ".swap", "w") as f:
+                    json.dump(new, f)
+                os.replace(path + ".swap", path)
+        except (OSError, ValueError, TypeError, AttributeError, IndexError) as e:
+            print("tv guide:", e)
+    old = su.conf_get("tv_new") or {}
+    renamed = {f"{a}:{i}": f"{b}:{j}" for (a, i), (b, j) in ids.items()}
+    if renamed.keys() & old.keys():
+        su.conf_set("tv_new", {renamed.get(k, k): at for k, at in old.items()})
 
 
 def titles(lib):
@@ -459,8 +540,16 @@ class Tuner:
         drive = ch and kodi.outside(ch["on"]["file"])
         raise kodi.Trouble(f"{os.path.basename(drive)} isn't plugged in, so there's nothing on." if drive and not os.path.isdir(drive) else "That one isn't there any more.")
 
+    def _newest(self, row, i):
+        """The same one in the guide as it is now: something new may have come in between since it started."""
+        a, _b, x = row[i][:3]
+        ch = next((c for c in guide(self.lib, a + 1) if c["id"] == self.n), None)
+        k = next((k for k, r in enumerate(ch["row"]) if r[0] >= a - 1 and r[2]["file"] == x["file"]), None) if ch else None
+        return (row, i) if k is None else (ch["row"], k)
+
     def after(self, row, i):
         """What comes after it, also past the end of the day."""
+        row, i = self._newest(row, i)
         if i + 1 >= len(row):
             tomorrow = next((c for c in guide(self.lib, row[-1][1] + 1) if c["id"] == self.n), None)
             if tomorrow is None:

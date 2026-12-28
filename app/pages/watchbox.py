@@ -1,6 +1,7 @@
 """Your movies and shows, on Home (under the categories) and on Media: what you're in the middle of, your shows, your movies. Posters and all of it
 come from Kodi's own library (kodi.py), and Kodi plays them."""
 import math
+import subprocess
 import threading
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
@@ -22,6 +23,7 @@ EPISODE = 38                   # letters: how wide an episode wants to be
 REST = 350                     # ms on a poster before the room takes its colors
 SETTLE = 500                   # ms: drives come and go in bursts
 OURS = "kodi"
+STORY = 400                    # letters of what it's about, in the little box at the mouse
 CLOCK = 20                     # seconds between looks at what's on TV
 
 
@@ -37,6 +39,16 @@ def poster(path, w, h):
     except GLib.Error as e:
         print("poster:", e.message)
         return None
+
+
+def short(text):
+    return text if len(text) <= STORY else text[:STORY].rsplit(" ", 1)[0] + "…"
+
+
+def tip(t, cut, next_=False):
+    """What the mouse says: what it's called and what it's about. None if you can read all there is already."""
+    name, about = kodi.told(t, next_)
+    return f"{name}\n\n{short(about)}" if about else name if cut else None
 
 
 class Poster(Gtk.Button):
@@ -60,8 +72,7 @@ class Poster(Gtk.Button):
 
     def about(self):
         ui.describe(self, self.t["title"], kodi.line(self.t))
-        if self.t["title"] != self.text.get_text():
-            self.set_tooltip_text(self.t["title"])
+        self.set_tooltip_text(tip(self.t, self.t["title"] != self.text.get_text(), self.text.get_text() == kodi.line(self.t)))
 
     def name(self):
         return self.t["title"]
@@ -127,7 +138,8 @@ class Channel(Poster):
 
     def about(self):
         ui.describe(self, f"Channel {self.t['id']}, {self.t['title']}", tv.line(self.t))
-        self.set_tooltip_text(tv.line(self.t))
+        about = kodi.told(self.t)[1]
+        self.set_tooltip_text(tv.line(self.t) + f"\n\n{short(about)}" * bool(about))
 
     def name(self):
         return tv.called(self.t["on"], self.t["show"])
@@ -186,7 +198,22 @@ class Section:
         self.row, self.grid = ui.Tiles(gap=GAP, row_gap=GAP), ui.hideable(ui.vbox(gap=GAP))
         self.shut = ui.hideable(ui.button("Close", box.back, "quiet"))
         self.shown, self.all, self.last = [], [], None  # the posters in the row, those in the grid, and the "All" tile
-        self.widget = ui.hideable(ui.vbox(ui.hbox(ui.label(title, "h"), self.shut, expand_first=True), self.row, self.grid, gap=9))
+        self.story = ui.label("", "dim", "small", wrap=True)  # what the one you're on is about. Next to the heading, so nothing moves when it comes and goes
+        self.story.set_lines(2)
+        self.story.set_ellipsize(Pango.EllipsizeMode.END)
+        self.story.set_valign(Gtk.Align.CENTER)
+        head = Gtk.Box(spacing=18)
+        head.pack_start(ui.label(title, "h"), False, False, 0)
+        head.pack_start(self.story, True, True, 0)
+        head.pack_end(self.shut, False, False, 0)
+        self.widget = ui.hideable(ui.vbox(head, self.row, self.grid, gap=9))
+        lay = self.story.create_pango_layout("X\nX")
+        self.story.set_size_request(-1, lay.get_pixel_size()[1])
+
+    def tell(self, p):
+        """p: the poster you're on, or None."""
+        name, about = kodi.told(p.t, self.name == "keep") if p is not None else ("", "")
+        self.story.set_markup(f"<b>{GLib.markup_escape_text(name)}</b>  {GLib.markup_escape_text(about)}" if about else "")
 
     def text(self, t):
         return kodi.line(t) if self.name == "keep" else t["title"]
@@ -274,9 +301,13 @@ class Panel:
         self.go.add(ui.hbox(ui.Icon("play", 18), self.words, gap=10))
         self.go.connect("clicked", lambda *_: box.play(kodi.plays(self.t)))
         ui.cls(self.go, "keep-on")
+        self.story = ui.hideable(ui.label("", "dim", wrap=True))  # what the show is about, or the episode you're on
+        self.story.set_lines(3)
+        self.story.set_ellipsize(Pango.EllipsizeMode.END)
+        self.story.set_yalign(0)
         self.seasons, self.tabs = ui.Flow(gap=6, row_gap=6), {}
         self.list, self.rows = ui.Tiles(gap=14, row_gap=2), []
-        self.widget = ui.hideable(ui.cls(ui.vbox(ui.hbox(self.name, shut, expand_first=True), self.go, self.seasons, self.list, gap=12), "card"))
+        self.widget = ui.hideable(ui.cls(ui.vbox(ui.hbox(self.name, shut, expand_first=True), self.story, self.go, self.seasons, self.list, gap=12), "card"))
         self._filling = False
 
     def show(self, t, section):
@@ -285,6 +316,9 @@ class Panel:
         put(self.name, t["title"])
         put(self.words, f"{'Continue' if t['last'] else 'Start with'} {kodi.number(nxt)} · {nxt['title']}" + (f" · {kodi.left(nxt)}" if kodi.far(nxt) else ""))
         ui.describe(self.go, self.words.get_text())
+        self.story.set_visible(bool(t["about"]) or any(e["about"] for e in t["episodes"]))
+        self.story.set_size_request(-1, self.story.create_pango_layout("X\nX\nX").get_pixel_size()[1])  # (always as high, or the episodes would move)
+        self.tell(None)
         self.seasons.clear()
         self.tabs = {}
         for s in sorted({e["season"] for e in t["episodes"]}, key=lambda s: (s == 0, s)):  # the specials last
@@ -295,6 +329,11 @@ class Panel:
         was = self.box.seasons.get(t["id"])  # the one you were in last
         self.pick(was if was in self.tabs else nxt["season"])
         self.widget.show()
+
+    def tell(self, e):
+        """e: the episode you're on, or None."""
+        name, about = kodi.told(e) if e and e["about"] else ("", self.t["about"] if self.t else "")
+        self.story.set_markup(f"<b>{GLib.markup_escape_text(name)}</b>  " * bool(name) + GLib.markup_escape_text(about))
 
     def _picked(self, _b, s):
         if not self._filling:
@@ -319,6 +358,8 @@ class Panel:
             b.connect("clicked", lambda _b, e=e: self.box.play(e))
             b.connect("button-press-event", lambda b, ev: ev.button == 3 and self.box.menu(b, ev))
             b.connect("popup-menu", lambda b: self.box.menu(b, None))
+            for sig, on in (("focus-in-event", True), ("focus-out-event", False), ("enter-notify-event", True), ("leave-notify-event", False)):
+                b.connect(sig, lambda _w, _ev, on=on, e=e: (self.tell(e if on else None), False)[1])
             self.rows.append(b)
             self.list.put(ui.describe(ui.cls(b, "tile"), name.get_text(), how))
         self.list.show_all()
@@ -336,6 +377,7 @@ class WatchBox:
     # shared by the one on Home and the one on Media
     seasons = {}      # {show: the season you were in last}, until Tech Station closes
     pics = {}         # {path: its picture}
+    tv_on = None      # tv.Television while that plays in Kodi
     playing = False   # from the press until it's over
 
     def __init__(self, app, moved, tinted, reveal, roomy=False):
@@ -355,7 +397,15 @@ class WatchBox:
         self.movies = Section(self, "movies", "Movies", "All movies", lines)
         self.sections = (self.keep, self.tv, self.shows, self.movies)
         self.panel, self.came = Panel(self), None  # (which title you came from when something opened)
-        self.widget = ui.hideable(ui.vbox(self.note, *[s.widget for s in self.sections], gap=24))
+        self.setup, x = ui.card()  # no Kodi, or nothing in it
+        self.set_title, self.set_text = ui.label("", "h"), ui.label("", "dim", wrap=True)
+        self.set_go = ui.button("", self._set_up, "go")
+        self.set_go.set_halign(Gtk.Align.START)
+        for w in (self.set_title, self.set_text, self.set_go):
+            x.pack_start(w, False, False, 0)
+        ui.hideable(self.setup)
+        self.roomy, self.start, self.none = roomy, None, True  # (start: how to start Kodi, none: there isn't one)
+        self.widget = ui.hideable(ui.vbox(self.setup, self.note, *[s.widget for s in self.sections], gap=24))
         self.columns, self.wide, self.room = MOST, self.small, 0
 
     # ------------------------------------------------------------ staying up to date
@@ -427,14 +477,16 @@ class WatchBox:
         def work():
             now = kodi.stamp()
             new = lib if now == was and lib is not None else kodi.read() if now else None
-            return now, new, kodi.unplugged(new) if new else set()
+            return now, new, kodi.unplugged(new) if new else set(), None if new else kodi.installed()
 
         def done(r):
             self._busy = False
             if isinstance(r, Exception):  # Kodi is writing to it right now. Later, then
                 print("home movies:", r)
             else:
-                self.stamp, self.lib, self.off = r
+                self.stamp, self.lib, self.off, self.start = r
+                if self.lib and WatchBox.tv_on:  # what's new gets on there too
+                    WatchBox.tv_on.lib = self.lib
                 if self.on:
                     self._fill()
             if self._again:
@@ -445,11 +497,16 @@ class WatchBox:
     # ------------------------------------------------------------ drawing
     def _fill(self):
         lib = self.lib
-        if self.widget.get_visible() != bool(lib):
-            self.widget.set_visible(bool(lib))
+        there = bool(lib) or self._ask_for_kodi()
+        self.setup.set_visible(not lib)
+        if self.widget.get_visible() != there:
+            self.widget.set_visible(there)
             self.moved()
         if not lib:
             self.back(quiet=True)
+            self.key = None
+            for w in (self.note, *[s.widget for s in self.sections]):
+                w.hide()
             return
         put(self.note, f"{' and '.join(sorted(shelf.folder_name(d) for d in self.off))} isn't plugged in, so what's on it can't play right now." if self.off else "")
         self.note.set_visible(bool(self.off))
@@ -482,6 +539,30 @@ class WatchBox:
         for p in self._posters():
             p.dim(kodi.outside(kodi.plays(p.t)["file"]) in self.off)
         self._now_on()
+
+    def _ask_for_kodi(self):
+        """What to do if there's nothing to show. True if there's something to say about it."""
+        if su.FAKE or not su.conf_get("home_watch", True):
+            return False
+        self.none = self.start is None
+        if self.none:
+            put(self.set_title, "Kodi is missing")
+            put(self.set_text, "Your movies, your shows and the TV channels need it. The installer gets it for you, and asks for your password.")
+            self.set_go.set_label("Install Kodi")
+            return True
+        put(self.set_title, "Kodi doesn't know your movies and shows yet")
+        put(self.set_text, "In Kodi: Videos → Files → Add videos…, pick the folder they're in, and say if it's movies or TV shows. You do that once. After that, "
+            "what's new on your drive gets in by itself.")
+        self.set_go.set_label("Open Kodi")
+        return self.roomy  # (only on Media: Home doesn't nag)
+
+    def _set_up(self):
+        if self.none:
+            return self.app.page("settings").run_installer("--yes")
+        try:
+            subprocess.Popen(self.start, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            self.app.say(f"Couldn't open Kodi: {e.strerror}")
 
     def _posters(self):
         return [p for s in self.sections for p in s.shown + s.all]
@@ -732,7 +813,7 @@ class WatchBox:
         if su.FAKE:
             WatchBox.playing = False
             return
-        box = tv.Television(self.lib, ch["id"])
+        box = WatchBox.tv_on = tv.Television(self.lib, ch["id"])
 
         def on_air():
             GLib.idle_add(lambda: (su.background(window_of_kodi, lambda xid: bring_forward(xid, self.app.win)), False)[1])
@@ -750,6 +831,7 @@ class WatchBox:
             return closed, wrong
 
         def done(r):
+            WatchBox.tv_on = None
             if isinstance(r, Exception):
                 print("tv:", r)
                 r = False, "The TV didn't want to. Try something from its poster."
@@ -817,6 +899,8 @@ class WatchBox:
 
         def now():
             self._rest = 0
+            for s in self.sections:
+                s.tell(p if p in s.posters() else None)
             self.tinted(tint(p.pix) if p is not None and p.pix is not None else None)
             return False
         self._rest = GLib.timeout_add(REST, now)
