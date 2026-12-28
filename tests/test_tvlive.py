@@ -83,11 +83,46 @@ class Headlines(unittest.TestCase):
             self.assertRaises(ValueError, livenews.read, bad, "X", True, self.NOW)
 
     def test_in_turn_and_nothing_twice(self):
-        a = [{"title": t, "local": True, "at": self.NOW - 60} for t in ("Storm floods Paterson streets", "Mall reopens after scare")]
-        b = [{"title": t, "local": False, "at": self.NOW - 60} for t in ("World leaders gather", "Storm floods streets in Paterson, NJ", "Markets rise again")]
-        old = [{"title": "Old thing", "local": True, "at": self.NOW - 9 * 86400}]
+        a = [{"title": t, "from": "A", "local": True, "at": self.NOW - 60} for t in ("Storm floods Paterson streets", "Mall reopens after scare")]
+        b = [{"title": t, "from": "B", "local": False, "at": self.NOW - 60} for t in ("World leaders gather", "Storm floods streets in Paterson, NJ", "Markets rise again")]
+        old = [{"title": "Old thing", "from": "A", "local": True, "at": self.NOW - 9 * 86400}]
         self.assertEqual([s["title"] for s in livenews.mix([a, b, old, []], self.NOW)], [a[0]["title"], b[0]["title"], a[1]["title"], b[2]["title"]])
         self.assertEqual(livenews.mix([old], self.NOW), old)          # (better than nothing)
+
+    # what was in the feeds on 28 December 2026, around noon
+    CUBA = ["World leaders react to U.S. attack on Cuba, predominantly with condemnation", "U.S. launched strike on Cuba. And, Megaspeed charged for alleged illegal chip transfers",
+            "Revelers flood Miami's Little Havana neighborhood to celebrate U.S. strikes on Cuba", "A timeline of U.S.-Cuba tensions from revolution to Trump's energy blockade"]
+    STORM = ["Nor'easter hits NYC, NJ, CT after Christmas weekend with heavy rain, damaging winds, flooding", "Powerful storms bring heavy rain, snow to the East and West coasts",
+             "Dangerous winds, floods expected in NY and NJ Monday. It'll be 'very unpleasant outside.'"]
+    REST = ["Singapore charges Megaspeed for alleged transfers of Nvidia AI chips", "2 injured, suspect held after NJ Transit train altercation at Princeton Junction",
+            "Yes, it's really called 'PISS': Inside the crude yet earnest Brooklyn queer magazine", "Flatbush building collapse leaves Brooklyn family hoping for a fresh start",
+            "Trump says he won't sign AI chips export control bill but it will become law without him", "Trump targets Somali remittances in new national security move"]
+
+    def some(self, *titles, who="A", local=False):
+        return [{"title": t, "about": "", "from": who, "local": local, "at": self.NOW - 60} for t in titles]
+
+    def test_every_story_once(self):
+        same = livenews.alike(self.CUBA + self.STORM + self.REST)
+        for story in (self.CUBA, self.STORM):
+            for t in story[1:]:
+                self.assertTrue(same(story[0], t), t)
+        for i, a in enumerate(self.REST):
+            for b in [*self.REST[i + 1:], self.STORM[0], self.CUBA[0]]:
+                self.assertFalse(same(a, b), (a, b))
+        out = [s["title"] for s in livenews.mix([self.some(*self.CUBA, *self.REST[:1]), self.some(*self.STORM, *self.REST[1:4], who="B", local=True), self.some(*self.REST[4:], who="C")], self.NOW)]
+        self.assertEqual((len(out), sum("Cuba" in t for t in out), sum(t in self.STORM for t in out)), (8, 1, 1))
+        many = [f"{x}{y} opens" for x in ("Alpha", "Bravo", "Delta") for y in ("quartz", "velvet", "zephyr", "walnut")]
+        self.assertEqual(len(livenews.mix([self.some(*many)], self.NOW)), livenews.EACH)
+
+    def test_it_goes_on_where_it_was(self):
+        a, b, c, d = self.some(self.CUBA[0], self.REST[0], self.STORM[0], self.REST[1])
+        self.assertEqual(livenews.onward([], 0, [a, b]), ([a, b], 0))
+        self.assertEqual(livenews.onward([a, b, c], 1, [c, b, a]), ([a, b, c], 1))
+        new, = self.some(self.CUBA[2])
+        self.assertEqual(livenews.onward([a, b, c], 0, [d, new, b, c]), ([new, d, b, c], 0))     # reworded: still the one you're on, and what's new comes next
+        self.assertEqual(livenews.onward([a, b, c], 1, [a, c, d]), ([a, d, c], 1))               # gone: the next one
+        self.assertEqual(livenews.onward([a, b], 1, [a]), ([a], 0))
+        self.assertEqual(livenews.onward([a], 0, [d]), ([d], 0))
 
     def test_feeds_that_are_down(self):
         def get(url, _most):
@@ -362,6 +397,17 @@ class Channel(S.Set):
         p._second()
         self.assertTrue(T.until(lambda: len(live.stories) == 3))
         self.assertEqual(live.stories[live.item]["title"], on)
+
+    def test_new_headlines_dont_start_it_over(self):
+        p, live, _mpv = self.refused()
+        now = time.time()
+        some = lambda *t: [{"title": x, "about": "", "from": "A", "local": False, "at": now} for x in t]  # noqa: E731
+        live.stories, live.item = some("Boat sinks near Ecuador", "Strikes on Cuba begin", "Mall opens again"), 1
+        self.news = lambda: some("Mall opens again", "Havana after the strikes on Cuba", "Boat sinks near Ecuador", "Train stops")
+        live.feeds()
+        self.assertTrue(T.until(lambda: len(live.stories) == 4))
+        self.assertEqual((live.item, [s["title"] for s in live.stories]), (1, ["Boat sinks near Ecuador", "Havana after the strikes on Cuba", "Train stops", "Mall opens again"]))
+        p.compose()
 
     def test_no_headlines_either(self):
         def none():

@@ -38,10 +38,6 @@ WITHIN = 6 * 3600      # all of them wrote about it in so many seconds
 MANY, FEW = 4, 2       # so many newsrooms: out of WORLD, and out of LOCAL (then it also has to sound serious)
 SERIOUS = re.compile(r"shots? fired|shooter|mass shooting|gunfire|shelter[- ]in[- ]place|evacuat|explo(sion|de)|state of emergency|derail|collaps|amber alert|tornado|earthquake|"
                      r"blackout|terror|hostage|manhunt|wildfire", re.I)
-STOP = set("""after with from that this says said say have will over their about into what when were been they more than amid year years people first could would trump president white house
-news update updates live report reports video state states city york jersey where which while your just being against before during under between there here near man woman police and for the
-new his her hers its out who how why are was has had not but all can may now get gets one two three launched launch american americans u.s day days week month time make makes take takes
-christmas monday tuesday wednesday thursday friday saturday sunday morning night""".split())
 
 
 # ------------------------------------------------------------------ where you are
@@ -182,15 +178,16 @@ def warnings(now=None):
 
 
 # ------------------------------------------------------------------ stories
-def _words(title):
-    return {re.sub(r"'?s$", "", w) for w in re.findall(r"[a-z][a-z']{2,}", title.lower().replace("’", "'"))} - STOP
+def _same(key, words, m):
+    """Is that the story of m? They keep finding other words for it: one of what it's most about is enough, or two of all they have in common."""
+    return bool(set(key) & set(m["key"])) or len(set(words) & set(m.get("words", []))) >= 2
 
 
 def big(world, local, now):
     """The stories they all have: [{"kind", "key", "big", "small", ...}]. world, local: headlines from livenews.read()."""
     out = []
     for some, need, serious in ((world, MANY, False), (local, FEW, True)):
-        some = [(s, _words(s["title"])) for s in some if now - WITHIN < s["at"] <= now + 600 and (not serious or SERIOUS.search(s["title"]))]
+        some = [(s, livenews.words(s["title"])) for s in some if now - WITHIN < s["at"] <= now + 600 and (not serious or SERIOUS.search(s["title"]))]
         for s, words in sorted(some, key=lambda x: -x[0]["at"]):  # (the newest title is the one that knows most)
             like = [(o, w) for o, w in some if len(w & words) >= 2]
             who = list(dict.fromkeys(o["from"] for o, _w in like))
@@ -201,10 +198,11 @@ def big(world, local, now):
                 for x in w & words:
                     count[x] = count.get(x, 0) + 1
             key = sorted(count, key=lambda x: (-count[x], x))[:3]
-            if any(set(key) & set(o["key"]) for o in out):
+            all_ = sorted((x for x in count if count[x] > 1), key=lambda x: (-count[x], x))[:12]
+            if any(_same(key, all_, o) for o in out):
                 continue
             said = ", ".join(who[:2]) + (f" and {len(who) - 2} more" if len(who) > 2 else "")
-            out.append({"kind": "news", "key": key, "id": "", "big": s["title"], "small": f"Now on {said}", "about": s["about"], "cut": True, "extreme": False})
+            out.append({"kind": "news", "key": key, "words": all_, "id": "", "big": s["title"], "small": f"Now on {said}", "about": s["about"], "cut": True, "extreme": False})
     return out
 
 
@@ -235,7 +233,7 @@ def told():
     try:
         with open(KEPT) as f:
             some = json.load(f)
-        return [m for m in some if time.time() - m["at"] < KEEP and m["kind"] in ("weather", "news")]
+        return [m for m in some if time.time() - m.get("seen", m["at"]) < KEEP and m["kind"] in ("weather", "news")]
     except (OSError, ValueError, TypeError, KeyError):
         return []
 
@@ -243,20 +241,36 @@ def told():
 def tell(some, x, now=None):
     """You've heard about this one. Returns the new list."""
     now = now or time.time()
-    some = [m for m in some if now - m["at"] < KEEP] + [{"kind": x["kind"], "key": x["key"], "id": x["id"], "at": now}]
+    some = [m for m in some if now - m.get("seen", m["at"]) < KEEP] + [{"kind": x["kind"], "key": x["key"], "words": x.get("words", []), "id": x["id"], "at": now}]
+    _keep(some)
+    return some
+
+
+def still(some, stories, now=None):
+    """These are big now. What you heard about already stays told for as long as they go on about it. Returns the new list."""
+    now, new = now or time.time(), []
+    for m in some:
+        on = m["kind"] == "news" and any(_same(x["key"], x.get("words", []), m) for x in stories)
+        new.append({**m, "seen": now} if on else m)
+    if new != some:
+        _keep(new)
+    return new
+
+
+def _keep(some):
     try:
         os.makedirs(os.path.dirname(KEPT), exist_ok=True)
         with open(KEPT, "w") as f:
             json.dump(some, f)
     except OSError as e:
         print("tv break:", e)
-    return some
 
 
 def fresh(x, some, now=None):
-    """Haven't you heard about it? The same warning counts once, and the same kind once a day (unless it got a lot worse), a story once in two, and two stories a day is enough."""
+    """Haven't you heard about it? The same warning counts once, and the same kind once a day (unless it got a lot worse), a story once until
+    nobody had it for two days, and two stories a day is enough."""
     now = now or time.time()
     mine = [m for m in some if m["kind"] == x["kind"]]
     if x["kind"] == "weather":
         return not any(m["key"] == x["key"] and (now - m["at"] < DAY or x["id"] and m.get("id") == x["id"]) for m in mine)
-    return sum(now - m["at"] < DAY for m in mine) < 2 and not any(set(m["key"]) & set(x["key"]) and now - m["at"] < 2 * DAY for m in mine)
+    return sum(now - m["at"] < DAY for m in mine) < 2 and not any(_same(x["key"], x.get("words", []), m) and now - m.get("seen", m["at"]) < 2 * DAY for m in mine)
