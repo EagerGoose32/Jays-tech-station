@@ -1795,6 +1795,28 @@ class Audio(unittest.TestCase):
         self.assertEqual(mpvlib.heard_as([*both, {"type": "audio", "id": 3}, {"type": "audio", "id": 4, "lang": "tha"}]), [(1, "English"), (2, "German"), (3, "Track 3"), (4, "THA")])
 
 
+class Chips(unittest.TestCase):
+    """Which graphics chip unpacks the video."""
+
+    def order(self, *vendors, version=mpvlib.LISTS):
+        with tempfile.TemporaryDirectory() as top:
+            for i, who in enumerate(vendors):
+                os.makedirs(f"{top}/renderD{128 + i}/device")
+                with open(f"{top}/renderD{128 + i}/device/vendor", "w") as f:
+                    f.write(who + "\n")
+            os.makedirs(f"{top}/card0-eDP-1")
+            with mock.patch.object(mpvlib, "DRM", top):
+                return mpvlib.decoders(version)
+
+    def test_the_small_one_first(self):
+        intel, amd, nvidia, as_it_was = "0x8086", "0x1002", "0x10de", {"hwdec": "auto-copy-safe"}
+        for vendors, node in (((intel, nvidia), 128), ((nvidia, intel), 129), ((nvidia, amd), 129)):
+            self.assertEqual(self.order(*vendors), {"hwdec": "vaapi-copy,auto-copy-safe", "vaapi-device": f"/dev/dri/renderD{node}"})
+        for vendors in ((), (nvidia,), (intel,), (amd,)):  # nothing to choose
+            self.assertEqual(self.order(*vendors), as_it_was)
+        self.assertEqual(self.order(intel, nvidia, version=mpvlib.LISTS - 1), as_it_was)  # an mpv that would take the list for one odd name
+
+
 @unittest.skipUnless(mpvlib.lib(), "needs libmpv")
 class RealMpv(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
