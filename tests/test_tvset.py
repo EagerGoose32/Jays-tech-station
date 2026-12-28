@@ -555,6 +555,40 @@ class Set(V.Home):
         self.plays()
         self.assertEqual((p.now[0][p.now[1]][2]["id"], p.shifted), (live["id"], False))
 
+    def test_the_guide_says_what_is_playing(self):
+        p, mpv = self.p, self.on()
+        def strip():
+            with mock.patch.object(tube, "guide", return_value=[]) as drawn:
+                p.compose()
+            return drawn.call_args[0][-1], drawn.call_args[0][6]
+        row, i = p.now
+        mpv.at, mpv.long = 325.0, 1300.0
+        p.remote("north")
+        p.remote("down")
+        p.remote("right")
+        cell = p._cell()
+        on, info = strip()
+        self.assertEqual(on, ("NOW PLAYING", 4, row[i][3]["title"], f"{kodi.number(row[i][2])} · {row[i][2]['title']}", tube.span(*row[i][:2], self.m.weather.fahrenheit()), 0.25))
+        self.assertEqual(info[0], cell[3]["title"])      # and up there it's still the one you're looking at
+        self.assertIn("  ·  in ", info[2])
+        self.assertTrue(p.compose())
+        p.remote("back")
+        p.remote("pause")
+        p.remote("north")
+        self.assertEqual((strip()[0][0], strip()[0][4]), ("PAUSED", "5:25 / 21:40"))  # not in step with the guide any more
+        self.assertIn(" left", strip()[1][2])
+        p._nothing("Nothing here.")
+        self.assertEqual(strip()[0], ("NO SIGNAL", 4, "Cartoons", "", "", None))
+        p.compose()
+        p.tune(5)
+        self.assertEqual(strip()[0][:3], ("ONE MOMENT", 5, "Comedy"))
+        p.compose()
+
+    def test_how_long_it_takes(self):
+        with mock.patch.object(time, "time", lambda: 10000.0):
+            for a, b, said in ((9000, 10740, "12 min left"), (9000, 13600, "1 h left"), (9000, 10010, "1 min left"), (10000 + 35 * 60, 99999, "in 35 min"), (10000 + 85 * 60, 99999, "in 1 h 25 min")):
+                self.assertEqual(self.p._until((a, b)), said)
+
     def test_the_guide_is_not_made_for_every_picture(self):
         p = self.p
         self.on()
@@ -1338,12 +1372,12 @@ class Drawing(unittest.TestCase):
             self.assertEqual(tube.wide_for(w, h), wide)
             pic = cairo.ImageSurface(cairo.FORMAT_RGB24, wide, tube.H)
             cr, rows = cairo.Context(pic), [(n, f"Channel {n}", [(0, 9000, "Something", False, True)]) for n in range(9)]
-            tube.guide(cr, lambda cr: tube.static(cr), rows, 8, 0, 60, ("Something", "about", "now"), [("X", "WATCH")], True, wide)
+            tube.guide(cr, lambda cr: tube.static(cr), rows, 8, 0, 60, ("Something", "about", "now"), [("X", "WATCH")], True, wide, None, ("PAUSED", 13, "A very long name " * 9, "S1 E1 · and that too " * 9, "7:30 – 8:00 PM", 1.4))
             pic.flush()
             data, at = bytes(pic.get_data()), lambda x, y: y * pic.get_stride() + x * 4  # noqa: E731
             self.assertNotEqual(data[at(wide - 30, 440):][:3], data[at(wide - 2, 440):][:3])  # the grid goes on to the right edge
             red = [y for y in range(0, tube.H, 2) for x in range(0, wide, 2) if data[at(x, y) + 2] > 200 and data[at(x, y) + 1] < 120]
-            self.assertTrue(red and max(red) < 220)       # where we are now is only on the line with the times
+            self.assertTrue(red and max(red) < 240)       # where we are now is only on the line with the times
             for draw in (lambda: tube.blue(cr, "NO SIGNAL", "why", wide), lambda: tube.calm(cr, "ONE MOMENT", wide), lambda: tube.power(cr, 0.5, wide),
                          lambda: tube.banner(cr, 1, "a", "b", "c", "d", "e", wide), lambda: tube.volume(cr, 50, w=wide), lambda: tube.number(cr, 1, "a", wide)):
                 draw()

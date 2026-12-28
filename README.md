@@ -31,7 +31,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 - **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer switches it off.
 
 <p>
-  <img src="docs/screenshots/tv-guide.png" width="49%" alt="The TV guide: what's on now and next on every channel">
+  <img src="docs/screenshots/tv-guide.png" width="49%" alt="The TV guide: what is playing, and what is on now and next on every channel">
   <img src="docs/screenshots/tv-menu.png" width="49%" alt="The TV's own menu, over a cartoon: subtitles, subtitle timing, sleep timer">
   <img src="docs/screenshots/tv-forward.png" width="49%" alt="Fast forward, with stripes over the picture like a VCR">
 </p>

@@ -1346,6 +1346,26 @@ class TvPage(ui.Page):
         twelve = weather.fahrenheit()
         return (show or what)["title"], f"{kodi.number(what)} · {what['title']}" if show else what.get("year", ""), tube.span(a, b, twelve)
 
+    def _times(self, when):
+        """When what you're watching is on. Or how far in you are, if you skipped: then the guide's time isn't yours any more."""
+        return f"{tube.length(self._where())} / {tube.length(self.player.long)}" if self.shifted and self.player else when
+
+    def _playing_now(self):
+        """The strip in the guide: what you're watching, whatever you're looking at in there. See tube.guide()."""
+        if not self.now or self.mode != "video" or not self.player:
+            return "NO SIGNAL" if self.mode == "blue" else "ONE MOMENT", self.n, self._name(), "", "", None
+        title, about, when = self._about(*self._middle())
+        return "PAUSED" if self.paused else "NOW PLAYING", self.n, title, str(about), self._times(when), self._where() / self.player.long if self.player.long else None
+
+    @staticmethod
+    def _until(cell):
+        """'12 min left', or 'in 1 h 25 min'"""
+        now = time.time()
+        live = cell[0] <= now
+        many = max(1, round(((cell[1] if live else cell[0]) - now) / 60))
+        said = " ".join(x for x in (f"{many // 60} h" * (many > 59), f"{many % 60} min" * bool(many % 60)) if x)
+        return f"{said} left" if live else f"in {said}"
+
     # ------------------------------------------------------------ drawing
     def _picture(self):
         """From mpv's own thread: there's a new one."""
@@ -1426,8 +1446,9 @@ class TvPage(ui.Page):
             rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s, bool(self.marks and self._marked(n, a))) for a, b, x, s in some]) for n, title, some in g["rows"]]
             later, n = bool(cell and cell[0] > t), g["rows"][g["at"]][0]
             keys = [(yes, "PLAY IT NOW"), ("R" if west == "I" else west, "NO REMINDER" if self._marked(n, cell[0]) else "REMIND ME")] if later else [(yes, "WATCH")]
-            self._spots = tube.guide(cr, self._inside, rows, g["at"], g["start"], t, self._about([cell], cell[0]) if cell else ("", "", ""),
-                                     [*keys, (no, "CLOSE")], weather.fahrenheit(), self.w, cell and cell[0])
+            title, about, when = self._about([cell], cell[0]) if cell else ("", "", "")
+            self._spots = tube.guide(cr, self._inside, rows, g["at"], g["start"], t, (title, str(about), f"{when}  ·  {self._until(cell)}" if cell else ""),
+                                     [*keys, (no, "CLOSE")], weather.fahrenheit(), self.w, cell and cell[0], self._playing_now())
         else:
             shaky = self.paused and not self._wound and not ui.calm() and not self._dim()
             cr.save()
@@ -1453,15 +1474,12 @@ class TvPage(ui.Page):
             elif "banner" in self.until and self.now:
                 row, i = self.now
                 title, about, when = self._about(*self._middle())
-                if self.shifted and self.player:  # (the guide's time isn't yours any more)
-                    when = f"{tube.length(self._where())} / {tube.length(self.player.long)}"
-                tube.banner(cr, self.n, name, title, about, when, tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
+                tube.banner(cr, self.n, name, title, about, self._times(when), tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
             elif "volume" in self.until or self.mute:
                 tube.volume(cr, self.level, self.mute, self.w)
             if self.menu:
                 title, about, when = self._about(*self._middle()) if self.now else ("", "", "")
-                if self.shifted and self.player and self.now:
-                    when = f"{tube.length(self._where())} / {tube.length(self.player.long)}"
+                when = self._times(when) if self.now else ""
                 self._spots = self.menu.draw(cr, title or f"Channel {self.n}", " · ".join(x for x in (about, when) if x), self.w)
             elif self.offer and "offer" in self.until:
                 yes, no = self._labels()[:2]

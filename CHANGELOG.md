@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.63.0
+- **The guide says what's playing, whatever you're looking at in it.** Between the picture and the channels there's a strip with the channel, the show, which episode, when it's on and how far it is. If you skipped or wound, it's how far in you are, and it says so if it's on pause
+- **More about the show you're on in the guide**: which channel that is, and how long it still takes ("12 min left") or how long until it starts ("in 35 min")
+
 ## 3.62.1
 - Fixed: **subtitles were off by twice as much after "Put them inside the video"**, if you'd moved their timing. The timing went inside, and was then added once more the next time you watched it
 - Fixed: **clicking on a reminder did nothing.** The mouse works on it now, on GO THERE and on NO THANKS
