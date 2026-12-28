@@ -26,8 +26,8 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "covers": ("Album covers on Home", "Wherever your music player says the cover is, like Spotify",
                "Which cover, while Home is open and a player that streams is playing. Most players keep the cover on this PC, "
                "and then nothing goes out. Covers aren't saved.", "net_covers", False),
-    "weather": ("Weather on Home and on the TV", "MET Norway", "Where you are to within about 5 miles, about twice an hour while Home or the TV's weather channel is open. "
-                "The channel also asks for a few bigger towns around you.",
+    "weather": ("Weather on Home and on the TV", "MET Norway", "Where you are to within about 5 miles, about twice an hour while Home is open or the TV is on (for its weather "
+                "channel, and to tell you about rain and snow). The channel also asks for a few bigger towns around you.",
                 "home_weather", False),
     "subs": ("Missing subtitles for the TV", "Gestdown, which passes on what's on Addic7ed and SuperSubtitles",
              "The name, season and number of an episode that has no subtitles, and your subtitle language. Once for each: they're kept next to the video.",

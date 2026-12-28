@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.78.0
+- **The TV tells you when it's going to rain or snow**, on any channel: "Snow around 3 PM, until around 10 PM", with a little chime. Rain drips down, snow rings like small bells. Once when it's in the forecast for the next 12 hours, and once more shortly before it starts
+- It waits until you're done with the guide or the menu, and it stays quiet when the sound is muted, on pause, or while the sleep timer turns the sound down. At night the chime is softer
+- **TV setup → Channels → Weather channel** has it with the chime, with no sound, or off, and **Try it** shows you one. It's in the TV's own menu too, under The set
+- It needs the weather at the top of Home to be on. For this the forecast is asked for while the TV is on, about twice an hour, and that's on the Privacy page. It isn't a storm warning: keep the alerts on your phone on
+
 ## 3.77.0
 - **A weather channel on the TV**, on channel 2, the way local weather looked on TV around 2005: right now, the next hours, the towns around you, the next 7 days, and the sun and the moon. Pages glide into each other, and the time, the temperature and the song stay along the bottom
 - **With jazz.** Twelve songs by Kevin MacLeod come with it. Or play your own: **TV setup → Channels → Weather channel → Choose a folder…**, mixed with those or instead of them. They're only played, never copied or changed. The TV's own menu has Music under Sound too

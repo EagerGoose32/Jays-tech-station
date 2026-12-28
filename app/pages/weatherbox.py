@@ -51,6 +51,7 @@ class WeatherBox:
         tv = self.app.page("tv") if hasattr(self.app, "page") else None
         if tv:
             tv.weather.again()
+            tv.rain.again()
         self.next, self.again = 0, True
         self.tick()
 
@@ -99,7 +100,7 @@ class TownWindow:
         inside.pack_start(ui.label("Your weather", "h"), False, False, 0)
         inside.pack_start(ui.label(
             "It comes from Norway's weather service, which covers the whole world. They see your internet address (a VPN hides that) "
-            "and a spot within about 5 miles of you, only while Home or the TV's weather channel is open. The channel also asks for a few bigger towns around you.", "dim", "small", wrap=True), False, False, 0)
+            "and a spot within about 5 miles of you, only while Home is open or the TV is on. The TV's weather channel also asks for a few bigger towns around you.", "dim", "small", wrap=True), False, False, 0)
         self.entry = Gtk.Entry(placeholder_text="Your town or ZIP code", hexpand=True)
         self.entry.connect("activate", lambda *_: self.look())
         self.find = ui.button("Find", self.look, "go")

@@ -8,6 +8,8 @@ import tube
 import tunes
 import tvlook
 import ui
+import weather
+from pages import tvrain
 
 STEP = 0.1     # seconds the subtitles move at a time. (Hold it, and it goes on)
 ASKED = 12     # seconds you see the controls if you ask for them
@@ -85,7 +87,8 @@ class Menu:
     def _set(self):
         page, on = self.page, ("Off", "On")
         return [("light", "The picture lights the room", on[bool(page.light)]), *[("beside", "Next to old shows too", on[bool(su.conf_get("tv_light_full", False))])] * page._full(),
-                ("logos", "Channel logo", on[bool(page.logos)]), ("clicks", "Sounds of the set", on[bool(su.conf_get("tv_clicks", True))])]
+                ("logos", "Channel logo", on[bool(page.logos)]), ("clicks", "Sounds of the set", on[bool(su.conf_get("tv_clicks", True))]),
+                *[("rain", "Rain and snow alerts", tvrain.HOW[tvrain.how()])] * weather.on()]
 
     def _pick(self):
         p = self.page.player
@@ -228,6 +231,8 @@ class Menu:
             page.want_beside(not su.conf_get("tv_light_full", False))
         elif which == "logos":
             page.want_logos(not page.logos)
+        elif which == "rain":
+            su.conf_set("tv_rain", turn(list(tvrain.HOW), tvrain.how()))
         elif which == "clicks":
             su.conf_set("tv_clicks", not su.conf_get("tv_clicks", True))
 

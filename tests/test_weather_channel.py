@@ -35,7 +35,7 @@ def answer(start, code=lambda t: "cloudy", temp=lambda t: 5.0, hours=60, days=9)
         d = {"instant": {"details": {"air_temperature": temp(t), "wind_speed": 5.0, "wind_from_direction": 315.0, "relative_humidity": 70.0}}, "next_12_hours": {**c, "details": {}},
              "next_6_hours": {**c, "details": {"air_temperature_max": temp(t) + 1, "air_temperature_min": temp(t) - 1, "precipitation_amount": 0.0}}}
         if near:
-            d["next_1_hours"] = {**c, "details": {"precipitation_amount": 1.0 if "rain" in code(t) else 0.0}}
+            d["next_1_hours"] = {**c, "details": {"precipitation_amount": 1.0 if any(x in code(t) for x in ("rain", "snow", "sleet")) else 0.0}}
         out.append({"time": dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "data": d})
     return {"properties": {"timeseries": out}}
 
@@ -94,6 +94,39 @@ class Forecast(unittest.TestCase):
         self.assertEqual([fc.wind(5, 315, True), fc.wind(5, 359, False), fc.wind(0.1, 0, True), fc.wind(None, None, True)], ["NW 11 mph", "N 18 km/h", "Calm", "–"])
 
 
+class Spells(unittest.TestCase):
+    """When it rains or snows."""
+    def spells(self, hours, now=None):
+        """hours: {hour from now: symbol}"""
+        t0 = at(9)
+        return [(s["what"], round((s["from"] - t0) / 3600), s["to"] and round((s["to"] - t0) / 3600)) for s in
+                fc.spells(answer(t0, lambda t: hours.get(round((t - t0) / 3600), "cloudy")), now or t0 + 60)]
+
+    def test_from_when_to_when(self):
+        self.assertEqual(self.spells({}), [])
+        self.assertEqual(self.spells({3: "lightrain", 4: "rain"}), [("rain", 3, 5)])
+        self.assertEqual(self.spells({3: "rain", 6: "rain"}), [("rain", 3, 7)])                         # two dry hours: still the same
+        self.assertEqual(self.spells({3: "rain", 7: "rain"}), [("rain", 3, 4), ("rain", 7, 8)])
+        self.assertEqual(self.spells(dict.fromkeys(range(50, 80), "rain")), [("rain", 50, None)])       # as far as they say it
+
+    def test_rain_that_turns_into_snow(self):
+        self.assertEqual(self.spells({3: "rain", 4: "rain", 5: "sleet", 6: "snow", 7: "snow"}), [("rain", 3, 6), ("snow", 6, 8)])
+        self.assertEqual(self.spells({3: "rain", 4: "sleet"}), [("rain", 3, 5)])
+        self.assertEqual(self.spells({3: "sleet", 4: "sleet", 5: "sleet"}), [("sleet", 3, 6)])
+        self.assertEqual(self.spells({3: "snow", 4: "rain", 5: "snow"}), [("snow", 3, 6)])
+
+    def answer_mm(self, mm):
+        j = answer(at(9), lambda t: "rain")
+        for e in j["properties"]["timeseries"]:
+            if "next_1_hours" in e["data"]:
+                e["data"]["next_1_hours"]["details"]["precipitation_amount"] = mm
+        return j
+
+    def test_a_drop_isnt_rain(self):
+        self.assertEqual(fc.spells(self.answer_mm(0.05), at(9) + 60), [])
+        self.assertEqual(len(fc.spells(self.answer_mm(0.1), at(9) + 60)), 1)
+
+
 class Asking(unittest.TestCase):
     def setUp(self):
         fc.forget()
@@ -121,6 +154,10 @@ class Asking(unittest.TestCase):
         self.assertEqual((r["made"], len(r["towns"])), (at(9), fc.MANY))     # it goes on with what it knows, and says from when that is
         self.assertGreater(r["due"], at(11))
         self.assertRaises(OSError, fc.get, at(16))                           # but not for long
+
+    def test_rain_asks_about_one_spot(self):
+        some, due = fc.coming(at(9))
+        self.assertEqual((some, len(self.asked), due), ([], 1, at(9) + 1800))
 
     def test_forgetting(self):
         fc.get(at(9))
@@ -346,6 +383,109 @@ class Channel(S.Set):
         self.assertNotEqual(p.n, tv.WEATHER)
         self.plays()
 
+    def spell(self, hours, long=3, what="rain", **more):
+        t = time.time() + hours * 3600
+        return {"what": what, "from": t, "to": t + long * 3600, "heavy": False, "thunder": False, "most": 1, "words": what.capitalize(), "icon": "weather-showers", **more}
+
+    def rainy(self, *spells):
+        """The TV on a show, with that on the way. Which chimes it plays is in self.rung."""
+        self.rung = []
+        self.store["home_weather"] = True
+        p = self.p
+        p.rain.ring = self.rung.append
+        self.on()
+        p.until.clear()
+        p._anim = None
+        p.rain.spells, p.rain.next = list(spells), time.time() + 9999
+        return p, p.rain
+
+    def test_rain_on_any_channel(self):
+        p, rain = self.rainy(self.spell(5))
+        rain.second()
+        self.assertTrue(rain.on and rain.note[2].startswith("Rain around"))
+        self.assertEqual(self.rung, ["rain"])
+        for t in (0, 0.2, 5, tv_rain().SHOWN - 0.1):   # on its way down, there, and on its way up
+            rain.since = time.monotonic() - t
+            p.compose()
+        rain.since -= 60
+        self.assertTrue(T.until(lambda: not rain.on))
+        rain.second()
+        self.assertFalse(rain.on)                       # it said so already
+        rain.spells[0]["from"] -= 4.2 * 3600            # and now it's almost there
+        rain.second()
+        self.assertIn("soon", rain.note[2])
+        rain.note = None
+        rain.second()
+        self.assertEqual(self.rung, ["rain", "rain"])
+
+    def test_what_it_doesnt_say(self):
+        p, rain = self.rainy(self.spell(-1), self.spell(14, what="snow"))
+        rain.second()
+        self.assertFalse(rain.on)                       # it rains already, and the snow is far away
+        rain.spells = [self.spell(-1, 5), self.spell(3, what="snow")]
+        rain.second()
+        self.assertEqual(self.rung, ["snow"])           # but rain that turns into snow is something new
+        rain.note = None
+        rain.spells = [self.spell(4.5, what="snow")]    # they changed their mind a bit
+        rain.second()
+        self.assertFalse(rain.on)
+
+    def test_it_waits_for_you(self):
+        p, rain = self.rainy(self.spell(5))
+        for busy, done in (("guide", "guide"), ("menu", "menu"), ("info", "info")):
+            p.remote(busy)
+            rain.second()
+            self.assertFalse(rain.on, busy)
+            p.remote(done)
+        p.until.clear()
+        p._soft = 0.5                                   # you're falling asleep
+        rain.second()
+        self.assertFalse(rain.on)
+        p._soft = 1.0
+        rain.second()
+        self.assertTrue(rain.on)
+
+    def test_without_a_sound_or_not_at_all(self):
+        p, rain = self.rainy(self.spell(5))
+        self.store["tv_rain"] = "off"
+        rain.second()
+        self.assertFalse(rain.on)
+        self.store["tv_rain"] = "quiet"
+        rain.second()
+        self.assertTrue(rain.on)
+        self.assertEqual(self.rung, [])
+        self.store["home_weather"] = False
+        rain.note, rain.told, rain.next = None, [], 0
+        rain.second()
+        self.assertFalse(rain.on or rain.busy)          # the weather is off, so nobody is asked anything
+        p.open_menu("set")
+        self.assertNotIn("rain", [r[0] for r in p.menu.rows])
+
+    def test_the_chime_itself(self):
+        """In a player of its own, as loud as you have it, and gone afterwards."""
+        made = []
+        p, rain = self.rainy()
+        del rain.ring
+
+        class Bell(type(p.player)):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                made.append(self)
+
+            def play(self, path, at=0.0):
+                n = super().play(path, at)
+                self.told("over", n)
+                return n
+        with mock.patch.object(tv_rain().mpvlib, "Player", Bell):
+            rain.sample()
+            self.assertTrue(T.until(lambda: made and "closed" in made[0].did))
+            p.mute = True
+            rain.ring("rain")
+        self.assertEqual(len(made), 1)
+        self.assertLess(made[0].options["volume"], p.level + 0.1)
+        self.assertIsNot(made[0], p.player)
+        rain.hush()
+
     def test_the_other_keys_do_no_harm(self):
         p, _wx = self.watch()
         for key in ("north", "back", "over", "info", "left", "right", "back", "back"):
@@ -357,6 +497,11 @@ class Channel(S.Set):
             fn()
             p.compose()
         self.assertTrue(p.on)
+
+
+def tv_rain():
+    from pages import tvrain
+    return tvrain
 
 
 for _name in dir(S.Set):  # (what's in there is tested there already)

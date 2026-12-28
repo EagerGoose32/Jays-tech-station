@@ -1,7 +1,7 @@
 """The weather for the top of Home, from MET Norway (free, covers the world, no account). Off until you switch it on.
 
-They get your position rounded to a tenth of a degree, so within about 5 miles, and only while Home or the TV's weather channel
-(forecast.py) is open. The position comes from a town you picked, or from the places this PC already knows; nobody is asked where
+They get your position rounded to a tenth of a degree, so within about 5 miles, and only while Home is open or the TV is on
+(forecast.py). The position comes from a town you picked, or from the places this PC already knows; nobody is asked where
 you are. Nothing is saved except the town. No windows in here."""
 import datetime as dt
 import email.utils
