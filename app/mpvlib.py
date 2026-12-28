@@ -7,6 +7,8 @@ import os
 import re
 import threading
 
+import sysutil as su
+
 LIBS = ("libmpv.so.2", "libmpv.so.1")
 STRING, DOUBLE, SHUTDOWN, START_FILE, END_FILE, LOADED, PLAYING, CHANGED = 1, 5, 1, 6, 7, 8, 21, 22  # what mpv calls these numbers
 EOF, ERROR = 0, 4
@@ -24,7 +26,18 @@ LANGUAGES = {k: (name, {k, *codes.split()}, re.compile(rf"(?<![a-z])({'|'.join([
     ("nl", "Dutch", "dut nld", "dutch nederlands"), ("pl", "Polish", "pol", "polish polski"), ("sv", "Swedish", "swe", "swedish svenska"),
     ("ru", "Russian", "rus", "russian русский"), ("hi", "Hindi", "hin", "hindi"), ("ja", "Japanese", "jpn jap", "japanese 日本語"),
     ("ko", "Korean", "kor", "korean 한국어"), ("zh", "Chinese", "chi zho cmn yue", "chinese mandarin cantonese 中文"))}
+DRM, NVIDIA, LISTS = "/sys/class/drm", "0x10de", 2 << 16 | 2  # (mpv takes more than one decoder to try since that version, 0.37)
 _lib = None
+
+
+def decoders(version):
+    """Which chip unpacks the video, as options for mpv. By itself mpv tries NVIDIA first. In a laptop with two, that keeps the big one awake for
+    as long as the show lasts, and the fans on, for work the small one does easily. So then it's the small one, and the other only if that can't."""
+    nodes = {n: su.read(f"{DRM}/{n}/device/vendor").strip() for n in sorted(su.listdir(DRM)) if n.startswith("renderD")}
+    small = [n for n, who in nodes.items() if who and who != NVIDIA]
+    if version < LISTS or not small or NVIDIA not in nodes.values():
+        return {"hwdec": "auto-copy-safe"}
+    return {"hwdec": "vaapi-copy,auto-copy-safe", "vaapi-device": f"/dev/dri/{small[0]}"}  # (say which: the first can be either of them)
 
 
 def _tongue(t):
@@ -176,6 +189,7 @@ def lib():
             except OSError:
                 continue
             m.mpv_create.restype = C.c_void_p
+            m.mpv_client_api_version.restype = C.c_ulong
             m.mpv_wait_event.restype = C.POINTER(_Event)
             m.mpv_wait_event.argtypes = [C.c_void_p, C.c_double]
             for f, args in (("mpv_initialize", [C.c_void_p]), ("mpv_set_option_string", [C.c_void_p, C.c_char_p, C.c_char_p]),
@@ -218,8 +232,8 @@ class Player:
         if not self.h:
             raise OSError("mpv didn't start")
         for k, v in {"vo": "libmpv", "config": "no", "terminal": "no", "input-default-bindings": "no", "osc": "no", "osd-level": "0", "idle": "yes",
-                     "ytdl": "no", "load-scripts": "no", "hwdec": "auto-copy-safe", "sid": "no", "sub-auto": "fuzzy",
-                     "audio-client-name": "Tech Station TV", **options}.items():
+                     "ytdl": "no", "load-scripts": "no", "sid": "no", "sub-auto": "fuzzy",
+                     "audio-client-name": "Tech Station TV", **decoders(self.m.mpv_client_api_version()), **options}.items():
             self.m.mpv_set_option_string(self.h, k.replace("_", "-").encode(), str(v).encode())
         if self.m.mpv_initialize(self.h) < 0:
             self.m.mpv_terminate_destroy(self.h)

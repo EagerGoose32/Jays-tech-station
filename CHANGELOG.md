@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.72.1
+- **Quieter fans while the TV is on**, on laptops with two graphics chips. The TV had the big NVIDIA card unpack the video, so it stayed awake as long as a show was on. Now the small one in the processor does it, and the big one only helps if that can't
+
 ## 3.72.0
 - **Say what the TV may pick for.** Under your own list in **Play this when…** there's a switch for everything it finds something for by itself: actors and directors in the news, 19 subjects like space, weed or surveillance, and each holiday. With how many of yours fit
 
