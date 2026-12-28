@@ -214,10 +214,105 @@ def in_iran(s):
     return on_the_ground(s) or bombing(s)
 
 
-# The exact right thing for exactly that news: (its name, is it that?, the show, season, episode, the episode's title, when)
-MOMENTS = (
-    ("Iran", in_iran, "The Sopranos", 6, 19, "The Second Coming", 21),  # A.J. saw it coming
-)
+def _takeover(s):
+    return s.part.startswith("Business") and bool(re.search(r"\b(acquires?|acquisition of|(agree(s|d) to|to) (buy|acquire|purchase)|merger|takeover)\b", s.text))
+
+
+# What you can play something for (Settings, or TV setup → Special days): {what it's called in your settings: (what you pick, what the guide says, words in the news or a function, on how many
+# days of 2026 that was in there)}. Only what's in the news about once a month or more, or you'd wait forever. The numbers are from Wikipedia's news of that year.
+EVENTS = {
+    "iran": ("Americans bomb Iran, or are on the ground there", "Iran", in_iran, 48),
+    "ukraine": ("Russia and Ukraine", "Russia and Ukraine", r"(?=.*(Ukrain|Kyiv))(?=.*(Russia|Moscow|Kremlin)).*", 168),
+    "korea": ("North Korea", "North Korea", r"North Korea\w*|Kim Jong Un", 34),
+    "peace": ("A ceasefire or a peace deal", "a ceasefire", r"ceasefires?|peace (deal|agreement|treaty)|truce", 118),
+    "coup": ("A coup", "a coup", r"coup( d'état|s| attempt)?", 13),
+    "vote": ("An election, anywhere", "an election", r"(wins?|won|re-?elected|elected|vote to elect|votes to elect)\b.*\b(elections?|president|prime minister|parliament|governor|mayor)", 65),
+    "resign": ("Somebody in power quits or gets thrown out", "somebody quit", r"(?=.*(president|minister|governor|mayor|director|chairman|CEO|secretary|chief|senator|commissioner)).*\b(resigns?|resigned|steps? down|stepped down|announces (his|her|their) resignation|ousted|sacked|dismisses|impeache?[ds])", 76),
+    "protest": ("Big protests", "protests", r"(thousands|hundreds|tens of thousands|millions|mass|nationwide|large)\b.*\b(protests?|protesters|protest(ed|ing)|rally|demonstrat(e|ors|ions?))|(protests?|demonstrations?) (are held|erupt|break out)", 45),
+    "tariffs": ("Tariffs", "tariffs", r"tariffs?", 34),
+    "pope": ("The pope", "the pope", r"Pope|Vatican|papal", 18),
+    "strike": ("Workers go on strike", "a strike", r"on strike|walkouts?|strike action|general strike|(workers|unions?|employees|nurses|teachers|drivers|staff|pilots|doctors)\b[^.]*\b(stage|begin|hold|start|launch|end)s? (a|an|their)\b[^.]*\bstrike", 12),
+    "deal": ("One big company buys another", "a takeover", _takeover, 15),
+    "arms": ("The military-industrial complex", "the military-industrial complex", r"Lockheed Martin|Raytheon|(?-i:RTX)|Northrop( Grumman)?|General Dynamics|BAE Systems|Rheinmetall|Anduril|Palantir|arms (sales?|deals?|manufacturers?|exports?|makers?|shipments?|agreements?|embargo|industry)|weapons (sales?|deals?|manufacturers?|exports?|packages?|contracts?)|(defen[cs]e|military) (contractors?|contracts?|spending|budgets?|industry|companies|company|aid)|(sale|purchase) of [^.]*\b(fighter jets|missiles|weapons|tanks|warplanes|F-35s?|F-16s?)", 17),
+    "space": ("Rockets, astronauts and space", "space", r"(?-i:NASA)|SpaceX|astronauts?|cosmonauts?|space station|Blue Origin|rocket launch\w*|spacecraft", 34),
+    "ai": ("Artificial intelligence", "AI", r"artificial intelligence|(?-i:AI)|chatbots?|OpenAI|Anthropic|humanoid robots?", 52),
+    "hack": ("Hackers", "hackers", r"hack(ed|ers?|ing)|cyber-?attacks?|data breach|ransomware|spyware", 22),
+    "cartel": ("Drug cartels and smugglers", "the cartels", r"cartels?|drug (traffick|smuggl)\w*|cocaine|fentanyl", 64),
+    "heist": ("A robbery or something stolen", "a robbery", r"steals?|stole|stolen|robber(y|ies|s)|heist|thieves|burglar\w*", 20),
+    "corrupt": ("Corruption", "corruption", r"corruption|brib(e|es|ery)|embezzl\w+|money laundering", 73),
+    "spies": ("Spies", "spies", r"spy|spies|spying|espionage", 18),
+    "storm": ("A hurricane or tornado", "a storm", r"hurricanes?|typhoons?|cyclones?|tropical storm|tornado(es)?", 41),
+    "fire": ("Wildfires", "wildfires", r"wildfires?|bushfires?|forest fires?", 49),
+    "flood": ("Floods", "floods", r"flood(s|ing)?|landslides?", 111),
+    "quake": ("An earthquake", "an earthquake", r"earthquakes?|aftershocks?", 37),
+    "heat": ("A heat wave", "the heat", r"heat ?waves?|hottest|record (heat|high temperature)s?|highest ever temperature", 22),
+    "snow": ("Snowstorms and avalanches", "the snow", r"blizzards?|snowstorms?|nor'easter|winter storm|avalanches?|heavy snow\w*", 23),
+    "plane": ("A plane crash", "a plane crash", r"(plane|aircraft|jet|helicopter|airliner|flight)\b[^.]*\bcrash\w*", 67),
+    "virus": ("An outbreak of a disease", "an outbreak", r"outbreaks?|epidemic|ebola|measles|cholera|bird flu|pandemic", 107),
+    "awards": ("Oscars, Emmys, Grammys and so on", "the awards", r"(Academy|Emmy|Grammy|Golden Globe|Tony|BAFTA|Primetime Emmy|MTV Video Music|VMA) Awards?|Oscars|Palme d'Or|Eurovision", 15),
+    "football": ("American football", "football", r"American football|NFL|Super Bowl", 15),
+    "soccer": ("Soccer", "soccer", r"association football|FIFA|World Cup final", 87),
+    "basketball": ("Basketball", "basketball", r"basketball|NBA", 26),
+    "racing": ("Car racing", "racing", r"auto racing|NASCAR|Formula One|Indianapolis 500|Daytona 500", 16),
+}
+SPORTS = ("football", "soccer", "basketball", "racing")
+DAY_NAMES = [h[0] for h in HOLIDAYS] + ["Hanukkah", "Friday the 13th"]
+DAY = "day:"                          # before the name of a holiday, in a trigger
+RESTING = {1: "Every time", 7: "Once a week at most", 30: "Once a month at most"}
+YOURS = 4                             # so many of yours a day. (What's left has its turn on the next day of news)
+# Yours: {"id", "event": one of EVENTS or DAY + a holiday, "kind": "movie", "title": tvmine.known_as() of it} or {"kind": "show", "title", "season", "episode" (or None for any), "name": the
+# episode's title}, and "hour", and "rest": the days in between. This one is there until you change something
+READY = [{"id": 1, "event": "iran", "kind": "show", "title": "show:the sopranos", "season": 6, "episode": 19, "name": "The Second Coming", "hour": 21, "rest": 1}]  # A.J. saw it coming
+
+
+def triggers():
+    mine = su.conf_get("tv_when")
+    return READY if mine is None else mine
+
+
+def save_trigger(tr):
+    """A new one (without an id), or one you changed."""
+    some = list(triggers())
+    if tr.get("id") is None:
+        tr = {**tr, "id": max([t["id"] for t in some] + [0]) + 1}
+        some.append(tr)
+    else:
+        some = [tr if t["id"] == tr["id"] else t for t in some]
+    su.conf_set("tv_when", some)
+    with _lock:  # (it starts over)
+        _state()["used"].pop(f"trigger:{tr['id']}", None)
+        _state()["used"].pop(f"fired:{tr['id']}", None)
+        _save()
+    return tr["id"]
+
+
+def drop_trigger(i):
+    su.conf_set("tv_when", [t for t in triggers() if t["id"] != i])
+
+
+def happened(event, story):
+    """Is that story about it?"""
+    is_it = EVENTS[event][2]
+    if story.part == "Sports" and event not in SPORTS:  # (a team that beats the president's isn't an election)
+        return False
+    return is_it(story) if callable(is_it) else bool(re.search(rf"(?<!\w)(?:{is_it})(?!\w)", story.text, re.I))
+
+
+def called(event):
+    """What you pick: 'Hackers', 'Christmas'"""
+    return event.removeprefix(DAY) if event.startswith(DAY) else EVENTS[event][0] if event in EVENTS else "Something that isn't there any more"
+
+
+def its_units(tr, units):
+    """What it can play, out of everything you have: [(episode or movie, its show)]"""
+    if tr["kind"] == "movie":
+        return [(x, s) for x, s in units if s is None and tvmine.known_as(x) == tr["title"]]
+    its = [(x, s) for x, s in units if s and tvmine.known_as(s) == tr["title"]]
+    if tr.get("episode") is None:
+        return its
+    named = [u for u in its if tr.get("name") and tvmine.key(u[0]["title"]) == tvmine.key(tr["name"]) and u[0]["season"] == tr["season"]]
+    return (named or [u for u in its if (u[0]["season"], u[0]["episode"]) == (tr["season"], tr["episode"])])[:1]
+
 
 # Other news there's something for: (its name, words in the news, words in a title or description, titles that go with it, is it fine if people died? Only where all of it is serious)
 TOPICS = (
@@ -238,8 +333,8 @@ TOPICS = (
     ("video games", r"video games?|Grand Theft Auto", r"video ?games?|arcade", (), False),
     ("surveillance", r"surveillance|spyware|National Security Agency|facial recognition|data breach", r"surveillance|N\.?S\.?A\.?|wiretap\w*", ("Enemy of the State", "Black Mirror", "The Conversation"), False),
     ("nuclear weapons", r"nuclear (weapons? test|test|warheads?|arsenal|missiles?|treaty)", r"nuclear (war|attack|bomb|weapon|holocaust)s?|atomic bomb", ("When the Wind Blows", "Dr. Strangelove", "Threads", "The Twilight Zone: Time Enough at Last"), True),
-    ("Iraq", r"(?=.*\bIraq\b)(?=.*(U\.S\.|United States|American))", r"iraq war|invasion of iraq|baghdad", ("Generation Kill", "Jarhead", "The Hurt Locker", "Green Zone"), True),
-    ("the cartels", r"(?=.*\bcartels?\b)(?=.*Mexic)", r"drug cartels?|mexican cartel", ("Sicario", "Sicario: Day of the Soldado", "Traffic"), True),
+    ("Iraq", r"(?=.*\bIraq\b)(?=.*(U\.S\.|United States|American)).*", r"iraq war|invasion of iraq|baghdad", ("Generation Kill", "Jarhead", "The Hurt Locker", "Green Zone"), True),
+    ("the cartels", r"(?=.*\bcartels?\b)(?=.*Mexic).*", r"drug cartels?|mexican cartel", ("Sicario", "Sicario: Day of the Soldado", "Traffic"), True),
 )
 
 
@@ -305,7 +400,7 @@ def _save(day=None):
 
 
 def picked(day):
-    """{(kind, id): (why, the hour it should be on)} of that TV day ("2026-12-28")."""
+    """{(kind, id): (why, the hour it should be on, maybe True: you asked for it)} of that TV day ("2026-12-28")."""
     with _lock:
         return {(k.split(":")[0], int(k.split(":")[1])): tuple(v) for k, v in _state()["days"].get(day, {}).get("on", {}).items()}
 
@@ -335,9 +430,10 @@ def _choose(day, some, dice):
     return dice.choice(shows[dice.choice(sorted(shows))]) if shows else None
 
 
-def _put(day, u, why, hour):
+def _put(day, u, why, hour, yours=False):
+    """yours: you asked for it, so it gets on some channel in any case."""
     s = _state()
-    s["days"].setdefault(day, {}).setdefault("on", {})[_id(u[0])] = [why, hour]
+    s["days"].setdefault(day, {}).setdefault("on", {})[_id(u[0])] = [why, hour] + [True] * yours
     s["aired"][_id(u[0])] = day
 
 
@@ -360,23 +456,38 @@ def pick_holidays(day, units):
         _save(day)
 
 
+def pick_yours(day, units, news=()):
+    """What you said to play when something happens (triggers()). Each day of news about it counts once, and a holiday on the day itself."""
+    with _lock:
+        s, dice = _state(), random.Random(f"yours|{day}")
+        its, days = s["days"].setdefault(day, {}).setdefault("on", {}), {h[0] for h in holidays(dt.date.fromisoformat(day)) if h[1]}
+        changed = False
+        for tr in triggers():
+            event, key, fired = tr["event"], f"trigger:{tr['id']}", s["used"].get(f"fired:{tr['id']}")
+            if sum(len(x) > 2 for x in its.values()) >= YOURS or fired and _ago(day, fired) < tr["rest"]:
+                continue
+            if event.startswith(DAY):
+                when, why = day if event[len(DAY):] in days else "", f"For {event[len(DAY):]}"
+            elif event in EVENTS:
+                when, why = max((n.day.isoformat() for n in news or () if happened(event, n)), default=""), f"In the news: {EVENTS[event][1]}"
+            else:
+                continue
+            some = its_units(tr, units) if when and when > s["used"].get(key, "") else []
+            u = some[0] if len(some) == 1 else _choose(day, some, dice) or (dice.choice(some) if some else None)
+            if u:
+                _put(day, u, why, tr["hour"], yours=True)
+                s["used"].update({key: when, f"fired:{tr['id']}": day})
+                changed = True
+        if changed:
+            _save(day)
+
+
 def pick_news(day, units, news, people):
     """The same for the news. people: {name: [(kind, id)]}, who's in it or made it (kodi.people)."""
     with _lock:
         s, dice = _state(), random.Random(f"news|{day}")
         its = s["days"].setdefault(day, {}).setdefault("on", {})
-        count = sum(why.startswith("In the news") for why, _hour in its.values())
-        for name, is_it, show, season, episode, title, hour in MOMENTS:
-            when = max((n.day.isoformat() for n in news if is_it(n)), default="")
-            key = f"moment:{name}"
-            if not when or when <= s["used"].get(key, ""):  # (each day of news, once)
-                continue
-            u = next(((x, sh) for x, sh in units if sh and tvmine.key(sh["title"]) == tvmine.key(show) and
-                      (tvmine.key(x["title"]) == tvmine.key(title) or (x["season"], x["episode"]) == (season, episode))), None)
-            if u:
-                _put(day, u, f"In the news: {name}", hour)
-                s["used"][key] = when
-                count += 1
+        count = sum(why.startswith("In the news") for why, _hour, *yours in its.values() if not yours)
         by_id = {(x["kind"], x["id"]): (x, sh) for x, sh in units}
         shows = {}
         for x, sh in units:
@@ -397,7 +508,7 @@ def pick_news(day, units, news, people):
             if count >= MOST:
                 break
             if _ago(day, s["used"].get(f"topic:{name}")) < RESTS or not any(
-                    re.search(rf"(?<!\w)({said})(?!\w)", n.text) and (grim or not (GRIM.search(n.text) or n.part in SAD)) for n in news):
+                    re.search(rf"(?<!\w)({said})(?!\w)", n.text, re.I) and (grim or not (GRIM.search(n.text) or n.part in SAD)) for n in news):
                 continue
             u = _choose(day, fitting(units, words, titles, grown=True), dice)
             if u:

@@ -238,8 +238,13 @@ class TvPage(ui.Page):
     def want_today(self, key, on):
         """key: "tv_holidays" or "tv_news"."""
         su.conf_set(key, on)
+        if on:
+            self.look_today()
+
+    def look_today(self):
+        """Does something go with today now? You changed what counts."""
         look = getattr(self.app, "look_at_today", None)
-        if on and look:
+        if look:
             look(now=True)
 
     # ------------------------------------------------------------ on and off

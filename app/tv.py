@@ -523,7 +523,8 @@ def _day(lib, t):
     _kinds[name] = {**{n: x for n, x in parts.items() if int(n) in was}, **more}
     new = dict(sorted({**new, **was}.items()))
     now = time.time()
-    tvtoday.pick_holidays(name, units(lib))
+    tvtoday.pick_yours(name, units(lib))
+    tvtoday.pick_holidays(name, _on_a_channel(lib))
     _put_on(lib, new, tvtoday.picked(name), start, end, max(t, now) if start <= now < end else t)
     _keep(path, mine, new, t, gone)
     return new
@@ -615,6 +616,12 @@ def _welcome(lib, new, t):
     return sorted(placed, key=lambda p: p[2]), moves
 
 
+def _on_a_channel(lib):
+    """The same as units(), but only what's on one of your channels anyway."""
+    there = {id(x) for _n, _t, some in channels(lib) for u in some for x in ([u] if isinstance(u, dict) else u[1])}
+    return [u for u in units(lib) if id(u[0]) in there]
+
+
 def units(lib):
     """[(episode or movie, its show or None)]: everything that can be on."""
     return [(e, s) for s, eps in _playable(lib) for e in eps] + [(m, None) for m in lib["movies"] if plain(m) and not shock(m)]
@@ -627,7 +634,7 @@ def _put_on(lib, day, picked, start, end, t):
     order = {ch["id"] for ch in seen["made"] if ch.get("order")}
     some = [c for c in channels(lib) if c[0] in day and day[c[0]][0] == c[1]]
     there = titles(lib)
-    for (kind, i), (_why, hour) in sorted(picked.items(), key=lambda p: (p[1][1], p[0])):
+    for (kind, i), (_why, hour, *yours) in sorted(picked.items(), key=lambda p: (len(p[1]) < 3, p[1][1], p[0])):
         if (kind, i) not in there:
             continue
         x, show = there[kind, i]
@@ -637,6 +644,8 @@ def _put_on(lib, day, picked, start, end, t):
         if any(r[2:] == (kind, i) and r[0] >= at - EARLY for _title, row in day.values() for r in map(tuple, row)):
             continue
         homes = [c for c in some if any(u is x or not isinstance(u, dict) and any(e is x for e in u[1]) for u in c[2])]
+        if not homes and yours:  # you asked for it, so then one it doesn't really belong on
+            homes = [c for c in some if isinstance(c[2][0], dict) == (kind == "movie")] or some
         if not homes:
             continue
         busy = lambda n: sum(tuple(r[2:]) in picked for r in day[n][1])  # noqa: E731
@@ -670,9 +679,10 @@ def today(lib, news=None, t=None):
         t = time.time() if t is None else t
         name, start, end = day_of(t)
         day = dict(_day(lib, t))
-        tvtoday.pick_holidays(name, units(lib))
+        tvtoday.pick_yours(name, units(lib), news)
+        tvtoday.pick_holidays(name, _on_a_channel(lib))
         if news:
-            tvtoday.pick_news(name, units(lib), news, tvtoday.people())
+            tvtoday.pick_news(name, _on_a_channel(lib), news, tvtoday.people())
         placed, moves = _put_on(lib, day, tvtoday.picked(name), start, end, t)
         if placed:
             _keep(os.path.join(_folder(), name + ".json"), _mine(), day, t)
