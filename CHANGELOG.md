@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.67.1
+- **Subtitles a tiny bit late?** Their timing moves in steps of 0.1 second now. It was half a second, which is too much for that. On the TV: □ → **Subtitle timing**, ◀ for sooner and ▶ for later, and hold it to go on. **TV setup → Subtitles** has 0.1 and 0.5 next to each other
+
 ## 3.67.0
 - **Every outside tool in one place: Settings → Tools.** Everything Tech Station uses, from Kodi and FFmpeg to ADB, Ventoy and the driver bits, with what it's for, which version you have, and buttons to install, update, reinstall, open or remove it. The Security tools page moved in there too, so it's gone from the Security category
 - **Update all** does everything with a newer version in one go, with one password. **Install what's missing** does the same for things Tech Station needs and can't find

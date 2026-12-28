@@ -315,7 +315,10 @@ class Set(V.Home):
         p.remote("down")
         p.remote("left")
         p.remote("left")
-        self.assertEqual((value("timing"), self.store["tv_subs"]["/m/a.mkv"]["shift"], p.level), ("1 s sooner", -1, 60))  # (not the volume)
+        self.assertEqual((value("timing"), self.store["tv_subs"]["/m/a.mkv"]["shift"], p.level), ("0.2 s sooner", -0.2, 60))  # (not the volume)
+        for _ in range(3):                               # and back past where they were, without 0.30000000000000004
+            p.remote("right")
+        self.assertEqual((value("timing"), mpv.own["/m/a.mkv"]["shift"]), ("0.1 s later", 0.1))
         mpv.tracks = [{"type": "audio", "id": 1, "lang": "spa"}, {"type": "audio", "id": 2, "lang": "eng"}, {"type": "sub", "id": 1, "lang": "eng"},
                       {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
         self.win.full = True
@@ -776,9 +779,10 @@ class Set(V.Home):
         s.pick.set_active_id("/m/Subs/2_English.srt")
         self.assertTrue(T.until(lambda: self.store.get("tv_subs") == {"/m/a.mkv": {"pick": "/m/Subs/2_English.srt"}}))
         self.assertTrue(T.until(lambda: p.cc and s.subs.get_active()))      # you picked some, so you want to see them
-        s._shift(-0.5)
-        s._shift(-0.5)
-        self.assertEqual((self.store["tv_subs"]["/m/a.mkv"]["shift"], s.shift_said.get_text()), (-1, "1 s sooner"))
+        self.assertEqual([b.get_label() for b in s.nudges.values()], ["−0.5", "−0.1", "+0.1", "+0.5"])
+        for by in (-0.5, -0.5, -0.1, -0.1, 0.1):
+            s.nudges[by].clicked()
+        self.assertEqual((self.store["tv_subs"]["/m/a.mkv"]["shift"], s.shift_said.get_text()), (-1.1, "1.1 s sooner"))
         s._show("/m/no.srt")
         self.assertTrue(T.until(lambda: "can't be used" in s.pick_said.get_text()))
         s._show("/downloads/x.srt")
