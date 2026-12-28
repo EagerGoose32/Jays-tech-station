@@ -12,7 +12,7 @@ import tv
 import tvlook
 import ui
 import weather
-from pages import tvrain
+from pages import tvbreak, tvrain
 
 STEP = 0.1     # seconds the subtitles move at a time. (Hold it, and it goes on)
 ASKED = 12     # seconds you see the controls if you ask for them
@@ -36,6 +36,8 @@ HELP = {"line": "Listens when people talk, and moves them so they fit.", "tv_sub
         "speaker": "A TV's own speaker had no real bass, and hardly any stereo.",
         "weather": "Your weather like it was on TV around 2005, with music.",
         "live": "From the internet, 1 to 2 GB an hour. The station and its ads see your IP address.",
+        "break-weather": "Asks the National Weather Service about your county. Not an alarm.",
+        "break-news": "When most newsrooms have the same story. Reads their headlines every 10 minutes.",
         "rain": "Up to 12 hours before, and again shortly before. Not a storm warning.",
         "holidays": "Christmas episodes at Christmas, scary ones for Halloween.",
         "news": "Reads Wikipedia's news every 2 hours. It doesn't hear what you have.",
@@ -141,7 +143,8 @@ class Menu:
 
     def _channels(self):
         page, on = self.page, self._on
-        rows = [("live", "Live news", on(livenews.on())), *[("weather", "Weather channel", on(su.conf_get("tv_weather", True))),
+        rows = [("live", "Live news", on(livenews.on())),
+                *[(f"break-{k}", what, tvbreak.SHORT[tvbreak.how(k)]) for k, what in (("weather", "Weather warnings"), ("news", "Big stories"))] * livenews.on(), *[("weather", "Weather channel", on(su.conf_get("tv_weather", True))),
                                                         ("rain", "Rain and snow alerts", tvrain.HOW[tvrain.how()])] * weather.on(),
                 ("holidays", "Holidays", on(su.conf_get("tv_holidays", True))), ("news", "What's in the news", on(su.conf_get("tv_news", False)))]
         if page.lib:
@@ -354,6 +357,9 @@ class Menu:
             page.want_logos(not page.logos)
         elif which == "rain":
             su.conf_set("tv_rain", turn(list(tvrain.HOW), tvrain.how()))
+        elif which.startswith("break-"):
+            kind = which.partition("-")[2]
+            tvbreak.want(kind, turn(list(tvbreak.HOW), tvbreak.how(kind)))
         elif which == "clicks":
             su.conf_set("tv_clicks", not su.conf_get("tv_clicks", True))
         elif which == "tv_sub_lang":

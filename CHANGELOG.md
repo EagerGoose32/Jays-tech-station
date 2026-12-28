@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.82.0
+- **We interrupt this program.** When there's a dangerous warning for your town, your show stops, the TV counts down from 10 and goes to the live news. ✕ goes right away and ○ stays. On the news ○ brings you back, to the second your show stopped. Don't touch anything for 10 minutes, and it goes back by itself
+- **Weather warnings** come from the National Weather Service, for within a few miles of your town (US only). Tornadoes, flash floods, blizzards and the like cut in. Slower ones, like a river that's rising, are a note on the screen. The same kind counts once a day, and at night only the worst cut in
+- **Big stories**: when at least 4 national newsrooms have the same thing, or 2 from around New York and it's serious. That's a note, unless you want those to cut in too. No more than 2 a day
+- **It's off until you switch it on**, in **TV setup → We interrupt this program**, for each of the two. It needs live news to be on, because that's where it goes. The TV's own menu has both under Channels. **Try it** in TV setup shows you the whole thing
+- It's not an alarm. It can be late, or miss one: keep the alerts on your phone on
+
 ## 3.81.0
 - **The TV's settings fold up now**, on the set and on a full screen: Subtitles, Picture, Sound, Channels and The set. ✕ unfolds one right there, ○ folds it again, and opening one closes the other. Folded, each says what it's on, and ◀ ▶ still change that without opening it
 - **All the buttons are at the bottom of that menu**, always in the same place, and grey when they do nothing on the row you're on. On a keyboard, Page Down goes to the next list

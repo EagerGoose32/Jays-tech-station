@@ -11,16 +11,17 @@ import mpvlib
 import privacy
 import subhunt
 import sysutil as su
+import tube
 import tunes
 import tv
 import tvlook
 import tvmine
 import ui
 import weather
-from pages import tvchannel, tvinside, tvrain, tvwhen, weatherbox
+from pages import tvbreak, tvchannel, tvinside, tvrain, tvwhen, weatherbox
 
 LISTS = (("subtitles", "Subtitles"), ("picture", "Picture"), ("sound", "Sound"), ("channels", "Channels"), ("own", "Your own channels"),
-         ("weather", "Weather channel"), ("livenews", "Live news"), ("today", "Holidays and news"), ("set", "The set"))
+         ("weather", "Weather channel"), ("livenews", "Live news"), ("breaks", "We interrupt this program"), ("today", "Holidays and news"), ("set", "The set"))
 ABOUT = "Open a list. What a setting does is said here when you're on it."
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
 MANY = 10       # with more shows than this you can search
@@ -85,9 +86,10 @@ class TvSetup:
         self._subtitles(area["subtitles"])
         self._looks(area["picture"])
         self._sounds(area["sound"])
-        self.sky, self.live, self.own_area, self.lists = area["weather"], area["livenews"], area["own"], area["channels"]
+        self.sky, self.live, self.cuts, self.own_area, self.lists = area["weather"], area["livenews"], area["breaks"], area["own"], area["channels"]
         self._weather()
         self._live()
+        self._breaks()
         self._today(area["today"])
         self._the_set(area["set"])
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
@@ -182,6 +184,10 @@ class TvSetup:
 
     def _said_livenews(self):
         return dict(livenews.choices()).get(livenews.station(), "On") if livenews.on() else "Off"
+
+    def _said_breaks(self):
+        on = [name for k, name in (("weather", "warnings"), ("news", "stories")) if livenews.on() and tvbreak.how(k) != "off"]
+        return " and ".join(on).capitalize() or "Off"
 
     def _said_today(self):
         return {(True, True): "Both on", (True, False): "Only holidays", (False, True): "Only news"}.get((bool(su.conf_get("tv_holidays", True)), bool(su.conf_get("tv_news", False))), "Off")
@@ -536,9 +542,59 @@ class TvSetup:
         self._put(self.live, "ABC 7 New York", ui.button("Watch in your browser", self._abc), "Free too, around the clock, but it only plays in their own player.")
         self.live.show_all()
 
+    # ------------------------------------------------------------ we interrupt this program
+    def _breaks(self):
+        page = self.page
+        self.checks = {}
+        for w in self.cuts.get_children():
+            w.destroy()
+        self.cuts.add(ui.label("When something big happens, your show stops, counts down from 10 and goes to the live news. ○ stays with your show, and later it brings you back to the second it "
+                               "stopped." + " It needs live news to be on: that's the list above." * (not livenews.on()), "dim", "small", wrap=True))
+        if livenews.on():
+            for kind, title, always, about in (
+                    ("weather", "Weather warnings", "From the National Weather Service (US), which hears what county you're in. Don't count on it for your safety: keep the alerts on your phone on.",
+                     "For within a few miles of your town. Tornadoes, flash floods and the like cut to the news, slower ones like river floods are a note. Each kind once a day, and at night "
+                     "only the worst cut in."),
+                    ("news", "Big stories", "Reads the headlines of 9 news sites every 10 minutes. They hear nothing about you.",
+                     "What at least 4 national newsrooms have at the same time, or 2 from around New York if it's serious. No more than 2 a day.")):
+                self._put(self.cuts, title, ui.combo(list(tvbreak.HOW.items()), tvbreak.how(kind), lambda k, kind=kind: self._want_break(kind, k)), about, always=always)
+                self.checks[kind] = ui.label("", "dim", "small", wrap=True)
+                self.checks[kind].set_no_show_all(True)
+                self.cuts.add(self.checks[kind])
+            self._checked()
+            tries = ui.button("Try it", self._try_break)
+            tries.set_sensitive(page.on)
+            self._put(self.cuts, "See what it's like", tries, "It really goes to the news and back." + " Switch the TV on first." * (not page.on))
+        self.cuts.show_all()
+
+    def _checked(self):
+        """When it last looked, or why it can't. Never "nothing's wrong": it can't know that."""
+        for kind, w in self.checks.items():
+            ok, at, what = self.page.brk.checked.get(kind, (None, 0, ""))
+            w.set_text("" if ok is None else f"Last checked at {tube.clock(at, weather.fahrenheit())}" + (f", for {what}." if what else ".") if ok else what)
+            w.set_visible(ok is not None and tvbreak.how(kind) != "off")
+
+    def _want_break(self, kind, k):
+        tvbreak.want(kind, k)
+        self.page.brk.next[kind] = 0
+        self._checked()
+
+    def _try_break(self):
+        """On the TV itself, so this window goes."""
+        self.d.response(Gtk.ResponseType.CANCEL)
+        page = self.page
+        GLib.timeout_add(700, lambda: (page.on and page.player and page.brk.sample(), False)[1])
+
     def _live_on(self, on):
         su.conf_set("tv_live", on)
-        GLib.idle_add(lambda: (self.open and self._live(), False)[1])  # (the switch that asked is in there)
+
+        def again():  # (the switch that asked is in there)
+            if self.open:
+                self._live()
+                self._breaks()
+                self.folds["breaks"].tell()
+            return False
+        GLib.idle_add(again)
 
     def _live_own(self):
         text = self.address.get_text().strip()

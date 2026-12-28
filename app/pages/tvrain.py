@@ -37,6 +37,9 @@ def _chime(*notes):
 CHIMES = {"rain": _chime((0.02, 880, 0.16, 5), (0.20, 739.99, 0.16, 5), (0.38, 587.33, 0.18, 3.2)),
           "snow": _chime((0.02, 1174.66, 0.10, 4), (0.28, 1479.98, 0.09, 4), (0.54, 1760, 0.10, 2.6))}
 CHIMES["sleet"] = CHIMES["rain"]
+# "We interrupt this program" (tvbreak.py): four low notes going up, like the start of an old newscast. Never the two tones or the buzz of the real
+# emergency system, please, or anything like it: it's against the law to imitate those, and for a good reason
+CHIMES["break"] = _chime((0.02, 146.83, 0.24, 6), (0.20, 196, 0.24, 6), (0.38, 246.94, 0.24, 5), (0.58, 293.66, 0.30, 2.2))
 
 
 def how():
@@ -76,7 +79,7 @@ class Rain:
         if not self.busy and now >= self.next:
             self.busy = True
             su.background(forecast.coming, self._got)
-        if self.spells and not self.on and self._room():
+        if self.spells and not self.on and self.room():
             s = self.pick(now)
             if s:
                 self.show(s["icon"], s["words"], *said(s, now, s["soon"]), s["what"])
@@ -116,7 +119,7 @@ class Rain:
                     return {**s, "soon": True}
         return None
 
-    def _room(self):
+    def room(self):
         """Is there nothing else you're looking at? It can wait."""
         p, now = self.page, time.monotonic()
         return (p.on and p.visible and p.mode in ("video", "live", "read", "weather") and not (p.guide or p.menu or p.offer or p.paused or p._wound or p._flip or p._anim)
