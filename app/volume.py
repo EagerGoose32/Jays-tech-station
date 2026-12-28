@@ -79,6 +79,14 @@ def now():
             "outputs": [(x["name"], nice(x)[0]) for x in sinks if x["name"] not in eqapps.SINKS and not unused_port(x, cur)]}
 
 
+def goes_to():
+    """(its name, what we call it) of what you hear it from. Behind an equalizer that's a real output again: the one that's at work, and Bluetooth first."""
+    sinks, cur = pj("sinks"), default("sink")
+    real = [s for s in sinks if s.get("name") not in eqapps.SINKS]
+    s = next((s for s in real if s.get("name") == cur), None) or min((s for s in real if s.get("state") == "RUNNING"), key=lambda s: not s["name"].startswith("bluez_"), default=None)
+    return (s["name"], nice(s)[0]) if s else (cur, "")
+
+
 def set_to(pct, name=NOW):
     su.run(["pactl", "set-sink-volume", name, f"{int(max(0, min(150, pct)))}%"])
 

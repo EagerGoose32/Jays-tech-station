@@ -508,9 +508,19 @@ def _bell(cr, x, y, color):
     cr.fill()
 
 
+def _arrows(cr, half, end, y):
+    """◀ and ▶ on both sides of a value."""
+    for px, d in ((half, -1), (end - 5, 1)):
+        cr.move_to(px + d * 5, y)
+        cr.line_to(px - d * 3, y - 5)
+        cr.line_to(px - d * 3, y + 5)
+        cr.close_path()
+    cr.fill()
+
+
 def menu(cr, title, about, rows, at, keys, w=W):
-    """The TV's own menu, over the picture but above the subtitles, so you see what you change. rows: [(what, its value, or None if it does
-    something)]. Returns [((x, y, w, h), (which row, which way))], for the mouse."""
+    """The TV's own menu, over the picture but above the subtitles, so you see what you change. rows: [(what, its value, or None if it has none,
+    is there more inside)]. Returns [((x, y, w, h), (which row, which way))], for the mouse. Way 0: the row itself."""
     x, y, wide, high, spots = SAFE - 4, SAFE - 4, 372, 29, []
     tall = 66 + high * len(rows) + 34
     cr.set_source_rgba(*NAVY, 0.94)
@@ -524,7 +534,8 @@ def menu(cr, title, about, rows, at, keys, w=W):
     write(cr, x + 16, y + 29, fit(cr, title, wide - 32), YELLOW, shadow=1)
     font(cr, 13, SANS)
     write(cr, x + 16, y + 50, fit(cr, about, wide - 32), (0.75, 0.82, 1), shadow=0)
-    for i, (what, value) in enumerate(rows):
+    gap = 18 if any(more for _what, _value, more in rows) else 0  # (for the › at the end)
+    for i, (what, value, more) in enumerate(rows):
         top, here = y + 62 + i * high, i == at
         if here:
             cr.set_source_rgb(*YELLOW)
@@ -533,25 +544,63 @@ def menu(cr, title, about, rows, at, keys, w=W):
         ink = (0.02, 0.02, 0.1) if here else WHITE
         font(cr, 16, SANS)
         write(cr, x + 16, top + 19, what, ink, shadow=0)
+        row, end = (x + 8, top, wide - 16, high), x + wide - 16
+        if more:
+            cr.new_path()  # (or a line comes along from the letters)
+            cr.set_source_rgb(*(ink if here else (0.55, 0.65, 1)))
+            cr.set_line_width(2.4)
+            cr.move_to(end - 6, top + 8.5)
+            cr.line_to(end - 1, top + 13.5)
+            cr.line_to(end - 6, top + 18.5)
+            cr.stroke()
         if value is None:
-            spots.append(((x + 8, top, wide - 16, high), (i, 1)))
+            spots.append((row, (i, 0)))
             continue
-        room = wide - 60 - cr.text_extents(what).x_advance
+        end -= gap
+        room = wide - 60 - gap - cr.text_extents(what).x_advance
         text = fit(cr, value, room - 24)
-        end = x + wide - 16
         write(cr, end - 17 * here, top + 19, text, ink, right=True, shadow=0)
         if here:
             half = end - 17 - cr.text_extents(text).x_advance - 12
-            for px, d in ((half, -1), (end - 5, 1)):
-                cr.move_to(px + d * 5, top + 13.5)
-                cr.line_to(px - d * 3, top + 8.5)
-                cr.line_to(px - d * 3, top + 18.5)
-                cr.close_path()
-            cr.fill()
+            cr.new_path()
+            _arrows(cr, half, end, top + 13.5)
             spots.append(((half - 12, top, 24, high), (i, -1)))
-        spots.append(((x + 8, top, wide - 16, high), (i, 1)))
+            if more:
+                spots.append(((end - 14, top, 22, high), (i, 1)))
+        spots.append((row, (i, 0 if more else 1)))
     _keys(cr, x + 16, y + tall - 13, keys, wide - 32)
     return spots
+
+
+def slider(cr, what, value, far, middle, keys, w=W):
+    """A slider you're moving, along the bottom, so you see the picture. far, middle: 0 to 1, where it is, and where it starts from.
+    Returns [((x, y, w, h), -1 or 1)], for the mouse: left of where it is, and right of that."""
+    x, y, wide, high = SAFE - 4, H - SAFE + 4 - 76, w - 2 * SAFE + 8, 76
+    cr.set_source_rgba(*NAVY, 0.94)
+    cr.rectangle(x, y, wide, high)
+    cr.fill()
+    cr.set_source_rgb(0.45, 0.55, 0.95)
+    cr.set_line_width(2)
+    cr.rectangle(x + 1, y + 1, wide - 2, high - 2)
+    cr.stroke()
+    font(cr, 19, SANS)
+    write(cr, x + 16, y + 32, what, YELLOW, shadow=1)
+    write(cr, x + wide - 16, y + 32, value, right=True, color=WHITE, shadow=0)
+    cr.new_path()
+    a, long, far = x + 150, wide - 150 - 76, max(0.0, min(1.0, far))
+    knob, start = a + long * far, a + long * middle
+    for color, at, much in (((0.2, 0.26, 0.55), a, long), (YELLOW, min(knob, start), abs(knob - start))):
+        cr.set_source_rgb(*color)
+        cr.rectangle(at, y + 21, much, 8)
+        cr.fill()
+    cr.set_source_rgb(*WHITE)
+    if middle:
+        cr.rectangle(start - 1, y + 17, 2, 16)
+        cr.fill()
+    cr.rectangle(knob - 4, y + 14, 8, 22)
+    cr.fill()
+    _keys(cr, x + 16, y + 61, keys, wide - 32)
+    return [((x, y, knob - x, high), -1), ((knob, y, x + wide - knob, high), 1)]
 
 
 def offer(cr, title, about, keys, w=W):
