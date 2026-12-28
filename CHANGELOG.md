@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.76.0
+- **You say what's on every TV channel**, also the ones that made themselves: Cartoons, Comedy, Drama, Movies, Late Night, a network, or one show all day. **TV setup → Channels → Your lineup**, and **Change…** next to the channel. Tick what belongs on it, any show or movie you have, and untick what doesn't
+- **Down to the seasons.** Only the first five of a show? Press "All 13 seasons" next to it and untick the rest
+- Something new that fits still gets on by itself. Switch that off, and it's only what you ticked. **Back to how it was** undoes all of it
+- **What you're watching goes on** when you change its channel, as long as it still belongs there. What comes after it is new right away. That goes for channels you made yourself too: those used to start the whole day over
+
 ## 3.75.0
 - **Kali's tools by category.** **Settings → Tools → Find Kali Linux tools** shows what there is before you type anything: Wi-Fi & Bluetooth, Network, Websites, Passwords, Forensics and more. Open one, and what Linux Mint has too comes first, with an **Install** button. Below that are the ones from their maker, with **Get it** for the site. Typing narrows the same list down
 - Nmap, Wireshark, John the Ripper and the others Tech Station knew already are in there too, because Kali has them as well

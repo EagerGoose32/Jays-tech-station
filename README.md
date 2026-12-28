@@ -22,7 +22,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 ![The TV tab: a cartoon on channel 4, with subtitles and the channel's logo in the corner](docs/screenshots/tv.png)
 
-- **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, add one for any show or network, and put them in your own order.
+- **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, say what's on each of them down to the seasons, add one for any show or network, and put them in your own order.
 - **Channels you make**: old horror, short cartoons, whatever you haven't watched yet. Pick from genre, year, length, network and more, or make up variables of your own, like a mood, and tick which shows and movies are what.
 - **A real schedule.** Everything has its time: the same kind of thing at the same hour every day, and shows go on with the next episode. It goes on while you're not watching, too. The guide shows what's on now and what's next. Go to something later and play it right away, or get a reminder when it starts.
 - **It knows what day it is**: Christmas episodes at Christmas, Halloween ones in October. And if you switch it on, something of yours that goes with the last 30 days of news: AI gets machines that turn on people. Or say it yourself: play this episode when that happens. The guide says TODAY, and why.
