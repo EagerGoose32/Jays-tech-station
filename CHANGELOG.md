@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.70.1
+- A.J.'s episode of The Sopranos is also on when there's news about Americans bombing Iran, not only when they're on the ground there. News about strikes that stop, or that somebody only talks about, doesn't count
+
 ## 3.70.0
 - **The TV knows what day it is.** Christmas episodes at Christmas, Halloween ones in the last week of October, and something for days like Thanksgiving, the 4th of July, 4/20 and Friday the 13th. All from your own shows and movies, on a channel they belong on, in the evening. On the day itself it's up to three things, and New Year has a Twilight Zone marathon if you have that
 - **And what's in the news**, if you switch it on. An actor or director who's in the news gets something of theirs on, and so do space, elections, a heat wave and more. Not for news where people died, unless what goes with it is serious too
