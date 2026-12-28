@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.72.0
+- **Say what the TV may pick for.** Under your own list in **Play this when…** there's a switch for everything it finds something for by itself: actors and directors in the news, 19 subjects like space, weed or surveillance, and each holiday. With how many of yours fit
+
 ## 3.71.0
 - **Play this when…** Pick any episode or movie you have, and what has to happen, and it gets on TV that day. In **TV setup → Channels**, or in Settings
 - 33 things to wait for in the news: rockets, hackers, a heist, somebody in power who quits, the military-industrial complex and more. Each one says how often it was in the news in 2026, and only what's there about once a month or more made the list. Or pick a holiday

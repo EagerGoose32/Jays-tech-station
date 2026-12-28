@@ -524,7 +524,7 @@ def _day(lib, t):
     new = dict(sorted({**new, **was}.items()))
     now = time.time()
     tvtoday.pick_yours(name, units(lib))
-    tvtoday.pick_holidays(name, _on_a_channel(lib))
+    tvtoday.pick_holidays(name, on_a_channel(lib))
     _put_on(lib, new, tvtoday.picked(name), start, end, max(t, now) if start <= now < end else t)
     _keep(path, mine, new, t, gone)
     return new
@@ -616,7 +616,7 @@ def _welcome(lib, new, t):
     return sorted(placed, key=lambda p: p[2]), moves
 
 
-def _on_a_channel(lib):
+def on_a_channel(lib):
     """The same as units(), but only what's on one of your channels anyway."""
     there = {id(x) for _n, _t, some in channels(lib) for u in some for x in ([u] if isinstance(u, dict) else u[1])}
     return [u for u in units(lib) if id(u[0]) in there]
@@ -680,9 +680,9 @@ def today(lib, news=None, t=None):
         name, start, end = day_of(t)
         day = dict(_day(lib, t))
         tvtoday.pick_yours(name, units(lib), news)
-        tvtoday.pick_holidays(name, _on_a_channel(lib))
+        tvtoday.pick_holidays(name, on_a_channel(lib))
         if news:
-            tvtoday.pick_news(name, _on_a_channel(lib), news, tvtoday.people())
+            tvtoday.pick_news(name, on_a_channel(lib), news, tvtoday.people())
         placed, moves = _put_on(lib, day, tvtoday.picked(name), start, end, t)
         if placed:
             _keep(os.path.join(_folder(), name + ".json"), _mine(), day, t)

@@ -2,6 +2,7 @@
 from gi.repository import Gtk
 
 import kodi
+import sysutil as su
 import tv
 import tvmine
 import tvtoday
@@ -34,15 +35,39 @@ class Whens:
         self.d.add_button("Close", Gtk.ResponseType.CANCEL)
         area.add(ui.label("Pick an episode or a movie, and what has to happen. On a day it's in the news, or on that holiday, it gets on TV.", "dim", "small", wrap=True))
         self.sw = ui.switch(tvtoday.news_on(), self._news)
-        self.off = ui.hideable(ui.setting_row("The news is off", self.sw, "So everything here that needs it waits. On, Tech Station reads Wikipedia's news every 2 hours. Wikipedia doesn't hear what you picked."))
+        self.off = ui.hideable(ui.setting_row("The news is off", self.sw, "So everything here waits, except holidays. On, Tech Station reads Wikipedia's news every 2 hours. Wikipedia doesn't hear what you picked."))
         area.add(self.off)
         self.list_ = ui.vbox(gap=14)
         area.add(self.list_)
         self.add = ui.button("Add one…", self._edit, "go")
         area.add(ui.hbox(self.add))
+        self._by_itself(area)
         self._fill()
         self.d.show_all()
         self.d.start_at = self.add
+
+    def _by_itself(self, area):
+        """What the TV picks something for on its own, each with a switch."""
+        news, days = tvtoday.by_itself()
+        area.add(ui.vbox(ui.label("Picked for you", "b"), ui.label("What the TV finds something for by itself, out of what's on your channels. Switch off what you don't want. What's on today already stays.",
+                                                                   "dim", "small", wrap=True), gap=2))
+        self.switches, mine = {}, tv.on_a_channel(self.lib)
+        for title, some, many in (("In the news", news, {tvtoday.TOPIC + t[0]: len(tvtoday.fitting(mine, *t[2:4], grown=True)) for t in tvtoday.TOPICS}), ("Holidays" if su.conf_get("tv_holidays", True) else "Holidays (all off, in TV setup)", days, None)):
+            into = ui.vbox(gap=10)
+            into.set_margin_top(10)
+            fold = Gtk.Expander(label=title, expanded=many is not None)
+            fold.add(into)
+            for key, name in some:
+                sw = self.switches[key] = ui.switch(tvtoday.wanted(key), lambda on, key=key: self._want(key, on))
+                n = (many or {}).get(key)
+                about = "One of theirs, if they're in arts news or on Wikipedia's front page" if key == tvtoday.PEOPLE else None if n is None else f"{n} of yours fit{'s' * (n == 1)}" if n else "Nothing you have fits yet"
+                into.add(ui.setting_row(name, ui.describe(sw, name, about or ""), about))
+            area.add(fold)
+
+    def _want(self, key, on):
+        tvtoday.want(key, on)
+        if on:
+            self.look()
 
     def _news(self, on):
         self.news(on)
@@ -57,7 +82,7 @@ class Whens:
         if not some:
             self.list_.add(ui.label("Nothing yet.", "dim"))
         self.list_.show_all()
-        self.off.set_visible(not tvtoday.news_on() and any(not tr["event"].startswith(tvtoday.DAY) for tr in some))
+        self.off.set_visible(not tvtoday.news_on())
 
     @staticmethod
     def name_of(tr, its):

@@ -108,6 +108,32 @@ class Today(V.Home):
         more = [story("U.S. ground troops enter Iran.", day=dt.date(2026, 12, 30))]
         self.assertEqual([p[1] for p in tv.today(lib, more, t + 86400)[0]], ["The Sopranos · S6 E19"])
 
+    def test_switched_off(self):
+        lib, t = library(), dt.datetime(2026, 12, 29, 16).timestamp()
+        lib["shows"][1]["episodes"][1]["about"] = "They build a rocket and become astronauts."
+        news = [story("NASA launches a crewed mission.", "Science and technology", ()), story("Bob Star wins.", "Arts and culture", (), links=["Bob Star"])]
+        tvtoday.want("topic:space", False)
+        tvtoday.want("people", False)
+        tv.today(lib, news, t)
+        self.assertEqual(tvtoday.picked("2026-12-29"), {})
+        tvtoday.want("topic:space", True)
+        tvtoday.want("people", True)
+        tv.today(lib, news, t)
+        self.assertEqual({why for why, _hour in tvtoday.picked("2026-12-29").values()}, {"In the news: space", "In the news: Bob Star"})
+        self.assertEqual({x[0] for x in tvtoday.by_itself()[0]}, {"people"} | {"topic:" + x[0] for x in tvtoday.TOPICS})
+
+    def test_a_holiday_switched_off(self):
+        lib, noon = library(), dt.datetime(2026, 12, 25, 12).timestamp()
+        tvtoday.want("day:Christmas", False)
+        self.assertEqual(self.rows(lib, noon), [])
+        tvtoday.want("day:Christmas", True)                                                      # changed your mind, on the day
+        tv.today(lib, None, noon)
+        some = tvtoday.picked("2026-12-25")
+        self.assertEqual({why for why, _hour in some.values()}, {"For Christmas"})
+        tvtoday.want("day:Festivus", True)
+        tv.today(lib, None, noon)
+        self.assertEqual(tvtoday.picked("2026-12-25"), some)                                     # not another three
+
     def test_which_iran_news(self):
         for text in ("U.S. Marines land on Kharg Island in Iran after a day of airstrikes.", "The United States launches a ground invasion of Iran.", "American special forces raid a nuclear facility near Isfahan, Iran.",
                      "Two U.S. soldiers are killed in fighting inside Iran.", "Navy SEALs storm an Iranian port at Bandar Abbas.", "U.S. ground troops enter Iran."):
@@ -206,7 +232,7 @@ class Yours(Today):
     def test_on_no_channel(self):
         lib, t = library(), dt.datetime(2026, 12, 29, 16).timestamp()
         lib["shows"].append(V.show(9, "Nowhere", "western", 5))
-        self.assertFalse([u for u in tv._on_a_channel(lib) if u[1] and u[1]["title"] == "Nowhere"])
+        self.assertFalse([u for u in tv.on_a_channel(lib) if u[1] and u[1]["title"] == "Nowhere"])
         tvtoday.save_trigger({"event": "space", "kind": "show", "title": "show:nowhere", "season": None, "episode": None, "hour": 22, "rest": 30})
         placed = tv.today(lib, [story("A rocket launches astronauts.", "Science and technology", ())], t)[0]
         self.assertEqual((len(placed), placed[0][0] not in (8, 9), placed[0][1].startswith("Nowhere")), (1, True, True))
@@ -281,6 +307,24 @@ class Windows(Today):
         with mock.patch.object(Gtk.Dialog, "run", return_value=Gtk.ResponseType.REJECT), mock.patch.object(self.m.ui, "confirm", return_value=True):
             w._edit(self.conf["tv_when"][1])
         self.assertEqual(len(self.conf["tv_when"]), 1)
+
+    def test_switches(self):
+        w = self.m.Whens(None, self.lib, lambda _on: 0, lambda: self.did.append("look"))
+        self.addCleanup(w.d.destroy)
+        self.assertEqual(len(w.switches), 1 + len(tvtoday.TOPICS) + len(tvtoday.DAY_NAMES))
+        self.assertTrue(all(sw.get_active() for sw in w.switches.values()))
+        w.switches["topic:space"].set_active(False)
+        w.switches["day:Christmas"].set_active(False)
+        self.assertEqual((self.conf["tv_today_off"], self.did), (["topic:space", "day:Christmas"], []))
+        w.switches["topic:space"].set_active(True)
+        self.assertEqual((self.conf["tv_today_off"], self.did), (["day:Christmas"], ["look"]))
+        again = self.m.Whens(None, self.lib, lambda _on: 0, lambda: 0)
+        self.addCleanup(again.d.destroy)
+        self.assertEqual([k for k, sw in again.switches.items() if not sw.get_active()], ["day:Christmas"])
+        self.conf["tv_holidays"] = False
+        with mock.patch.object(self.m.Gtk, "Expander", wraps=self.m.Gtk.Expander) as fold:
+            self.addCleanup(self.m.Whens(None, self.lib, lambda _on: 0, lambda: 0).d.destroy)
+        self.assertEqual([c.kwargs["label"] for c in fold.call_args_list], ["In the news", "Holidays (all off, in TV setup)"])
 
     def test_no_library(self):
         w = self.m.When(None, {"shows": [], "movies": []}, [])
