@@ -235,7 +235,7 @@ class Screen(S.Set):
         p.remote("back")
         self.assertEqual((p.n, p.now, p.words, b.back), (4, now, "BACK TO YOUR SHOW", None))
         self.assertEqual(mpv.files[-1][0], file)
-        self.assertAlmostEqual(mpv.files[-1][1], 478 / 1200, delta=0.001)  # two seconds before where it stopped
+        self.assertEqual(mpv.files[-1][1], 478.0)                     # two seconds before where it stopped
         p._heard("playing", p._playing)
         self.assertEqual((p.mode, p.paused, p.shifted), ("video", False, True))
         T.until(lambda: False, 0.6)                                   # (and nothing that was looked up for the channel comes after it)

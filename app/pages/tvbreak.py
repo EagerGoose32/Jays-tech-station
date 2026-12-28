@@ -46,7 +46,7 @@ class Break:
         self.told = None                     # breaking.told(), once we need it
         self.waits = []                      # what to say once there's room
         self.card = None                     # what's on the screen: breaking's, with "until" (when it goes), "cut" and "try"
-        self.back = None                     # where you were: {"n", "now", "at", "since", "extreme"}
+        self.back = None                     # where you were: {"n", "now", "at": seconds, "since", "extreme"}
         self.seen = 0.0                      # you see how to get back until then
         self._count = None
 
@@ -158,11 +158,11 @@ class Break:
 
     def go(self):
         """To the news. Your show waits."""
-        page, card, p = self.page, self.card, self.page.player
+        page, card = self.page, self.card
         self.card = None
         if page.live.here:
             return page._redraw(True)
-        at = max(0.0, page._where() - REWIND) / p.long if page.now and p.long else 0.0
+        at = max(0.0, page._where() - REWIND) if page.now else 0.0
         self.back = {"n": page.n, "now": page.now, "at": at, "since": time.monotonic(), "extreme": card["extreme"]}
         page.before = page.n
         self.seen = time.monotonic() + LABEL + 5   # (it takes a moment to come on)
@@ -178,7 +178,7 @@ class Break:
         page.tune(was["n"])
         page._hop_off()
         page.shifted, page._hello = True, True
-        page._start(*was["now"], at=was["at"])
+        page._start(*was["now"], secs=was["at"])
         page.say("BACK TO YOUR SHOW")
 
     def forget(self):

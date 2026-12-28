@@ -40,10 +40,10 @@ class Fake:
         self.own, self.bad_file = dict(options.get("own") or {}), "/m/no.srt"
         self.heard = dict(options.get("heard") or {})
 
-    def play(self, path, at=0.0):
+    def play(self, path, at=0.0, secs=None):
         self.asked += 1
         self.at = 0.0
-        (self.sounds if path.startswith("av://lavfi:aevalsrc") else self.files).append((path, at))  # (the click of the set isn't something you watch)
+        (self.sounds if path.startswith("av://lavfi:aevalsrc") else self.files).append((path, at if secs is None else secs))  # (the click of the set isn't something you watch)
         return self.asked
 
     def seek(self, secs, rough=False):

@@ -590,7 +590,7 @@ class TvPage(ui.Page):
             return self._nothing(str(r) if isinstance(r, kodi.Trouble) else "Something went wrong. Try another channel.")
         self._start(*r)
 
-    def _start(self, row, i, at=0.0):
+    def _start(self, row, i, at=0.0, secs=None):
         self.paused = False
         self._stay()
         self._hush(row[i][2]["file"])
@@ -603,7 +603,7 @@ class TvPage(ui.Page):
         self.live.leave(self.player)
         self.repaint()
         self.player.put("af", self._chain())
-        self._playing = self.player.play(row[i][2]["file"], min(at, 0.97))
+        self._playing = self.player.play(row[i][2]["file"], min(at, 0.97), **({} if secs is None else {"secs": secs}))
 
     def _nothing(self, why):
         """NO SIGNAL. Looks again by itself, for when you plug the drive in."""

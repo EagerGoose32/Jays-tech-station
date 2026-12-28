@@ -521,9 +521,9 @@ class Player:
         if not self.closed:
             self.m.mpv_set_property_async(self.h, 0, name.encode(), STRING, C.byref(C.c_char_p(str(value).encode())))
 
-    def play(self, path, at=0.0):
-        """at: how far in, 0 to 1. Returns its number, for told()."""
-        self.put("start", f"{at * 100:.3f}%" if at > 0 else "none")
+    def play(self, path, at=0.0, secs=None):
+        """at: how far in, 0 to 1. That's as exact as the video has whole pictures, so up to ten seconds early. secs: or exactly there. Returns its number, for told()."""
+        self.put("start", f"{secs:.3f}" if secs is not None else f"{at * 100:.3f}%" if at > 0 else "none")
         self.put("pause", "no")
         self.put("aid", "auto")  # (or it looks for the number the last one had)
         self.asked += 1
