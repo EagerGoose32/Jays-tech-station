@@ -1,8 +1,9 @@
-"""TV setup, in three tabs: which channels there are, which subtitles you see and how, and the sound and the picture. Kept as you change it.
-What you change while you watch is also in the TV's own menu (tvmenu.py)."""
+"""TV setup: every setting in one of a few lists that fold. The names and the order are those of the TV's own menu (tvmenu.py), and a folded one says what
+it's on now. One is open at a time. What a setting does is said at the bottom, for the one you're on. Only what goes online, what gets written, and what
+something is set to is always there. It's all kept as you change it."""
 import os
 
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 import kodi
 import livenews
@@ -19,7 +20,9 @@ import ui
 import weather
 from pages import tvbreak, tvchannel, tvinside, tvrain, tvwhen, weatherbox
 
-TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
+LISTS = (("subtitles", "Subtitles"), ("picture", "Picture"), ("sound", "Sound"), ("channels", "Channels"), ("own", "Your own channels"),
+         ("weather", "Weather channel"), ("livenews", "Live news"), ("breaks", "We interrupt this program"), ("today", "Holidays and news"), ("set", "The set"))
+ABOUT = "Open a list. What a setting does is said here when you're on it."
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
 MANY = 10       # with more shows than this you can search
 NO_ROOM = "All the numbers are taken. Switch another one off first."
@@ -27,86 +30,75 @@ BEST = "best"   # the subtitles we'd pick
 AS_IS = "file"  # (a dropdown needs a name for "whatever the file says")
 
 
+class Fold:
+    """A list that folds: a button with its name and what it's on now, and what's in it."""
+
+    def __init__(self, title, said, flip):
+        self.title, self.said, self.open = title, said, False
+        self.arrow, self.now, self.area = ui.label("▸", "dim"), ui.label("", "dim", "small", x=1), ui.vbox(gap=14)
+        self.head = Gtk.Button()
+        line = ui.hbox(self.arrow, ui.label(title, "b"), gap=10)
+        line.pack_end(self.now, False, False, 0)
+        self.head.add(line)
+        self.head.connect("clicked", lambda *_: flip())
+        self.area.set_border_width(14)
+        self.body = ui.hideable(ui.vbox(self.area))  # (its own box, so what's added to it later can still be shown)
+        self.widget = ui.vbox(self.head, self.body, gap=0)
+        self.turn(False)
+
+    def turn(self, open_):
+        self.open = open_
+        self.arrow.set_text("▾" if open_ else "▸")
+        self.body.set_visible(open_)
+        self.tell()
+
+    def tell(self):
+        said = self.said() if not self.open else ""
+        self.now.set_text(said)
+        ui.describe(self.head, f"{self.title}, {'open' if self.open else 'folded'}", said)
+
+
 class TvSetup:
-    def __init__(self, parent, page, tab="channels", make=False, when=False):
-        """make: go straight to making a channel. when: to "Play this when…"."""
-        self.page, self.make, self.when = page, make, when
+    def __init__(self, parent, page, tab="", make=False, when=False):
+        """tab: with that list open (LISTS). make: go straight to making a channel. when: to "Play this when…"."""
+        self.page, self.make, self.when, self.lib = page, make, when, page.lib
         d = self.d = Gtk.Dialog(title="TV setup", transient_for=parent, modal=True, resizable=False)
         d.add_button("Close", Gtk.ResponseType.CANCEL)
         d.get_content_area().set_border_width(18)
-        d.get_content_area().set_spacing(14)
+        d.get_content_area().set_spacing(12)
         high = parent.get_allocated_height() if parent else 700
-        self.stack, areas = Gtk.Stack(), []
-        for name, title in TABS:
-            area = ui.vbox(gap=14)
-            area.set_margin_end(16)  # (room for the scroll bar)
-            scroll = ui.scrolled(area)
-            scroll.set_size_request(ui.px(600), max(330, min(ui.px(600), int(high * 0.72))))
-            self.stack.add_titled(scroll, name, title)
-            areas.append(area)
-        tabs = Gtk.StackSwitcher(stack=self.stack, halign=Gtk.Align.CENTER)
-        d.get_content_area().pack_start(tabs, False, False, 0)
-        d.get_content_area().pack_start(self.stack, True, True, 0)
+        self.folds = {k: Fold(title, getattr(self, f"_said_{k}"), lambda k=k: self.unfold("" if self.folds[k].open else k)) for k, title in LISTS}
+        all_ = ui.vbox(*(f.widget for f in self.folds.values()), gap=6)
+        all_.set_margin_end(16)  # (room for the scroll bar)
+        self.scroll = ui.scrolled(all_)
+        self.scroll.set_size_request(ui.px(620), max(300, min(ui.px(600), int(high * 0.68))))
+        d.get_content_area().pack_start(self.scroll, True, True, 0)
+        self.about = ui.label(ABOUT, "dim", "small", wrap=True)
+        self.about.set_yalign(0)
+        self.about.set_lines(3)
+        self.about.set_ellipsize(Pango.EllipsizeMode.END)
+        self.about.set_size_request(-1, ui.px(52))  # (always as high, so nothing moves)
+        d.get_content_area().pack_start(self.about, False, False, 0)
         d.flip = self._flip  # (L1 and R1: padnav.py)
         d.connect("key-press-event", self._key)
-        channels, subs, area = areas
-        self._subtitles(subs)
-        area.add(ui.label("Sound", "h"))
-        langs = [(k, name) for k, (name, _codes, _called) in mpvlib.LANGUAGES.items()] + [(AS_IS, "Whatever the file says")]
-        self.speak = ui.combo(langs, su.conf_get("tv_audio", tv.SPEAK) or AS_IS, self._speak)
-        area.add(ui.setting_row("Language", self.speak, "If a movie or episode has it. If it doesn't, you get the original. English also gets you English subtitles then, "
-                                "if there are any."))
-        self.now, self.holder = None, Gtk.Box()
-        self.row = ui.hideable(ui.setting_row("What's on now", self.holder, "Still the wrong language? Then its tracks are mixed up. Pick another, and it's kept for this file."))
-        area.add(self.row)
-        self.voices = ui.combo([(k or AS_IS, name) for k, (name, _f) in tvlook.VOICES.items()], tvlook.voices() or AS_IS, lambda k: page.want_sound("tv_voices", "" if k == AS_IS else k))
-        area.add(ui.setting_row("Voices", self.voices, "Clear voices lifts them out of the music. Late night keeps the loud parts down and what people say up."))
-        for k, what in tvlook.TONES:
-            area.add(ui.setting_row(what, ui.slider(tvlook.tone(k), -tvlook.TONE, tvlook.TONE, 1, lambda v, k=k: page.want_sound(f"tv_{k}", round(v), soon=True))))
-        page.look_where()
-        lips = ui.button("On the TV…", self._on_the_tv)
-        area.add(ui.setting_row("Lip sync", lips, "Do the lips move too early or too late? That's in the TV's own menu, under Sound, so you see it while you change it. "
-                                "It's kept for each pair of speakers or headphones." + " Switch the TV on first." * (not page.on)))
-        lips.set_sensitive(page.on)
-        area.add(ui.setting_row("Speaker", ui.combo([("full", "All there is"), ("speaker", "Like a TV's own speaker")], "speaker" if su.conf_get("tv_speaker", False) else "full",
-                                                          lambda k: page.want_speaker(k == "speaker")), "A TV's own speaker had no real bass, no real treble and hardly any stereo. Just as loud."))
-        area.add(ui.setting_row("Sounds of the set", ui.switch(su.conf_get("tv_clicks", True), lambda on: su.conf_set("tv_clicks", on)), "A click and a hum when it goes on, "
-                                "a click and a crackle when it goes off. As loud as the TV is."))
-        area.add(ui.label("Picture", "h"))
-        self._looks(area)
-        area.add(ui.setting_row("The picture lights the room", ui.switch(page.light, page.want_light), "The wall and the set catch its colors, slowly, so nothing flashes."))
-        area.add(ui.setting_row("Next to old shows too, on a full screen", ui.switch(su.conf_get("tv_light_full", False), page.want_beside), "A faint light where it's black now."))
-        self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS,
-                            lambda k: page.fit("" if k == AS_IS else k))
-        area.add(ui.setting_row("Old shows on a full screen", self.fit, "They were made for a square TV, so there's black next to them. Zoomed in cuts off a bit "
-                                "of the top and bottom. Z on a keyboard switches too."))
-        self.logos = ui.switch(page.logos, page.want_logos)
-        area.add(ui.setting_row("Channel logo in the corner", self.logos, "See-through, and out of the way of the subtitles and of what the TV writes itself."))
-        area.add(ui.setting_row("Your own logos", ui.button("Open the folder", self._logo_folder), "Put a picture in it and call it after the channel's number or its name, "
-                                "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel."))
-        self.sky = ui.vbox(gap=14)
-        channels.add(self.sky)
+        d.connect("set-focus", lambda _d, w: self._explain(w))
+        area = {k: f.area for k, f in self.folds.items()}
+        self._subtitles(area["subtitles"])
+        self._looks(area["picture"])
+        self._sounds(area["sound"])
+        self.sky, self.live, self.cuts, self.own_area, self.lists = area["weather"], area["livenews"], area["breaks"], area["own"], area["channels"]
         self._weather()
-        self.live = ui.vbox(gap=14)
-        channels.add(self.live)
         self._live()
-        self.lists = ui.vbox(gap=14)
+        self._breaks()
+        self._today(area["today"])
+        self._the_set(area["set"])
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
-        channels.add(ui.vbox(ui.label("Special days", "b"), ui.label("Something of yours that goes with today, in the evening. The guide says TODAY, and why.", "dim", "small", wrap=True), gap=2))
-        channels.add(ui.setting_row("Holidays", ui.switch(su.conf_get("tv_holidays", True), lambda on: page.want_today("tv_holidays", on)), "Christmas episodes at Christmas, scary ones for "
-                                    "Halloween, and some smaller days."))
-        self.news = ui.switch(su.conf_get("tv_news", False), lambda on: page.want_today("tv_news", on))
-        channels.add(ui.setting_row("What's in the news", self.news, "Reads Wikipedia's news every 2 hours, and the last 30 days of it count. An actor who's in "
-                                    "the news gets one of their movies on. Hackers get a hacker movie, and AI gets machines that turn on people. Wikipedia doesn't hear what you have."))
-        self.whens = ui.button("Choose…", self._whens)
-        self.whens.set_sensitive(False)  # (until it knows what you have)
-        self.when_said = ui.setting_row("Play this when…", self.whens, "One of your episodes or movies for something in the news, or for a holiday. Like The Sopranos when Americans bomb Iran.")
-        channels.add(self.when_said)
-        channels.add(self.lists)
         self.lib, self.open, self.rows = None, True, {}
+        for f in self.folds.values():
+            f.area.show_all()
         d.show_all()
-        self.stack.set_visible_child_name(tab)
-        d.start_at = tabs.get_children()[[name for name, _title in TABS].index(tab)]
+        d.start_at = self.folds[tab or LISTS[0][0]].head
+        self.unfold(tab)
         self._tracks()
         if page.putting:  # (you closed this while it was at it)
             page.put_then = self._put_done
@@ -116,9 +108,33 @@ class TvSetup:
         else:  # (from Settings, before the TV was ever open)
             su.background(kodi.read, lambda r: self.open and self._channels(None if isinstance(r, Exception) else r))
 
+    # ------------------------------------------------------------ the lists
+    @property
+    def shown(self):
+        """The one that's open, or ""."""
+        return next((k for k, f in self.folds.items() if f.open), "")
+
+    def unfold(self, which):
+        """That one, and the others fold. "": all of them."""
+        for k, f in self.folds.items():
+            f.turn(k == which)
+        self.about.set_text(ABOUT)
+        if which:
+            GLib.timeout_add(40, self._to_top, self.folds[which])
+
+    def _to_top(self, f):
+        """The one above it can have folded, and then it's somewhere else now."""
+        if self.open and f.open and self.scroll.get_child():  # (or the window is gone)
+            spot = f.widget.translate_coordinates(self.scroll.get_child().get_child(), 0, 0)
+            if spot:
+                self.scroll.get_vadjustment().set_value(spot[1])
+        return False
+
     def _flip(self, by):
-        kids = self.stack.get_children()
-        self.stack.set_visible_child(kids[(kids.index(self.stack.get_visible_child()) + by) % len(kids)])
+        names = [k for k, _title in LISTS]
+        to = names[(names.index(self.shown) + by) % len(names)] if self.shown else names[0 if by > 0 else -1]
+        self.unfold(to)
+        self.folds[to].head.grab_focus()
 
     def _key(self, _w, ev):
         """Ctrl+Page Up and Page Down, like tabs everywhere."""
@@ -127,6 +143,101 @@ class TvSetup:
             self._flip(by)
             return True
         return False
+
+    def _put(self, area, title, widget, help_="", always=""):
+        """A setting. help_: what it does, said at the bottom while you're on it. always: what you see all the time."""
+        row = ui.setting_row(title, widget, always or None)
+        row.get_children()[0].set_valign(Gtk.Align.CENTER)
+        ui.name_it(widget, title, " ".join(x for x in (always, help_) if x))
+        box = Gtk.EventBox(visible_window=False)
+        box.add(row)
+        box.about = help_
+        box.connect("enter-notify-event", lambda *_: self._explain(box))
+        area.add(box)
+        return box
+
+    def _explain(self, w):
+        while w is not None and not hasattr(w, "about"):
+            w = w.get_parent()
+        if w is not None and w is not self.d:
+            self.about.set_text(w.about)
+
+    # what they say while they're folded
+    def _said_subtitles(self):
+        size = self.page.sub_sizes.get(su.conf_get("tv_sub_size", ""), next(iter(self.page.sub_sizes.values())))[0]
+        return f"{'On' if self.page.cc else 'Off'}  ·  {size}"
+
+    def _said_picture(self):
+        return tvlook.called(self.page.n)
+
+    def _said_sound(self):
+        return tvlook.VOICES[tvlook.voices()][0]
+
+    def _said_channels(self):
+        return f"{len(tv.lineup(self.lib))} on" if self.lib else ""
+
+    def _said_own(self):
+        return str(len(tvmine.made()) or "None yet")
+
+    def _said_weather(self):
+        return f"On channel {tv.WEATHER}" if weather.on() and su.conf_get("tv_weather", True) else "Off"
+
+    def _said_livenews(self):
+        return dict(livenews.choices()).get(livenews.station(), "On") if livenews.on() else "Off"
+
+    def _said_breaks(self):
+        on = [name for k, name in (("weather", "warnings"), ("news", "stories")) if livenews.on() and tvbreak.how(k) != "off"]
+        return " and ".join(on).capitalize() or "Off"
+
+    def _said_today(self):
+        return {(True, True): "Both on", (True, False): "Only holidays", (False, True): "Only news"}.get((bool(su.conf_get("tv_holidays", True)), bool(su.conf_get("tv_news", False))), "Off")
+
+    def _said_set(self):
+        return ""
+
+    # ------------------------------------------------------------ how it sounds, and the rest of the set
+    def _sounds(self, area):
+        page = self.page
+        self.voices = ui.combo([(k or AS_IS, name) for k, (name, _f) in tvlook.VOICES.items()], tvlook.voices() or AS_IS, lambda k: page.want_sound("tv_voices", "" if k == AS_IS else k))
+        self._put(area, "Voices", self.voices, "Clear voices lifts them out of the music. Late night keeps the loud parts down and what people say up.")
+        for k, what in tvlook.TONES:
+            self._put(area, what, ui.slider(tvlook.tone(k), -tvlook.TONE, tvlook.TONE, 1, lambda v, k=k: page.want_sound(f"tv_{k}", round(v), soon=True)))
+        self._put(area, "Speaker", ui.combo([("full", "All there is"), ("speaker", "Like a TV's own speaker")], "speaker" if su.conf_get("tv_speaker", False) else "full",
+                                            lambda k: page.want_speaker(k == "speaker")), "A TV's own speaker had no real bass, no real treble and hardly any stereo. Just as loud.")
+        page.look_where()
+        lips = ui.button("On the TV…", self._on_the_tv)
+        self._put(area, "Lip sync", lips, "Do the lips move too early or too late? That's in the TV's own menu, under Sound, so you see it while you change it. "
+                  "It's kept for each pair of speakers or headphones." + " Switch the TV on first." * (not page.on))
+        lips.set_sensitive(page.on)
+        langs = [(k, name) for k, (name, _codes, _called) in mpvlib.LANGUAGES.items()] + [(AS_IS, "Whatever the file says")]
+        self.speak = ui.combo(langs, su.conf_get("tv_audio", tv.SPEAK) or AS_IS, self._speak)
+        self._put(area, "Language", self.speak, "If a movie or episode has it. If it doesn't, you get the original. English also gets you English subtitles then, if there are any.")
+        self.now, self.holder = None, Gtk.Box()
+        self.row = ui.hideable(self._put(area, "What's on now", self.holder, "Still the wrong language? Then its tracks are mixed up. Pick another, and it's kept for this file."))
+
+    def _the_set(self, area):
+        page = self.page
+        self._put(area, "The picture lights the room", ui.switch(page.light, page.want_light), "The wall and the set catch its colors, slowly, so nothing flashes.")
+        self._put(area, "Next to old shows too, on a full screen", ui.switch(su.conf_get("tv_light_full", False), page.want_beside), "A faint light where it's black now.")
+        self.logos = ui.switch(page.logos, page.want_logos)
+        self._put(area, "Channel logo in the corner", self.logos, "See-through, and out of the way of the subtitles and of what the TV writes itself.")
+        self._put(area, "Your own logos", ui.button("Open the folder", self._logo_folder), "Put a picture in it and call it after the channel's number or its name, "
+                  "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel.")
+        self._put(area, "Sounds of the set", ui.switch(su.conf_get("tv_clicks", True), lambda on: su.conf_set("tv_clicks", on)), "A click and a hum when it goes on, "
+                  "a click and a crackle when it goes off. As loud as the TV is.")
+
+    def _today(self, area):
+        """Something of yours that goes with today."""
+        page = self.page
+        area.add(ui.label("Something of yours that goes with today, in the evening. The guide says TODAY, and why.", "dim", "small", wrap=True))
+        self._put(area, "Holidays", ui.switch(su.conf_get("tv_holidays", True), lambda on: page.want_today("tv_holidays", on)), "Christmas episodes at Christmas, scary ones for "
+                  "Halloween, and some smaller days.")
+        self.news = ui.switch(su.conf_get("tv_news", False), lambda on: page.want_today("tv_news", on))
+        self._put(area, "What's in the news", self.news, "An actor who's in the news gets one of their movies on. Hackers get a hacker movie, and AI gets machines that turn on people. "
+                  "The last 30 days of news count.", always="Reads Wikipedia's news every 2 hours. Wikipedia doesn't hear what you have.")
+        self.whens = ui.button("Choose…", self._whens)
+        self.whens.set_sensitive(False)  # (until it knows what you have)
+        self._put(area, "Play this when…", self.whens, "One of your episodes or movies for something in the news, or for a holiday. Like The Sopranos when Americans bomb Iran.")
 
     def _on_the_tv(self):
         """The TV's own menu, at Sound."""
@@ -140,15 +251,18 @@ class TvSetup:
         page, self.slides, self.filling = self.page, {}, False
         self.look = ui.combo([(k or AS_IS, name) for k, (name, *_x) in tvlook.LOOKS.items()], tvlook.look(page.n) or AS_IS,
                              lambda k: self._paint(lambda: tvlook.want_look(page.n, "" if k == AS_IS else k)))
-        area.add(ui.setting_row("Look", self.look, "Each one keeps its own sliders."))
+        self._put(area, "Look", self.look, "Each one keeps its own sliders.")
         for k, what, more in tvlook.SLIDERS:
             self.slides[k] = ui.slider(tvlook.moved(page.n)[k], -tvlook.MOST, tvlook.MOST, 1, lambda v, k=k: self._paint(lambda: tvlook.move(page.n, k, v)))
-            area.add(ui.setting_row(what, self.slides[k], more))
+            self._put(area, what, self.slides[k], more)
         self.normal = ui.button("Put them back", lambda: self._paint(lambda: tvlook.back_to_normal(page.n)))
-        area.add(ui.setting_row("The sliders of this look", self.normal))
+        self._put(area, "The sliders of this look", self.normal, "All of them back to the middle.")
         self.only = ui.switch(tvlook.own(page.n), lambda on: self._paint(lambda: tvlook.only_here(page.n, on)))
         if page.on:
-            area.add(ui.setting_row(f"Only for channel {page.n}", self.only, "The channel that's on now gets a picture of its own. Off again, and it's like the others."))
+            self._put(area, f"Only for channel {page.n}", self.only, "The channel that's on now gets a picture of its own. Off again, and it's like the others.")
+        self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS, lambda k: page.fit("" if k == AS_IS else k))
+        self._put(area, "Old shows on a full screen", self.fit, "They were made for a square TV, so there's black next to them. Zoomed in cuts off a bit of the top and bottom. "
+                  "Z on a keyboard switches too.")
 
     def _paint(self, do):
         if self.filling:
@@ -169,24 +283,23 @@ class TvSetup:
     # ------------------------------------------------------------ subtitles
     def _subtitles(self, area):
         page = self.page
-        area.add(ui.label("Always", "h"))
         self.subs = ui.switch(page.cc, page.want_subs)
-        area.add(ui.setting_row("Show subtitles", self.subs, "On everything that has them. Also in the TV's own menu, and a button on the set."))
-        area.add(ui.setting_row("Get missing ones from the internet", ui.switch(page.getting, page.want_getting), "For episodes that don't have any. It tells a "
-                                "subtitle site (Gestdown) which episode, and puts the file next to the video, so Kodi has it too. Movies aren't on there."))
-        area.add(ui.setting_row("Line them up with the voices", ui.switch(page.lining, page.want_lining), "Too early or too late? It listens when people talk, and moves them. "
-                                "On this PC, and your files stay as they are. If it can't tell, or you moved them yourself, it leaves them alone."))
+        self._put(area, "Show subtitles", self.subs, "On everything that has them. Also in the TV's own menu, and a button on the set.")
+        self.size = ui.combo([(k, name) for k, (name, _n) in page.sub_sizes.items()], su.conf_get("tv_sub_size", "normal"), lambda k: page.restyle("tv_sub_size", k))
+        self._put(area, "Size", self.size, "On the TV tab. Kodi has its own size and look, in its settings.")
+        self.sub_look = ui.combo([(k, name) for k, (name, _n) in page.sub_looks.items()], su.conf_get("tv_sub_look", "box"), lambda k: page.restyle("tv_sub_look", k))
+        self._put(area, "Look", self.sub_look, "What's behind the words, so you can read them on any picture.")
+        self.lang = ui.combo([(k, name) for k, (name, _codes, _called) in mpvlib.LANGUAGES.items()], tv.reading()["want"], lambda k: self._read("tv_sub_lang", k))
+        self._put(area, "Language", self.lang, "The language to read.")
         self.first = ui.combo([(BEST, "Whatever fits best"), ("file", "Separate files first"), ("inside", "Those in the video first")], su.conf_get("tv_sub_first", "") or BEST,
                               lambda k: self._read("tv_sub_first", "" if k == BEST else k))
-        area.add(ui.setting_row("If there are more", self.first, "Separate files are .srt, .ass and the like, next to the video or in a folder called Subs."))
-        self.lang = ui.combo([(k, name) for k, (name, _codes, _called) in mpvlib.LANGUAGES.items()], tv.reading()["want"], lambda k: self._read("tv_sub_lang", k))
-        area.add(ui.setting_row("Subtitle language", self.lang))
+        self._put(area, "If there are more", self.first, "Separate files are .srt, .ass and the like, next to the video or in a folder called Subs.")
         self.sounds = ui.switch(tv.reading()["sounds"], lambda on: self._read("tv_sub_sounds", on))
-        area.add(ui.setting_row("Describe sounds too", self.sounds, "Who's talking, and things like [DOOR CREAKS]. Made for deaf and hard of hearing people. Only if there are any like that."))
-        self.size = ui.combo([(k, name) for k, (name, _n) in page.sub_sizes.items()], su.conf_get("tv_sub_size", "normal"), lambda k: page.restyle("tv_sub_size", k))
-        area.add(ui.setting_row("Size", self.size, "On the TV tab. Kodi has its own size and look, in its settings."))
-        self.sub_look = ui.combo([(k, name) for k, (name, _n) in page.sub_looks.items()], su.conf_get("tv_sub_look", "box"), lambda k: page.restyle("tv_sub_look", k))
-        area.add(ui.setting_row("Look", self.sub_look))
+        self._put(area, "Describe sounds too", self.sounds, "Who's talking, and things like [DOOR CREAKS]. Made for deaf and hard of hearing people. Only if there are any like that.")
+        self._put(area, "Always line them up", ui.switch(page.lining, page.want_lining), "Too early or too late? It listens when people talk, and moves them. "
+                  "On this PC, and your files stay as they are. If it can't tell, or you moved them yourself, it leaves them alone.")
+        self._put(area, "Get missing ones online", ui.switch(page.getting, page.want_getting), "For episodes that don't have any. Kodi has them too then. Movies aren't on there.",
+                  always="Tells a subtitle site (Gestdown) which episode, and puts the file next to the video.")
         # what's on now
         area.add(ui.label("What's on now", "h"))
         self.pick, self.pick_holder = None, Gtk.Box()
@@ -201,12 +314,13 @@ class TvSetup:
         self.nudges = {by: ui.button(f"{'−' if by < 0 else '+'}{abs(by):g}", lambda by=by: self._shift(by)) for by in (-big, -small, small, big)}
         for by, b in self.nudges.items():
             ui.describe(b, f"Subtitles {abs(by):g} seconds {'later' if by > 0 else 'sooner'}")
-        self.sub_row = ui.hideable(ui.vbox(
-            ui.setting_row("Which ones", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
-                           "It's kept for this movie or episode."),
-            ui.hbox(self.line, self.hunt, self.inside), self.pick_said,
-            ui.setting_row("Timing", ui.hbox(self.nudges[-big], self.nudges[-small], self.shift_said, self.nudges[small], self.nudges[big]),
-                           "Too late? − brings them sooner. Too early? + holds them back. In seconds, and kept for this one, on the TV tab."), gap=14))
+        its = ui.vbox(gap=14)
+        self._put(its, "Which ones", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. It's kept for this movie or episode.")
+        its.add(ui.hbox(self.line, self.hunt, self.inside))
+        its.add(self.pick_said)
+        self._put(its, "Timing", ui.hbox(self.nudges[-big], self.nudges[-small], self.shift_said, self.nudges[small], self.nudges[big]),
+                  "Too late? − brings them sooner. Too early? + holds them back. In seconds, and kept for this one, on the TV tab.")
+        self.sub_row = ui.hideable(its)
         area.add(self.sub_row)
         self.sub_none = ui.hideable(ui.label("Switch the TV on, and here you can choose a subtitle file for what's on.", "dim", "small", wrap=True))
         area.add(self.sub_none)
@@ -347,24 +461,23 @@ class TvSetup:
         page = self.page
         for w in self.sky.get_children():
             w.destroy()
-        self.sky.add(ui.vbox(ui.label("Weather channel", "b"), ui.label(f"On channel {tv.WEATHER}: your weather like it was on TV around 2005, page after page, with music.",
-                                                                     "dim", "small", wrap=True), gap=2))
+        self.sky.add(ui.label(f"On channel {tv.WEATHER}: your weather like it was on TV around 2005, page after page, with music.", "dim", "small", wrap=True))
         town = ui.button("Change…" if weather.on() else "Set up…", lambda: weatherbox.TownWindow(page.app, None, self.d, self._weathered))
         if not weather.on():
-            self.sky.add(ui.setting_row("The weather is off", town, "It has to go online, so it's your choice. It's the same weather as at the top of Home."))
+            self._put(self.sky, "The weather is off", town, always="It has to go online, so it's your choice. It's the same weather as at the top of Home.")
             return self.sky.show_all()
-        self.sky.add(ui.setting_row("On the TV", ui.switch(su.conf_get("tv_weather", True), lambda on: su.conf_set("tv_weather", on))))
+        self._put(self.sky, "On the TV", ui.switch(su.conf_get("tv_weather", True), lambda on: su.conf_set("tv_weather", on)), "A channel of its own. The weather on Home stays.")
         tries = ui.button("Try it", self._try_rain)
         tries.set_sensitive(page.on)
-        self.sky.add(ui.setting_row("Rain and snow alerts", ui.hbox(tries, ui.combo(list(tvrain.HOW.items()), tvrain.how(), lambda k: su.conf_set("tv_rain", k)), gap=8),
-                                    "On any channel: from when to when, once up to 12 hours before and once shortly before it starts. Not a storm warning, so keep the alerts on your phone on."))
+        self._put(self.sky, "Rain and snow alerts", ui.hbox(tries, ui.combo(list(tvrain.HOW.items()), tvrain.how(), lambda k: su.conf_set("tv_rain", k)), gap=8),
+                  "On any channel: from when to when, once up to 12 hours before and once shortly before it starts.", always="Not a storm warning, so keep the alerts on your phone on.")
         now = weather.town()
-        self.sky.add(ui.setting_row("Your town", town, f"{now['name']}." if now else "Where this PC is, by the places it knows."))
+        self._put(self.sky, "Your town", town, "The same one as on Home.", always=f"{now['name']}." if now else "Where this PC is, by the places it knows.")
         its = ui.combo(list(tunes.WHICH.items()), tunes.which(), self._music)
-        self.sky.add(ui.setting_row("Music", its, tunes.CREDIT + "."))
+        self._put(self.sky, "Music", its, "What you hear with it. Hold R1 on the TV for another song.", always=tunes.CREDIT + ".")
         where = tunes.folder()
-        self.sky.add(ui.setting_row("Your own music", ui.button("Choose a folder…", self._music_folder), (f"{where}. " if where else "") +
-                                    "Everything in it and in its folders, in any order. It's only played, never copied or changed."))
+        self._put(self.sky, "Your own music", ui.button("Choose a folder…", self._music_folder), "Everything in it and in its folders, in any order. "
+                  "It's only played, never copied or changed.", always=f"{where}." if where else "")
         self.sky.show_all()
 
     def _try_rain(self):
@@ -406,48 +519,53 @@ class TvSetup:
         for w in self.live.get_children():
             w.destroy()
         page.live.number([c["id"] for c in tv.guide(page.lib)])  # (which one that is)
-        self.live.add(ui.vbox(ui.label("Live news", "b"), ui.label(f"Real local news on channel {page.live.n}, as it's being broadcast. The stations are from New York, and they cover New Jersey and "
-                                                                "Connecticut too. Live somewhere else? Put in an address of your own.", "dim", "small", wrap=True), gap=2))
-        self.live.add(ui.setting_row("On the TV", ui.switch(livenews.on(), self._live_on), "It plays from the internet, 1 to 2 GB an hour. The station and whoever sends its video and ads see your "
-                                     "IP address, like when you watch on their site."))
+        self.live.add(ui.label(f"Real local news on channel {page.live.n}, as it's being broadcast. The stations are from New York, and they cover New Jersey and "
+                                                                "Connecticut too. Live somewhere else? Put in an address of your own.", "dim", "small", wrap=True))
+        self._put(self.live, "On the TV", ui.switch(livenews.on(), self._live_on), always="It plays from the internet, 1 to 2 GB an hour. The station and whoever sends its video and ads see your "
+                  "IP address, like when you watch on their site.")
         if livenews.on():
             self.behind = ui.label("Your VPN is on now, and stations often refuse those. If they do, you get the headlines with news radio until you pause it.", "small", wrap=True)
             self.behind.set_no_show_all(True)
             self.live.add(self.behind)
             su.background(livenews.vpn, lambda on, w=self.behind: on is True and self.open and w.get_parent() and w.show())
-            self.live.add(ui.setting_row("Watch", ui.combo(list(livenews.SHOWS.items()), livenews.show(), page.live.want_show), "Live video, or headlines with live news radio: about 40 MB an hour. "
-                                         "On the TV: hold L1 or R1, press H, or it's in its menu."))
-            self.live.add(ui.setting_row("Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get the next one, and if none of them answers the "
-                                         "headlines with news radio. Stations often refuse a VPN. L1 and R1 switch while you watch."))
-            self.live.add(ui.setting_row("Radio", ui.combo([(k, x[0]) for k, x in livenews.RADIO.items()], livenews.radio()[0][0], page.live.want_radio), "What you hear with the headlines."))
+            self._put(self.live, "Watch", ui.combo(list(livenews.SHOWS.items()), livenews.show(), page.live.want_show), "Live video, or headlines with live news radio: about 40 MB an hour. "
+                      "On the TV: hold L1 or R1, press H, or it's in its menu.")
+            self._put(self.live, "Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get the next one, and if none of them answers the "
+                      "headlines with news radio. Stations often refuse a VPN. L1 and R1 switch while you watch.")
+            self._put(self.live, "Radio", ui.combo([(k, x[0]) for k, x in livenews.RADIO.items()], livenews.radio()[0][0], page.live.want_radio), "What you hear with the headlines.")
             self.address = Gtk.Entry(text=su.conf_get("tv_live_own", ""), width_chars=26, placeholder_text="https://…/live.m3u8")
             self.address.connect("activate", lambda *_: self._live_own())
-            self.live.add(ui.setting_row("Your own station", ui.hbox(self.address, ui.button("Use it", self._live_own), gap=8), "The address of a free live stream. Most end in .m3u8. Empty it to be without."))
+            self._put(self.live, "Your own station", ui.hbox(self.address, ui.button("Use it", self._live_own), gap=8), "The address of a free live stream. Most end in .m3u8. Empty it to be without.")
             self.said = ui.label("", "small", wrap=True)
             self.said.set_no_show_all(True)
             self.live.add(self.said)
-        self.live.add(ui.setting_row("ABC 7 New York", ui.button("Watch in your browser", self._abc), "Free too, around the clock, but it only plays in their own player."))
-        if livenews.on():
-            self._breaks()
+        self._put(self.live, "ABC 7 New York", ui.button("Watch in your browser", self._abc), "Free too, around the clock, but it only plays in their own player.")
         self.live.show_all()
 
+    # ------------------------------------------------------------ we interrupt this program
     def _breaks(self):
-        """We interrupt this program."""
         page = self.page
-        self.live.add(ui.vbox(ui.label("We interrupt this program", "b"), ui.label("When something big happens, your show stops, counts down from 10 and goes to the live news. ○ stays with your show, "
-                                                                                   "and later it brings you back to the second it stopped.", "dim", "small", wrap=True), gap=2))
         self.checks = {}
-        for kind, title, about in (("weather", "Weather warnings", "From the National Weather Service, for within a few miles of your town. Tornadoes, flash floods and the like cut to the news, slower "
-                                    "ones like river floods are a note. Each kind once a day, and at night only the worst cut in. Don't count on it for your safety: keep the alerts on your phone on."),
-                                   ("news", "Big stories", "What at least 4 national newsrooms have at the same time, or 2 from around New York if it's serious. No more than 2 a day.")):
-            self.live.add(ui.setting_row(title, ui.combo(list(tvbreak.HOW.items()), tvbreak.how(kind), lambda k, kind=kind: self._want_break(kind, k)), about))
-            self.checks[kind] = ui.label("", "dim", "small", wrap=True)
-            self.checks[kind].set_no_show_all(True)
-            self.live.add(self.checks[kind])
-        self._checked()
-        tries = ui.button("Try it", self._try_break)
-        tries.set_sensitive(page.on)
-        self.live.add(ui.setting_row("See what it's like", tries, "It really goes to the news and back." + " Switch the TV on first." * (not page.on)))
+        for w in self.cuts.get_children():
+            w.destroy()
+        self.cuts.add(ui.label("When something big happens, your show stops, counts down from 10 and goes to the live news. ○ stays with your show, and later it brings you back to the second it "
+                               "stopped." + " It needs live news to be on: that's the list above." * (not livenews.on()), "dim", "small", wrap=True))
+        if livenews.on():
+            for kind, title, always, about in (
+                    ("weather", "Weather warnings", "From the National Weather Service (US), which hears what county you're in. Don't count on it for your safety: keep the alerts on your phone on.",
+                     "For within a few miles of your town. Tornadoes, flash floods and the like cut to the news, slower ones like river floods are a note. Each kind once a day, and at night "
+                     "only the worst cut in."),
+                    ("news", "Big stories", "Reads the headlines of 9 news sites every 10 minutes. They hear nothing about you.",
+                     "What at least 4 national newsrooms have at the same time, or 2 from around New York if it's serious. No more than 2 a day.")):
+                self._put(self.cuts, title, ui.combo(list(tvbreak.HOW.items()), tvbreak.how(kind), lambda k, kind=kind: self._want_break(kind, k)), about, always=always)
+                self.checks[kind] = ui.label("", "dim", "small", wrap=True)
+                self.checks[kind].set_no_show_all(True)
+                self.cuts.add(self.checks[kind])
+            self._checked()
+            tries = ui.button("Try it", self._try_break)
+            tries.set_sensitive(page.on)
+            self._put(self.cuts, "See what it's like", tries, "It really goes to the news and back." + " Switch the TV on first." * (not page.on))
+        self.cuts.show_all()
 
     def _checked(self):
         """When it last looked, or why it can't. Never "nothing's wrong": it can't know that."""
@@ -469,7 +587,14 @@ class TvSetup:
 
     def _live_on(self, on):
         su.conf_set("tv_live", on)
-        GLib.idle_add(lambda: (self.open and self._live(), False)[1])  # (the switch that asked is in there)
+
+        def again():  # (the switch that asked is in there)
+            if self.open:
+                self._live()
+                self._breaks()
+                self.folds["breaks"].tell()
+            return False
+        GLib.idle_add(again)
 
     def _live_own(self):
         text = self.address.get_text().strip()
@@ -494,7 +619,7 @@ class TvSetup:
     def _channels(self, lib):
         self.lib = lib
         self.rows = {}
-        for w in self.lists.get_children():
+        for w in self.lists.get_children() + self.own_area.get_children():
             w.destroy()
         some = tv.choices(lib) if lib else {"own": [], "net": [], "show": []}
         self.order, self.spots = ui.vbox(gap=6), {}
@@ -509,6 +634,7 @@ class TvSetup:
         if some["own"]:
             self.lists.add(ui.vbox(ui.label("Which ones there are", "b"), ui.label("Off doesn't delete anything.", "dim", "small", wrap=True), gap=2))
         if not some["own"] and not some["show"]:
+            self.own_area.add(ui.label("You need shows or movies in your Kodi library first.", "dim", "small", wrap=True))
             self.lists.add(ui.label("They're made of the shows and movies in your Kodi library, and there's nothing in it yet.", "dim", "small", wrap=True))
         into = self.lists
         for kind, title, more in (("own", "", ""), ("net", "By network", "Everything of yours that was on it, dramas too."),
@@ -533,6 +659,9 @@ class TvSetup:
             for k, name, what, n in some[kind]:
                 into.add(self._row(kind, k, name, what, n))
         self.lists.show_all()
+        self.own_area.show_all()
+        for f in self.folds.values():
+            f.tell()
         self.whens.set_sensitive(bool(lib))
         if self.when and lib:
             self.when = False
@@ -546,16 +675,15 @@ class TvSetup:
 
     def _made(self):
         """The channels you made."""
-        self.lists.add(ui.vbox(ui.label("Your own channels", "b"), ui.label("You say what's on them: by genre, year, length, who it's for and more, or by things only you "
-                                                                               "know, like a mood.", "dim", "small", wrap=True), gap=2))
+        self.own_area.add(ui.label("You say what's on them: by genre, year, length, who it's for and more, or by things only you know, like a mood.", "dim", "small", wrap=True))
         on = {n for n, *_x in tv.channels(self.lib)}
         for ch in tvmine.made():
             what = " · ".join(tvmine.said(r) for r in ch["rules"]) or "No rules yet"
             n = f"Channel {tv.place(ch['id'])}" if ch["id"] in on else "Nothing you have fits, so it's off"
-            self.lists.add(ui.setting_row(ch["name"], ui.button("Change…", lambda ch=ch: self._edit(ch)), f"{n}. {what}"))
+            self.own_area.add(ui.setting_row(ch["name"], ui.button("Change…", lambda ch=ch: self._edit(ch)), f"{n}. {what}"))
         self.trouble = ui.hideable(ui.label("", "small", wrap=True))
-        self.lists.add(ui.hbox(ui.button("Make a channel…", self._edit), ui.button("Your own variables…", self._variables)))
-        self.lists.add(self.trouble)
+        self.own_area.add(ui.hbox(ui.button("Make a channel…", self._edit), ui.button("Your own variables…", self._variables)))
+        self.own_area.add(self.trouble)
 
     def _edit(self, ch=None):
         n = tvchannel.Channel(self.d, self.lib, ch).run()

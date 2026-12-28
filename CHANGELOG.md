@@ -2,12 +2,18 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
-## 3.81.0
+## 3.82.0
 - **We interrupt this program.** When there's a dangerous warning for your town, your show stops, the TV counts down from 10 and goes to the live news. ✕ goes right away and ○ stays. On the news ○ brings you back, to the second your show stopped. Don't touch anything for 10 minutes, and it goes back by itself
 - **Weather warnings** come from the National Weather Service, for within a few miles of your town (US only). Tornadoes, flash floods, blizzards and the like cut in. Slower ones, like a river that's rising, are a note on the screen. The same kind counts once a day, and at night only the worst cut in
 - **Big stories**: when at least 4 national newsrooms have the same thing, or 2 from around New York and it's serious. That's a note, unless you want those to cut in too. No more than 2 a day
-- **It's off until you switch it on**, in **TV setup → Channels → We interrupt this program**, for each of the two. It's under Live news, because that's where it goes. **Try it** shows you the whole thing
+- **It's off until you switch it on**, in **TV setup → We interrupt this program**, for each of the two. It needs live news to be on, because that's where it goes. The TV's own menu has both under Channels. **Try it** in TV setup shows you the whole thing
 - It's not an alarm. It can be late, or miss one: keep the alerts on your phone on
+
+## 3.81.0
+- **The TV's settings fold up now**, on the set and on a full screen: Subtitles, Picture, Sound, Channels and The set. ✕ unfolds one right there, ○ folds it again, and opening one closes the other. Folded, each says what it's on, and ◀ ▶ still change that without opening it
+- **All the buttons are at the bottom of that menu**, always in the same place, and grey when they do nothing on the row you're on. On a keyboard, Page Down goes to the next list
+- **A lot more fits in there**: live news, the weather channel, holidays and what's in the news, the order of your channels and which ones there are, and under **More** which subtitles you'd rather have. What goes online says so before you switch it on. Other channels start counting when you close the menu, so nothing jumps while you're choosing
+- **TV setup folds the same way**, instead of three long tabs: nine lists, each with what it's on now next to it. What a setting does is said at the bottom, for the one you're on, and not under all of them at once. What goes online is always there to read. The TV's menu opens it at the list you were in
 
 ## 3.80.0
 - **Headlines with news radio on the news channel**: the top stories, one after the other, from around here and the rest of the world, with NPR or WNYC live under them. They come from NPR, PBS News, FOX 5 New York, Gothamist and NJ Spotlight News. L1 and R1 flip through them

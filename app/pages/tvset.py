@@ -717,7 +717,7 @@ class TvPage(ui.Page):
             self.until["message"] = now + 2
             self._redraw()
         elif self.menu and now - self.pressed > tvmenu.IDLE:
-            self.menu = None
+            self._no_menu()
             self._redraw()
         elif self.guide or self.menu or self.until or self.paused or now >= off - LAST_MINUTE:
             if self.menu:
@@ -747,7 +747,8 @@ class TvPage(ui.Page):
             if key in ("north", "guide"):
                 self.open_guide()
             elif not menu.press(key) and self.menu is menu:
-                self.menu, self._closed = None, now if key == "back" else 0
+                self._closed = now if key == "back" else 0
+                self._no_menu()
             self._lift()
             self._redraw()
             return True
@@ -869,8 +870,13 @@ class TvPage(ui.Page):
         self._hello = True
         self.tune(n, over=t + 1)
 
+    def _no_menu(self):
+        menu, self.menu = self.menu, None
+        if menu:
+            menu.gone()
+
     def open_menu(self, where=""):
-        """where: go straight to that category."""
+        """where: with that list open."""
         self.pressed, self.guide, self.menu = time.monotonic(), None, tvmenu.Menu(self)
         if where:
             self.menu.into(where)
@@ -1396,12 +1402,13 @@ class TvPage(ui.Page):
             self.player.put("mute", "yes" if self.mute else "no")
         self._write("volume")
 
-    def setup(self):
-        """TV setup. What's on goes on behind it, so you hear what you change."""
-        self.pressed, self.guide, self.menu = time.monotonic(), None, None
+    def setup(self, where=""):
+        """TV setup. What's on goes on behind it, so you hear what you change. where: with that list open."""
+        self._no_menu()
+        self.pressed, self.guide = time.monotonic(), None
         self._redraw()
         was = tv.rules()
-        GLib.idle_add(lambda: (tvsetup.TvSetup(self.app.win, self).run(), self.rechannel(was), False)[-1])  # (it only returns once you close it)
+        GLib.idle_add(lambda: (tvsetup.TvSetup(self.app.win, self, where).run(), self.rechannel(was), False)[-1])  # (it only returns once you close it)
 
     def rechannel(self, was=None):
         """You're back from TV setup, maybe with other channels. was: tv.rules() from before."""
@@ -1595,7 +1602,7 @@ class TvPage(ui.Page):
             return self.remote("pause")
         if self.on and name.removeprefix("KP_").isdigit():
             return self._digit(name[-1])
-        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "l1" if self.guide else "up", "Page_Down": "r1" if self.guide else "down", "Return": "open", "KP_Enter": "open", "g": "guide", "G": "guide",
+        what = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page_Up": "l1" if self.guide or self.menu else "up", "Page_Down": "r1" if self.guide or self.menu else "down", "Return": "open", "KP_Enter": "open", "g": "guide", "G": "guide",
                 "space": "open", "Escape": "back", "Tab": "last", "i": "info", "I": "info"}.get(name)
         if name in ("r", "R"):
             return self.remote("remind" if self.guide else "over") if self.on else False
@@ -1683,8 +1690,9 @@ class TvPage(ui.Page):
         what = next((what for (sx, sy, sw, sh), what in self._spots if sx <= x < sx + sw and sy <= y < sy + sh), None)
         self.pressed = time.monotonic()
         if self.menu:
-            if not (self.menu.beside() if what is None else self.menu.click(*what)):
-                self.menu = None
+            menu = self.menu
+            if not (menu.beside() if what is None else menu.click(*what)) and self.menu is menu:
+                self._no_menu()
             self._lift()
         elif self.guide and what:
             g, (at, start) = self.guide, what
@@ -1747,6 +1755,7 @@ class TvPage(ui.Page):
         return row, (row[i][0] + row[i][1]) / 2
 
     def open_guide(self):
+        self._no_menu()
         first = time.time() // tube.HALF * tube.HALF
         self.menu, self.guide = None, {"at": 0, "t": time.time(), "first": first, "start": first, "rows": []}
         self._fill_guide()

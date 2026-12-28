@@ -412,14 +412,15 @@ class Screen(S.Set):
         from pages import tvsetup
         p, b, _mpv = self.show_on()
         p.remote("menu")
-        p.menu.into("set")
+        p.menu.into("channels")
         self.assertIn(("break-news", "Big stories", "Just a note"), p.menu.rows)
         p.menu.at = [r[0] for r in p.menu.rows].index("break-news")
         p.menu.press("right")
         self.assertEqual(self.b.how("news"), "cut")
         p.menu = None
-        box = tvsetup.TvSetup(None, p)
+        box = tvsetup.TvSetup(None, p, "breaks")
         try:
+            self.assertEqual((box.shown, box._said_breaks()), ("breaks", "Warnings and stories"))
             self.assertIn("for Springfield", box.checks["weather"].get_text())
             for r, said in ((weather.NoPlace(), "town"), (breaking.Abroad(), "United States"), (privacy.Blocked("Waiting for your VPN (Privacy page)"), "VPN"), (OSError("x"), "Couldn't check")):
                 b._got("weather", r)
@@ -427,6 +428,11 @@ class Screen(S.Set):
                 self.assertIn(said, box.checks["weather"].get_text())
             box._want_break("weather", "off")
             self.assertFalse(box.checks["weather"].get_visible())
+            box._live_on(False)
+            self.assertTrue(T.until(lambda: not box.checks))
+            self.assertEqual(box.folds["breaks"].now.get_text(), "" if box.folds["breaks"].open else "Off")
+            box._live_on(True)
+            self.assertTrue(T.until(lambda: box.checks))
             box._try_break()
             self.assertTrue(T.until(lambda: b.on))
             self.assertTrue(b.card["cut"] and "test" in b.card["big"])

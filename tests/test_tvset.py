@@ -490,19 +490,25 @@ class Set(V.Home):
         rows = lambda: [r[0] for r in p.menu.rows]  # noqa: E731
         value = lambda k: next(r[2] for r in p.menu.rows if r[0] == k)  # noqa: E731
         go = lambda k: setattr(p.menu, "at", rows().index(k))  # noqa: E731
-        top = ["subs", "picture", "sound", "sleep", "set", "over", "keys", "setup"]
+        top = ["subs", "picture", "sound", "sleep", "over", "channels", "set", "setup"]
+        inside = lambda k: [w for w in rows() if p.menu.level.get(w, 1)] if p.menu.where == k else None  # noqa: E731
         p.remote("west")
         self.assertEqual((rows(), value("subs"), value("picture"), value("sound")), (top, "On", "Standard", "Normal"))
         p.compose()
         p.remote("left")                                 # from outside
         self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", top, False))
         p.remote("open")
-        self.assertEqual((rows(), p.menu.at), (["subs", "tv_sub_size", "tv_sub_look"], 0))  # off: that's what you came for
+        self.assertEqual((inside("subs"), p.menu.at), (["tv_sub_size", "tv_sub_look", "more"], 0))  # off: that's what you came for
+        self.assertEqual(rows()[4:], top[1:])            # and the rest is still there, under it
         p.remote("left")
         p.remote("back")
         self.assertEqual((rows(), p.menu.at), (top, 0))
         p.remote("open")
         self.assertEqual((rows()[:3], p.menu.rows[p.menu.at][0]), (["subs", "timing", "line"], "timing"))
+        p.remote("up")
+        p.remote("open")                                 # the heading folds it too
+        self.assertEqual((rows(), p.menu.at, p.menu.where), (top, 0, ""))
+        p.remote("open")
         p.compose()
         p.remote("left")
         p.remote("left")
@@ -514,15 +520,15 @@ class Set(V.Home):
                       {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
         self.win.full = True
         p._second()
-        self.assertEqual(rows(), ["subs", "timing", "line", "which", "tv_sub_size", "tv_sub_look"])
+        self.assertEqual(inside("subs"), ["timing", "line", "pick", "tv_sub_size", "tv_sub_look", "more"])
         self.assertEqual(p.menu.rows[p.menu.at][0], "timing")  # you stay where you were
-        go("which")
+        go("pick")
         p.remote("right")
         p.remote("right")                                # before the first one is there
-        self.assertIn("SDH", value("which"))
+        self.assertIn("SDH", value("pick"))
         self.assertTrue(T.until(lambda: p.menu._going is None and self.store["tv_subs"]["/m/a.mkv"].get("pick") == 2))
         p.remote("right")
-        self.assertEqual(value("which"), "Automatic")
+        self.assertEqual(value("pick"), "Automatic")
         go("tv_sub_size")
         p.remote("right")
         self.assertEqual((self.store["tv_sub_size"], value("tv_sub_size"), ("sub-font-size", 54) in mpv.did), ("large", "Large", True))
@@ -551,6 +557,7 @@ class Set(V.Home):
         self.assertEqual((p.menu, mpv.files[-1][1], p.shifted), (None, 0.0, True))
         self.plays()
         p.remote("west")
+        p.compose()
         p.remote("north")                                # to the guide, and that's over it
         self.assertTrue(p.guide and p.menu is None)
         p.remote("menu")
@@ -620,14 +627,14 @@ class Set(V.Home):
         self.assertTrue(p.cc)
         on((1, 0))
         self.assertEqual(p.menu.where, "picture")
-        on((1, 1))                                       # the second half of a double click
+        on((2, 1))                                       # the second half of a double click
         self.assertEqual((p.menu.bar, "tv_picture" in self.store), (False, False))
         p.menu._opened -= 1
-        on((1, 1))
-        self.assertEqual((p.menu.bar, p.menu.rows[1][2]), (True, "+1"))
-        on((1, 1))
-        on((1, -1))
-        self.assertEqual(p.menu.rows[1][2], "+1")
+        on((2, 1))
+        self.assertEqual((p.menu.bar, p.menu.rows[2][2]), (True, "+1"))
+        on((2, 1))
+        on((2, -1))
+        self.assertEqual(p.menu.rows[2][2], "+1")
         click(300, 50)                                   # next to the bar: the menu again
         self.assertTrue(p.menu and not p.menu.bar)
         button("menu")
@@ -686,7 +693,7 @@ class Set(V.Home):
         # one channel only, and it moves along with it
         self.go("picture", "whose")
         p.remote("right")
-        self.go("picture", "look")
+        self.go("picture", "picture")
         p.remote("right")
         self.assertEqual((tvlook.look(4), tvlook.look(5), tvlook.own(4), tvlook.own(5)), ("cartoon", "movie", True, False))
         p.remote("west")
@@ -817,24 +824,37 @@ class Set(V.Home):
         p.remote("right")                                # you were still holding it
         p.remote("open")
         self.assertEqual({k: v for k, v in self.store.items() if before.get(k) != v}, {})
-        p.remote("down")
+        p.remote("up")
         p.remote("right")
         self.assertNotEqual(self.store, before)
 
     def test_every_row(self):
         """Each of them changes something and back, draws, says what it does, and has a name."""
+        from pages import tvmenu
         p, mpv = self.p, self.on()
         mpv.tracks = [{"type": "audio", "id": 1, "lang": "spa"}, {"type": "audio", "id": 2, "lang": "eng"}, {"type": "sub", "id": 1, "lang": "eng"}, {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
         self.win.full = True
         with mock.patch.object(tvsetup_light(), "there", staticmethod(lambda _w: True)), mock.patch.object(p.glow, "_send"), mock.patch("pages.tvlight.now", lambda: 60):
             for where in tvmenu_into():
                 p.open_menu(where)
-                rows = [r[0] for r in p.menu.rows]
-                self.assertEqual((len(set(rows)), len(rows) <= 11), (len(rows), True))  # there's no room for more
-                for which in rows:
-                    self.go(where, which)
+                deep = [None, *(r[0] for r in p.menu.rows if r[0] in tvmenu.DEEP)]
+                rows = []
+                for d in deep:
+                    p.open_menu(where)
+                    if d:
+                        p.menu._into_deep(d)
+                    all_ = [r[0] for r in p.menu.rows]
+                    self.assertEqual(len(set(all_)), len(all_))
+                    rows += [(d, k) for k in all_ if p.menu.level.get(k, 1) == (2 if d else 1) or not d and k == where]
+                for d, which in rows:
+                    p.open_menu(where)
+                    if d:
+                        p.menu._into_deep(d)
+                    p.menu.at = [r[0] for r in p.menu.rows].index(which)
+                    p.menu.fill()
                     p.compose()
-                    if which in ("line", "normal"):
+                    self.assertTrue(p.menu.top <= p.menu.at < p.menu.top + tube.SEEN)
+                    if which in tvmenu.DOES or which in tvmenu.DEEP or self.shows(which) is None or which.startswith("at:"):
                         continue
                     was = self.shows(which)
                     p.remote("right")
@@ -845,6 +865,83 @@ class Set(V.Home):
                     p.remote("left")
                     T.until(lambda: not p.menu._going)
                     self.assertEqual(self.shows(which), was, which)
+
+    def test_folding(self):
+        p = self.p
+        self.on()
+        on = lambda: p.menu.rows[p.menu.at][0]  # noqa: E731
+        p.remote("west")
+        for key, where in (("r1", "subs"), ("r1", "picture"), ("l1", "subs"), ("l1", "set"), ("l1", "channels")):  # one at a time
+            p.remote(key)
+            self.assertEqual((p.menu.where, sum(p.menu.level.get(r[0], 1) == 0 for r in p.menu.rows)), (where, 8))
+        p.menu.at = [r[0] for r in p.menu.rows].index("lineup")
+        p.remote("open")
+        self.assertEqual((p.menu.deep, on(), len(p.menu.rows) > tube.SEEN), ("lineup", "at:4", True))
+        for _ in range(2 * len(p.menu.rows)):            # all the way round: you always see where you are
+            p.remote("down")
+            self.assertTrue(p.menu.top <= p.menu.at < p.menu.top + tube.SEEN)
+            p.compose()
+            self.assertIn((p.menu.at, 0), [(row, 0) for _spot, (row, _way) in p._spots])
+        p.menu.at = [r[0] for r in p.menu.rows].index("at:9")
+        p.remote("back")                                 # one list at a time
+        self.assertEqual((p.menu.deep, p.menu.where, on()), ("", "channels", "lineup"))
+        p.remote("back")
+        self.assertEqual((p.menu.where, on()), ("", "channels"))
+        p.remote("back")
+        self.assertIsNone(p.menu)
+
+    def test_channels_in_the_menu(self):
+        from pages import tvmenu
+        p, mpv = self.p, self.on()
+        def deep(which, row):
+            p.open_menu("channels")
+            p.menu._into_deep(which)
+            p.menu.at = [r[0] for r in p.menu.rows].index(row)
+        deep("lineup", "at:4")
+        p.remote("left")                                 # it's the first one already
+        self.assertEqual((p.n, self.shows("at:4")), (4, "Channel 4"))
+        files = len(mpv.files)
+        p.remote("right")
+        self.assertEqual((p.n, self.shows("at:4"), self.shows("at:5"), p.menu.rows[p.menu.at][0]), (5, "Channel 5", "Channel 4", "at:4"))
+        p.remote("left")
+        p.remote("west")
+        self.assertEqual((p.n, len(mpv.files)), (4, files))  # what's on goes on
+        deep("which", "own:4")
+        p.remote("right")
+        self.assertEqual((self.shows("own:4"), p.n, len(mpv.files)), ("Off", 4, files))  # not while you're choosing
+        p.remote("west")
+        self.plays()
+        self.assertEqual((p.menu, p.n), (None, 5))
+        deep("which", "show:mob")
+        with mock.patch.object(tv, "SHOW", ()):
+            p.remote("right")
+        self.assertIn("numbers are taken", p.menu._under(""))
+        p.compose()
+        p.open_menu("channels")                          # what goes online says so first
+        for which in ("live", "news"):
+            p.menu.at = [r[0] for r in p.menu.rows].index(which)
+            self.assertEqual((self.shows(which), p.menu._under("x")), ("Off", tvmenu.HELP[which]))
+        p.open_menu("subs")
+        p.menu._into_deep("more")
+        p.menu.at = [r[0] for r in p.menu.rows].index("get")
+        self.assertIn("Gestdown", p.menu._under(""))
+
+    def test_its_buttons(self):
+        """All of them, at the bottom, and grey if they do nothing there."""
+        p = self.p
+        self.on()
+        p.remote("west")
+        self.assertEqual(p.menu._keys(), [("▲ ▼", "CHOOSE"), ("◀ ▶", "CHANGE"), ("Enter", "OPEN"), ("Esc", "CLOSE"), ("PgDn", "NEXT LIST"), ("O", "CLOSE")])
+        p.remote("open")
+        p.menu.at = 0
+        self.assertEqual(p.menu._keys()[2:4], [("Enter", "FOLD"), ("Esc", "FOLD")])
+        p.menu.at = [r[0] for r in p.menu.rows].index("over")
+        self.assertEqual(p.menu._keys()[1:3], [("◀ ▶", None), ("Enter", "DO IT")])
+        p.app.nav = types.SimpleNamespace(on=True, pad=types.SimpleNamespace(labels=lambda: ("✕", "○", "□", "△")))
+        self.assertEqual([b for b, _does in p.menu._keys()], ["▲ ▼", "◀ ▶", "✕", "○", "L1 R1", "□"])
+        p.app.nav = None
+        self.assertTrue(p.key(types.SimpleNamespace(state=0, keyval=Gdk.KEY_Page_Down)))
+        self.assertEqual(p.menu.where, "picture")
 
     def test_looks_in_tv_setup(self):
         from pages import tvsetup
@@ -1162,7 +1259,7 @@ class Set(V.Home):
         p.switch_off()
         self.on()                                        # the fourth time
         self.assertEqual((drawn(), self.store["tv_taught"]), (None, 3))
-        p.remote("west")                                 # unless you ask
+        p.open_menu("set")                               # unless you ask
         p.menu.at = [r[0] for r in p.menu.rows].index("keys")
         p.remote("open")
         self.assertEqual((p.menu, len(drawn())), (None, 6))
@@ -1422,22 +1519,45 @@ class Set(V.Home):
         self.addCleanup(s.d.destroy)
         close = s.d.get_widget_for_response(Gtk.ResponseType.CANCEL)
         first = s.d.start_at
-        self.assertEqual(first.get_children()[0].get_text(), "Channels")
+        self.assertEqual((first, s.shown), (s.folds["subtitles"].head, ""))
         self.assertIs(nav._start(s.d, {close: (0, 500, 9, 9), first: (0, 0, 9, 9)}), first)
-        for by, there in ((1, "subtitles"), (1, "picture"), (1, "channels"), (-1, "picture")):  # L1 and R1
+        for by, there in ((1, "subtitles"), (1, "picture"), (-1, "subtitles"), (-1, "set")):  # L1 and R1
             s.d.flip(by)
-            self.assertEqual(s.stack.get_visible_child_name(), there)
+            self.assertEqual((s.shown, [k for k, f in s.folds.items() if f.body.get_visible()]), (there, [there]))
         nav.on, nav.front = True, lambda: s.d
         self.addCleanup(setattr, nav, "on", False)
         nav.do("r1")
-        self.assertEqual(s.stack.get_visible_child_name(), "channels")
+        self.assertEqual(s.shown, "subtitles")
+        s.folds["subtitles"].head.clicked()              # and fold it again
+        self.assertEqual(s.shown, "")
         again = tvsetup.TvSetup(None, self.p, "subtitles")
         self.addCleanup(again.d.destroy)
-        self.assertEqual(again.stack.get_visible_child_name(), "subtitles")
+        self.assertEqual((again.shown, again.d.start_at), ("subtitles", again.folds["subtitles"].head))
+
+    def test_folded_in_tv_setup(self):
+        """Folded lists say what they're on now, and what a setting does is said for the one you're on. What goes online always says so."""
+        from pages import tvmenu, tvsetup
+        self.p.lib = self.lib
+        s = tvsetup.TvSetup(None, self.p)
+        self.addCleanup(s.d.destroy)
+        now = {k: f.now.get_text() for k, f in s.folds.items()}
+        self.assertEqual({k: now[k] for k in ("subtitles", "picture", "sound", "channels", "own", "livenews", "today")},
+                         {"subtitles": "On  ·  Normal", "picture": "Standard", "sound": "Normal", "channels": "5 on", "own": "None yet", "livenews": "Off", "today": "Only holidays"})
+        s.unfold("picture")
+        s.look.set_active_id("movie")
+        s.unfold("")
+        self.assertEqual(s.folds["picture"].now.get_text(), "Movie")
+        s._explain(s.slides["warm"])
+        self.assertIn("lamp", s.about.get_text())
+        def words(w):
+            return ([w.get_text()] if isinstance(w, Gtk.Label) else []) + ([t for k in w.get_children() for t in words(k)] if isinstance(w, Gtk.Container) else [])
+        for where, said in (("livenews", "IP address"), ("today", "Reads Wikipedia"), ("subtitles", "Gestdown")):
+            self.assertTrue(any(said in t for t in words(s.folds[where].area)), where)
+        self.assertEqual([k for k in tvmenu.SETUP.values() if k not in s.folds], [])  # the TV's own menu opens the right one
 
     def test_the_ways_into_setup(self):
         p, opened = self.p, []
-        with mock.patch.object(self.m.tvsetup, "TvSetup", lambda _win, page: opened.append(page) or mock.Mock()):
+        with mock.patch.object(self.m.tvsetup, "TvSetup", lambda _win, page, _where="": opened.append(page) or mock.Mock()):
             def came():
                 T.until(lambda: opened, 1)
                 n, opened[:] = len(opened), []

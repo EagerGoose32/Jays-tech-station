@@ -11,6 +11,7 @@ import weather
 from pages import tvweather
 
 HOW = {"off": "Off", "note": "Just a note", "cut": "Cut to the news"}
+SHORT = {**HOW, "cut": "Cut in"}  # for the TV's own menu, where there's less room
 KINDS = {"weather": ("tv_break_weather", "tv_break_weather_how", "cut", 120), "news": ("tv_break_news", "tv_break_news_how", "note", 600)}  # kind: (on?, how, what that is by itself, seconds between two looks)
 COUNT = 10             # seconds before it goes there
 NOTE = 25              # seconds a note stays
