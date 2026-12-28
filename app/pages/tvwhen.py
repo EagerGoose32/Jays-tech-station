@@ -22,6 +22,8 @@ def _clock(hour):
 def often(days):
     """'on 48 days of 2026, so about 4 times a month'"""
     month = days / 12
+    if month < 0.7:
+        return f"In the news on only {days} days of 2026, so this one can take a while."
     return f"In the news on {days} days of 2026, so about " + ("once a month" if month < 1.5 else f"{round(month)} times a month" if month < 9 else f"{round(days / 52)} times a week") + "."
 
 
@@ -33,7 +35,7 @@ class Whens:
         self.units = tv.units(lib)
         self.d, area = _dialog(parent, "Play this when…")
         self.d.add_button("Close", Gtk.ResponseType.CANCEL)
-        area.add(ui.label("Pick an episode or a movie, and what has to happen. On a day it's in the news, or on that holiday, it gets on TV.", "dim", "small", wrap=True))
+        area.add(ui.label("Pick an episode or a movie, and what has to happen. If it's in the news, or was in the last 30 days, or on that holiday, it gets on TV. Each day of news counts once.", "dim", "small", wrap=True))
         self.sw = ui.switch(tvtoday.news_on(), self._news)
         self.off = ui.hideable(ui.setting_row("The news is off", self.sw, "So everything here waits, except holidays. On, Tech Station reads Wikipedia's news every 2 hours. Wikipedia doesn't hear what you picked."))
         area.add(self.off)
@@ -49,7 +51,7 @@ class Whens:
     def _by_itself(self, area):
         """What the TV picks something for on its own, each with a switch."""
         news, days = tvtoday.by_itself()
-        area.add(ui.vbox(ui.label("Picked for you", "b"), ui.label("What the TV finds something for by itself, out of what's on your channels. Switch off what you don't want. What's on today already stays.",
+        area.add(ui.vbox(ui.label("Picked for you", "b"), ui.label("What the TV finds something for by itself, out of what's on your channels. The last 30 days of news count, and what's new or in there a lot goes first. Switch off what you don't want. What's on today already stays.",
                                                                    "dim", "small", wrap=True), gap=2))
         self.switches, mine = {}, tv.on_a_channel(self.lib)
         for title, some, many in (("In the news", news, {tvtoday.TOPIC + t[0]: len(tvtoday.fitting(mine, *t[2:4], grown=True)) for t in tvtoday.TOPICS}), ("Holidays" if su.conf_get("tv_holidays", True) else "Holidays (all off, in TV setup)", days, None)):
@@ -144,7 +146,7 @@ class When:
         self.hour = ui.combo([(h, _clock(h)) for h in hours], tr["hour"] if tr else 20)
         area.add(ui.setting_row("Around", self.hour, "As close to it as the channel gets, and never in the middle of something. If that's over already, it's on after what's up next."))
         self.rest = ui.combo(list(tvtoday.RESTING.items()), tr["rest"] if tr else 7)
-        self.rest_row = ui.hideable(ui.setting_row("How often", self.rest, "Some things are in the news every day."))
+        self.rest_row = ui.hideable(ui.setting_row("How often", self.rest, "Some things are in the news every day. News from before you made this counts too, up to 30 days back."))
         area.add(self.rest_row)
         for w, name in ((self.kind, "When"), (self.title, "What to play"), (self.hour, "Around what time"), (self.rest, "How often")):
             ui.describe(w, name)

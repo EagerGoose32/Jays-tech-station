@@ -75,8 +75,8 @@ class TvSetup:
         channels.add(ui.setting_row("Holidays", ui.switch(su.conf_get("tv_holidays", True), lambda on: page.want_today("tv_holidays", on)), "Christmas episodes at Christmas, scary ones for "
                                     "Halloween, and some smaller days."))
         self.news = ui.switch(su.conf_get("tv_news", False), lambda on: page.want_today("tv_news", on))
-        channels.add(ui.setting_row("What's in the news", self.news, "Reads Wikipedia's news every 2 hours. An actor who's in the "
-                                    "news gets one of their movies on, and so do things like space, elections or a heat wave. Wikipedia doesn't hear what you have."))
+        channels.add(ui.setting_row("What's in the news", self.news, "Reads Wikipedia's news every 2 hours, and the last 30 days of it count. An actor who's in "
+                                    "the news gets one of their movies on. Hackers get a hacker movie, and AI gets machines that turn on people. Wikipedia doesn't hear what you have."))
         self.whens = ui.button("Choose…", self._whens)
         self.whens.set_sensitive(False)  # (until it knows what you have)
         self.when_said = ui.setting_row("Play this when…", self.whens, "One of your episodes or movies for something in the news, or for a holiday. Like The Sopranos when Americans bomb Iran.")

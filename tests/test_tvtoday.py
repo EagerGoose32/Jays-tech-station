@@ -1,9 +1,11 @@
 """python3 -m unittest discover tests   (what goes with today on TV: holidays and the news. Nothing goes online)"""
 import datetime as dt
 import io
+import json
 import os
 import sys
 import unittest
+import urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -134,6 +136,17 @@ class Today(V.Home):
         tv.today(lib, None, noon)
         self.assertEqual(tvtoday.picked("2026-12-25"), some)                                     # not another three
 
+    def test_late_at_night(self):
+        """Two for one channel, just before the day ends: they don't keep pushing each other off."""
+        lib, t = library(), dt.datetime(2026, 12, 13, 1, 50).timestamp()
+        one = self.quiet(lib, lib["movies"], t)
+        two = self.quiet(lib, [m for m in lib["movies"] if m is not one], t)
+        one, two = tvtoday._id(one), tvtoday._id(two)
+        tvtoday._state()["days"]["2026-12-12"] = {"holidays": True, "on": {one: ["For one", 19], two: ["For two", 20]}}
+        placed = [len(tv.today(lib, None, t + n * 1800)[0]) for n in range(5)]
+        self.assertGreater(placed[0], 0)
+        self.assertEqual(sum(placed[1:]), 0)
+
     def test_which_iran_news(self):
         for text in ("U.S. Marines land on Kharg Island in Iran after a day of airstrikes.", "The United States launches a ground invasion of Iran.", "American special forces raid a nuclear facility near Isfahan, Iran.",
                      "Two U.S. soldiers are killed in fighting inside Iran.", "Navy SEALs storm an Iranian port at Bandar Abbas.", "U.S. ground troops enter Iran."):
@@ -169,26 +182,109 @@ class Today(V.Home):
         self.assertEqual(tvtoday.stories("", dt.date(2026, 1, 1)), [])
 
     def test_asking(self):
-        asked = []
+        asked, day = [], dt.datetime(2026, 12, 29, 12, tzinfo=dt.timezone.utc)
+        jobs = {"Bob Star": "English actor (born 1960)", "Keith Kick": "American football player", "Old Name": "President of somewhere"}
 
         def urlopen(req, service, timeout=15):
-            asked.append((req.full_url, service))
-            return io.BytesIO(DAY.encode())
+            self.assertEqual((service, req.full_url.partition("?")[0]), ("news", "https://en.wikipedia.org/w/api.php"))
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(req.full_url.partition("?")[2]).items()}
+            names = q["titles"].split("|")
+            self.assertLessEqual(len(names), 50)                                                  # (Wikipedia doesn't take more)
+            asked.append((q["prop"], names))
+            pages = [{"title": n, "missing": True} if n.endswith("December 29") else {"title": n, "description": jobs.get(n, "")} if q["prop"] == "description" else
+                     {"title": n, "revisions": [{"slots": {"main": {"content": "*[[Keith Kick]] and [[Bob Star (footballer)]] are here." if n.startswith("Template") else DAY}}}]} for n in names]
+            return io.BytesIO(json.dumps({"query": {"pages": pages}}).encode())
         tvtoday._looked[0] = 0.0
         self.addCleanup(tvtoday._looked.__setitem__, 0, 0.0)
-        with mock.patch.object(privacy, "urlopen", urlopen):
+        with mock.patch.object(privacy, "urlopen", urlopen), mock.patch.object(tvtoday, "_today", lambda now=None: day.date()):
             self.assertIsNone(tvtoday.news())                                                    # off until you switch it on
             self.assertEqual(asked, [])
             self.conf["tv_news"] = True
-            self.assertEqual(len(tvtoday.news()), 6)
+            got = tvtoday.news()
+            self.assertEqual((len(got), min(n.day for n in got), max(n.day for n in got)), (1 + 30 * 2, dt.date(2026, 11, 29), dt.date(2026, 12, 29)))
+            self.assertEqual(([(p, len(n)) for p, n in asked], asked[1][1]), ([("revisions", 32), ("description", 2)], ["Keith Kick", "prize"]))
+            self.assertEqual({w for n in got for w in n.links}, {"Bob Star"})                      # (the actor. Not the two who play football)
+            self.assertTrue(all("Bob Star" not in n.links for n in got if n.part == tvtoday.FRONT))
             self.assertIsNone(tvtoday.news())                                                    # not again so soon
-        self.assertEqual((len(asked), {s for _u, s in asked}), (3, {"news"}))
-        self.assertTrue(all(u.startswith("https://en.wikipedia.org/") for u, _s in asked))
+            self.assertEqual((len(tvtoday.news(now=True)), len(asked)), (61, 2))                   # you changed a switch: it goes by what it has
+            tvtoday._looked[0] = 0.0
+            tvtoday.news()
+            self.assertEqual(asked[2:], [("revisions", ["Template:In the news", *(f"Portal:Current events/2026 December {d}" for d in (29, 28, 27))])])  # only what can still change
 
         def gone(*_a, **_k):
             raise privacy.Blocked("no")
+        tvtoday._looked[0] = 0.0
+        with mock.patch.object(privacy, "urlopen", gone), mock.patch.object(tvtoday, "_today", lambda now=None: dt.date(2027, 1, 10)):
+            got = tvtoday.news()                                                                 # no internet: what it has still counts, up to 30 days
+            self.assertEqual((min(n.day for n in got), max(n.day for n in got if n.part != tvtoday.FRONT)), (dt.date(2026, 12, 11), dt.date(2026, 12, 28)))
+        os.remove(tvtoday._news_file())
         with mock.patch.object(privacy, "urlopen", gone):
             self.assertIsNone(tvtoday.news(now=True))
+
+    def test_thirty_days(self):
+        lib, t, d = library(), dt.datetime(2026, 12, 29, 16).timestamp(), lambda n: dt.date(2026, 12, 29) - dt.timedelta(days=n)
+        a, b = self.two(lib, t)
+        a["about"], b["about"] = "They build a rocket and become astronauts.", "A robot takes over the house."
+        tech = "Science and technology"
+        news = [story("NASA launches a probe.", tech, (), d(1)), *(story("OpenAI releases a model.", tech, (), d(n)) for n in (20, 21, 22))]
+        self.assertGreater(tvtoday.matters(news, tvtoday.EVENTS["space"][2])[0], tvtoday.matters(news, tvtoday.EVENTS["ai"][2])[0])
+        tv.today(lib, news, t)
+        self.assertEqual({why for why, _hour in tvtoday.picked("2026-12-29").values()}, {"In the news: space", "In the news: AI, 20 days ago"})
+        for later, name in ((8, set()), (15, {"space", "AI"})):              # nothing new since: twice as long until it's on again
+            tv.today(lib, news, t + later * 86400)
+            self.assertLessEqual({why.partition(": ")[2].partition(",")[0] for why, _hour in tvtoday.picked(str(d(-later))).values()}, name)
+
+    def two(self, lib, t):
+        a = self.quiet(lib, lib["shows"][4]["episodes"], t)
+        return a, self.quiet(lib, [x for x in lib["shows"][4]["episodes"] if x is not a], t)
+
+    def test_on_purpose(self):
+        show = V.show(20, "The Twilight Zone (1959)", "drama", 8)
+        for x, (title, about) in zip(show["episodes"], (("A Thing About Machines", "A writer is a very rude man."), ("From Agnes - With Love", "He can't get a date."), ("The Bard", "Shakespeare writes for television."),
+                                                       ("Steel", ""), ("Long Distance Call", "A boy calls his grandmother."), ("Execution", "A cowboy ends up in 1960 in a time machine."),
+                                                       ("Something", "The robot butler takes over."), ("The Robot", "Oh no."))):
+            x.update(title=title, about=about)
+        units = [(x, show) for x in show["episodes"]]
+        ai = next(t for t in tvtoday.TOPICS if t[0] == "artificial intelligence")
+        self.assertEqual([(w, u[0]["title"]) for w, u in tvtoday.fits(units, *ai[2:4], grown=True)], [
+            (tvtoday.BY_HAND, "A Thing About Machines"), (tvtoday.BY_HAND, "From Agnes - With Love"), (tvtoday.BY_HAND, "Steel"), (tvtoday.BY_NAME, "The Robot"), (tvtoday.BY_WORDS, "Something")])
+
+    def test_what_counts(self):
+        """Headlines of 2026 that got it wrong before."""
+        for event, text, part, yes in (
+                ("hack", "A factory worker is hacked to death after filming clashes.", "Law and crime", False), ("hack", "Supermarket chain Woolworths is hit by a cyberattack.", "Law and crime", True),
+                ("hack", "Jean Smart wins an Emmy for her role in Hacks.", "Arts and culture", False), ("flood", "In South Australia, the Labor Party wins a landslide victory.", "Politics and elections", False),
+                ("heist", "Japan executes two men, one convicted of murdering a woman during a robbery in 1992.", "Law and crime", False), ("heist", "Hackers steal €100 million from a bank.", "Law and crime", True),
+                ("heist", "Several cattle are stolen by militants.", "Law and crime", False), ("resign", "Ousted Prime Minister of Bangladesh Sheikh Hasina arrives at the border.", "Law and crime", False),
+                ("resign", "A judge dismisses a corruption case against a former president.", "Law and crime", False), ("resign", "Paul Weiss chairman Brad S. Karp resigns.", "Politics and elections", True),
+                ("protest", "Far-right protests backed by Benjamin Netanyahu erupt in opposition to the new prime minister.", tvtoday.FRONT, True), ("space", "Iranian rocket launchers are destroyed.", "Armed conflicts and attacks", False),
+                ("space", "Hamas hands over its rocket launchers.", "International relations", False), ("racing", "In figure skating, Ilia Malinin wins the Grand Prix Final.", "Sports", False),
+                ("storm", "Britain deploys Typhoon fighter jets.", "International relations", False), ("tariffs", "Sri Lanka raises electricity tariffs.", "Business and economy", False),
+                ("deal", "Meta agrees to purchase millions of chips from AMD.", "Business and economy", False), ("peace", "Israeli strikes kill nine people, violating the ceasefire.", "Armed conflicts and attacks", False),
+                ("coup", "Myanmar votes for the first time since the 2021 coup.", "Politics and elections", False), ("strike", "The U.S. launches a drone strike.", "Armed conflicts and attacks", False),
+                ("cuba", "The United States launches a military strike on the Port of Havana.", "Armed conflicts and attacks", True)):
+            self.assertEqual(tvtoday.happened(event, story(text, part, ())), yes, (event, text))
+        about = {t[0]: t[1] for t in tvtoday.TOPICS}
+        for topic, text, yes in (("baseball", "In archery, he wins gold at the Indoor Archery World Series.", False), ("baseball", "Major League Baseball begins a lockout.", True),
+                                 ("the election", "A Nigerian court invalidates the African Democratic Congress candidate for the presidential election.", False),
+                                 ("the Olympics", "They qualify for the upcoming Summer Olympics.", False)):
+            self.assertEqual(about[topic](story(text, "Sports" if topic != "the election" else "Politics and elections", ())), yes, (topic, text))
+        self.assertTrue(tvtoday.fine("hackers", False, story("Hackers steal data.", "Law and crime")))
+        self.assertFalse(tvtoday.fine("a robbery", False, story("Two die in a bank robbery.", "Law and crime")))
+        self.assertFalse(tvtoday.fine("space", False, story("Three astronauts die.", "Science and technology")))
+
+    def test_who(self):
+        lib, t = library(), dt.datetime(2026, 12, 29, 16).timestamp()
+        x = self.quiet(lib, lib["movies"], t)
+        y = self.quiet(lib, [m for m in lib["movies"] if m is not x], t)
+        tvtoday.kodi.people = lambda: {"Bob Star": [("movie", x["id"])], "Ann Star": [("movie", y["id"])]}
+        bad = story("Actor Bob Star is arrested for assault.", "Arts and culture", (), links=["Bob Star"])
+        self.assertEqual(tv.today(lib, [bad], t)[0], [])
+        old = story("Bob Star wins.", "Arts and culture", (), dt.date(2026, 12, 9), ["Bob Star"])
+        tv.today(lib, [old, story("Ann Star wins.", "Arts and culture", (), links=["Ann Star"])], t)
+        self.assertEqual([why for why, _hour in tvtoday.picked("2026-12-29").values()], ["In the news: Ann Star"])          # the newest, and one a day
+        tv.today(lib, [old], t + 86400)
+        self.assertEqual([why for why, _hour in tvtoday.picked("2026-12-30").values()], ["In the news: Bob Star, 21 days ago"])
 
     def test_another_number(self):
         lib, t = library(), dt.datetime(2026, 12, 25, 12).timestamp()
@@ -239,7 +335,7 @@ class Yours(Today):
         self.rows(lib, t)
 
     def test_every_event(self):
-        said = {"ukraine": "Russia attacks Kyiv, Ukraine.", "korea": "North Korea fires a missile.", "peace": "Both sides agree to a ceasefire.", "coup": "Soldiers announce a coup d'état.",
+        said = {"ukraine": "Russia attacks Kyiv, Ukraine.", "cuba": "Cuba has a blackout.", "korea": "North Korea fires a missile.", "peace": "Both sides agree to a ceasefire.", "coup": "Soldiers announce a coup d'état.",
                 "vote": "She wins the presidential election.", "resign": "Prime minister Bob Example resigns.", "protest": "Thousands of people protest in Paris.", "tariffs": "New tariffs begin.", "pope": "Pope Leo XIV visits Spain.",
                 "strike": "Nurses go on strike.", "deal": "Big Corp agrees to acquire Small Corp.", "arms": "The U.S. approves arms sales worth $10 billion.", "space": "NASA launches a probe.", "ai": "OpenAI releases a model.",
                 "hack": "A cyberattack hits a city.", "cartel": "Police seize cocaine.", "heist": "Thieves steal three paintings.", "corrupt": "He is charged with bribery.", "spies": "Two spies are arrested.", "storm": "A tornado hits Ohio.",
@@ -248,12 +344,13 @@ class Yours(Today):
                 "racing": "In NASCAR, he wins.", "iran": "U.S. Marines land on Kharg Island, Iran."}
         self.assertEqual(set(said), set(tvtoday.EVENTS))
         for k, text in said.items():
-            self.assertTrue(tvtoday.happened(k, story(text, "Business and economy")), k)
-            self.assertFalse(tvtoday.happened(k, story("A man opens a small shop in town.", "Business and economy")), k)
+            part = {"heat": "Health and environment", "awards": "Arts and culture"}.get(k, "Business and economy")
+            self.assertTrue(tvtoday.happened(k, story(text, part)), k)
+            self.assertFalse(tvtoday.happened(k, story("A man opens a small shop in town.", part)), k)
         self.assertFalse(tvtoday.happened("vote", story("Their team wins against the president's eleven.", "Sports")))
         self.assertFalse(tvtoday.happened("space", story("The Nasa, an Indigenous group, protest.")))
         self.assertFalse(tvtoday.happened("deal", story("The militia completes a merger with the army.")))
-        self.assertTrue(all(e[3] >= 12 for e in tvtoday.EVENTS.values()))                         # about once a month, or it isn't worth waiting for
+        self.assertEqual({k for k, e in tvtoday.EVENTS.items() if e[3] < 9}, {"coup"})              # about once a month, or it isn't worth waiting for (coups: it says so)
 
 
 @unittest.skipUnless(T.SCREEN, "needs a screen")

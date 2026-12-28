@@ -2,6 +2,16 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.73.0
+- **The TV picks on purpose now.** Every subject in the news has episodes and movies picked by hand, and those go first. AI in the news gets machines that turn on people, like The Twilight Zone's *A Thing About Machines*, also when the description never says "robot". After that comes what has it in its title, and then in its description
+- **The last 30 days of news count**, not just today and yesterday. What's new, or in there again and again, goes first, and the guide says how long ago it was: "In the news: AI, 12 days ago". Your own **Play this when…** rules look 30 days back too, and still count each day of news once
+- **Hardly any false alarms.** Every rule was checked against all of Wikipedia's news of 2026, 7,543 stories. "Hackers" doesn't fall for somebody who's hacked to death, "Floods" for a landslide election win, "A robbery" for one in 1992, or "Somebody quits" for a leader who was thrown out years ago. And big protests, cyberattacks and small elections that it missed count now
+- An actor in the news has to be an actor: a football player with the same name doesn't get a movie on. Nobody who's in the news for a crime does either, and it's one person a day, so there's room for the rest
+- New to pick from: Cuba. New by itself: hackers, robberies, football, takeovers and Cuba
+- No internet? It goes by the news it has. And it asks Wikipedia for less: after the first time only for the days that can still change
+- Coups are in the list, but there were only two in 2026 that count, and it says so
+- Late at night two of these on one channel could keep pushing each other off, every half hour
+
 ## 3.72.2
 - An update could leave the hidden Kodi running that keeps your library in step with your drive. Then new episodes didn't show up any more, and a movie could say "Kodi is open, but it doesn't answer". Tech Station closes a leftover one by itself now, and never the Kodi you opened
 
