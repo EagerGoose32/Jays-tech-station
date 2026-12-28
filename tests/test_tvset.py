@@ -100,7 +100,7 @@ class Set(V.Home):
     def setUp(self):
         super().setUp()
         from pages import tvset
-        self.m, self.store, self.lib, self.bad = tvset, {}, V.library(), set()
+        self.m, self.store, self.lib, self.bad = tvset, {"tv_taught": tvset.TEACH}, V.library(), set()
         self.win = types.SimpleNamespace(full=False, full_bar=mock.Mock(), bottom=mock.Mock(), toggle_full=lambda: setattr(self.win, "full", not self.win.full))
         app = types.SimpleNamespace(win=self.win, inhibit=lambda *_a: 7, uninhibit=mock.Mock(), nav=None)
         for obj, name, new in ((su, "conf_get", lambda k, d=None: self.store.get(k, d)), (su, "conf_set", self.store.__setitem__), (mpvlib, "Player", Fake),
@@ -307,10 +307,10 @@ class Set(V.Home):
         value = lambda k: next(r[2] for r in p.menu.rows if r[0] == k)  # noqa: E731
         go = lambda k: setattr(p.menu, "at", rows().index(k))  # noqa: E731
         p.remote("west")
-        self.assertEqual((rows(), value("subs")), (["subs", "timing", "sleep", "over", "setup"], "On"))
+        self.assertEqual((rows(), value("subs")), (["subs", "timing", "sleep", "over", "keys", "setup"], "On"))
         p.compose()
         p.remote("open")
-        self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", ["subs", "sleep", "over", "setup"], False))
+        self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", ["subs", "sleep", "over", "keys", "setup"], False))
         p.remote("left")
         p.remote("down")
         p.remote("left")
@@ -320,7 +320,7 @@ class Set(V.Home):
                       {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
         self.win.full = True
         p._second()
-        self.assertEqual(rows(), ["subs", "which", "timing", "track", "shape", "sleep", "over", "setup"])
+        self.assertEqual(rows(), ["subs", "which", "timing", "track", "shape", "sleep", "over", "keys", "setup"])
         self.assertEqual(p.menu.rows[p.menu.at][0], "timing")  # you stay where you were
         go("track")
         p.remote("right")
@@ -366,7 +366,7 @@ class Set(V.Home):
         p.tune(5)                                        # nothing plays yet
         p.menu.fill()
         p.compose()
-        self.assertEqual(rows(), ["subs", "sleep", "setup"])
+        self.assertEqual(rows(), ["subs", "sleep", "keys", "setup"])
 
     def test_the_mouse_on_the_screen(self):
         p = self.p
@@ -641,15 +641,46 @@ class Set(V.Home):
             self.assertTrue(T.until(lambda: "inside the video now" in s.pick_said.get_text()))
             self.assertNotIn("Stop", s.inside.get_label())
 
-    def test_it_says_once_that_the_buttons_changed(self):
-        self.store["tv_last"] = 4
-        self.p.app.nav = types.SimpleNamespace(on=True, pad=None, follow=lambda: None)
+    def test_it_shows_the_controls(self):
+        p = self.p
+        self.store["tv_taught"] = 0
+        def drawn():
+            with mock.patch.object(tube, "controls") as d:
+                p.compose()
+            return d.call_args and [k for k, _does in d.call_args[0][1]]
+        mpv = self.on()
+        self.assertEqual((drawn(), self.store["tv_taught"], mpv.did[-1]), (["Space", "G", "O", "▲ ▼", "◀ ▶", "Esc"], 1, ("sub-pos", self.m.LIFT)))
+        p.compose()
+        p.remote("up")                                   # you know them: gone, and the button does what it does
+        self.assertEqual((drawn(), p.n), (None, 5))
+        self.assertIn(("sub-pos", 100), mpv.did)
+        self.plays()
+        self.assertIsNone(drawn())                       # not on every channel
+        p.switch_off()
+        p.app.nav = types.SimpleNamespace(on=True, pad=types.SimpleNamespace(labels=lambda: ("✕", "○", "□", "△")), follow=lambda: None)
+        mpv = self.on()
+        self.assertEqual(drawn()[:3] + drawn()[-1:], ["✕", "△", "□", "○"])
+        self.win.full = True
+        self.assertEqual(p._controls()[-1], ("○", "Leave full screen"))
+        self.win.full = False
+        p.until["controls"] = 0                          # they go by themselves
+        p._second()
+        self.assertEqual((drawn(), mpv.did[-1]), (None, ("sub-pos", 100)))
+        p.switch_off()
         self.on()
-        self.assertIn("PAUSES NOW", self.p.words)
-        self.p.switch_off()
-        self.p.words = ""
-        self.on()
-        self.assertEqual(self.p.words, "")
+        p.switch_off()
+        self.on()                                        # the fourth time
+        self.assertEqual((drawn(), self.store["tv_taught"]), (None, 3))
+        p.remote("west")                                 # unless you ask
+        p.menu.at = [r[0] for r in p.menu.rows].index("keys")
+        p.remote("open")
+        self.assertEqual((p.menu, len(drawn())), (None, 6))
+        p.mute = True                                    # that's in the same place
+        with mock.patch.object(tube, "volume") as v:
+            p.compose()
+        self.assertFalse(v.called)
+        p.remote("right")
+        self.assertIsNone(drawn())
 
     def test_subtitles(self):
         p, mpv = self.p, self.on()
@@ -1379,7 +1410,8 @@ class Drawing(unittest.TestCase):
             red = [y for y in range(0, tube.H, 2) for x in range(0, wide, 2) if data[at(x, y) + 2] > 200 and data[at(x, y) + 1] < 120]
             self.assertTrue(red and max(red) < 240)       # where we are now is only on the line with the times
             for draw in (lambda: tube.blue(cr, "NO SIGNAL", "why", wide), lambda: tube.calm(cr, "ONE MOMENT", wide), lambda: tube.power(cr, 0.5, wide),
-                         lambda: tube.banner(cr, 1, "a", "b", "c", "d", "e", wide), lambda: tube.volume(cr, 50, w=wide), lambda: tube.number(cr, 1, "a", wide)):
+                         lambda: tube.banner(cr, 1, "a", "b", "c", "d", "e", wide), lambda: tube.volume(cr, 50, w=wide), lambda: tube.number(cr, 1, "a", wide),
+                         lambda: tube.controls(cr, [("Space", "Pause"), ("G", "Guide"), ("O", "Menu"), ("▲ ▼", "Channel"), ("◀ ▶", "Volume"), ("Esc", "Leave full screen")], wide, 0.5)):
                 draw()
 
     def test_am_or_pm(self):
