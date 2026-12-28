@@ -507,6 +507,25 @@ def _sky(cr, w, d, f):
         text(cr, x + half - 16, y, time.strftime("%a, %b %-d" if f else "%a %-d %b", time.localtime(t)), YELLOW, "right", 1)
 
 
+NOTE = (500, 78)               # the most room a note takes
+
+
+def note(cr, w, icon_, said, big, small, k):
+    """Over whatever is on: rain or snow is coming. k: how far it has come down, 0 to 1."""
+    wide_, high = min(NOTE[0], w - 2 * edge(w)), NOTE[1]
+    x, y = (w - wide_) / 2, 24 - (1 - k) * (high + 34)
+    tube.round_box(cr, x, y, wide_, high, 13)
+    cr.set_source_rgba(0.02, 0.09, 0.27, 0.72)  # (a show can be any color, so there's more behind it than on the channel)
+    cr.fill()
+    glass(cr, x, y, wide_, high, 13, 0.5)
+    strip(cr, x + 6, y + 6, 72, high - 12, 9)
+    icon(cr, icon_, x + 42, y + high / 2, 62, said)
+    font(cr, 29)
+    text(cr, x + 92, y + 35, tube.fit(cr, big, wide_ - 106))
+    font(cr, 19)
+    text(cr, x + 92, y + 61, tube.fit(cr, small, wide_ - 106), YELLOW, shadow=1)
+
+
 def words(cr, w, big, small):
     """No weather (yet), and why."""
     e = edge(w)

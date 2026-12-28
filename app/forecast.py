@@ -13,6 +13,7 @@ TOWNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "towns.tsv.gz")
 MANY, APART, FAR = 6, 24, 130   # so many towns around you, at least so many km from each other and from you, and no further than this
 CLOSE = 25                      # km: no town picked, so it's called after the nearest one, if that's this close
 OLD = 6 * 3600                  # what they said this long ago isn't a forecast any more
+GAP = 2 * 3600                  # dry for no longer than this in between, and it's the same rain
 PARTS = ((0, "Overnight"), (6, "Morning"), (12, "Afternoon"), (18, "Evening"))
 LEFT = 75 * 60                  # less of a part of the day left than this, and it starts with the next one
 LATE = 16                       # from this hour on, the week starts tomorrow
@@ -53,13 +54,27 @@ def around(lat, lon):
 
 
 # ------------------------------------------------------------------ asking
-def get(now=None):
-    """All of it, see read(). Raises what weather.get() raises. Not on the GTK thread: it can take a few seconds."""
-    now = now or time.time()
+def _here():
+    """(its name or "", the spot)"""
     at = weather.town() or weather.here()
     if at is None:
         raise weather.NoPlace()
-    spot = round(at["lat"], 1), round(at["lon"], 1)
+    return at["name"], (round(at["lat"], 1), round(at["lon"], 1))
+
+
+def coming(now=None):
+    """(the rain and snow of the next two days, see spells(), when to ask again). Only for where you are, so it's one question. Raises what get() does."""
+    now = now or time.time()
+    _name, spot = _here()
+    had = _had.setdefault(spot, {})
+    weather.fetch(URL, spot, had, now)
+    return spells(had["json"], now), max(had["until"], now + 60)
+
+
+def get(now=None):
+    """All of it, see read(). Raises what weather.get() raises. Not on the GTK thread: it can take a few seconds."""
+    now = now or time.time()
+    name_, spot = _here()
     near, some = around(*spot)
     had = _had.setdefault(spot, {})
     try:
@@ -71,7 +86,7 @@ def get(now=None):
             raise
         some = [x for x in some if (round(x[1], 1), round(x[2], 1)) in _had]  # (no internet for a moment: with what it knows)
     out = read(had["json"], now)
-    out.update(name=at["name"] or near, made=had["at"], due=max(had["until"], now + 60), sky=sky(*spot, now), towns=[])
+    out.update(name=name_ or near, made=had["at"], due=max(had["until"], now + 60), sky=sky(*spot, now), towns=[])
     for name, a, b in some:
         to = round(a, 1), round(b, 1)
         its = _had.setdefault(to, {})
@@ -118,6 +133,36 @@ def read(j, now):
     """{"now", "next": what changes and when, "parts": the next four parts of the day, "days": the next seven days}"""
     hours, today = _hours(j), dt.date.fromtimestamp(now)
     return {"now": _now(hours, now), "next": weather.read(j, now)["next"], "parts": _parts(hours, now, today), "days": _days(hours, now, today)}
+
+
+def spells(j, now):
+    """When it rains or snows: [{"what": "rain", "snow" or "sleet", "from", "to" (None: longer than they say by the hour), "heavy", "thunder", "words", "icon"}]"""
+    hours = [(t, _code(d, 1), d["next_1_hours"]["details"].get("precipitation_amount") or 0) for t, d in _hours(j) if t > now - 3600 and "next_1_hours" in d]
+    falls = [weather.sky(code)[2] if mm >= weather.WET else None for _t, code, mm in hours]
+    i = 0
+    while i < len(falls):  # (an hour or two of something else on the way from rain to snow isn't worth saying)
+        k = next((k for k in range(i, len(falls)) if falls[k] != falls[i]), len(falls))
+        before, after = falls[i - 1] if i else None, falls[k] if k < len(falls) else None
+        if falls[i] and k - i <= 2 and (before and before == after or falls[i] == "sleet" and (before or after)):
+            falls[i:k] = [before or after] * (k - i)
+        i = k
+    out = []
+    for (t, code, mm), what in zip(hours, falls):
+        if not what:
+            continue
+        last = out[-1] if out else None
+        if last and last["what"] == what and t - last["to"] <= GAP:
+            last["to"] = t + 3600
+        else:
+            last = {"what": what, "from": t, "to": t + 3600, "heavy": False, "thunder": False, "most": -1}
+            out.append(last)
+        last["heavy"] |= code.startswith("heavy")
+        last["thunder"] |= "thunder" in code
+        if mm > last["most"]:
+            last.update(most=mm, **_sky(code))
+    if out and out[-1]["to"] > hours[-1][0]:
+        out[-1]["to"] = None
+    return out
 
 
 def _parts(hours, now, today):

@@ -15,7 +15,7 @@ import tvlook
 import tvmine
 import ui
 import weather
-from pages import tvchannel, tvinside, tvweather, tvwhen, weatherbox
+from pages import tvchannel, tvinside, tvrain, tvwhen, weatherbox
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
@@ -349,6 +349,10 @@ class TvSetup:
             self.sky.add(ui.setting_row("The weather is off", town, "It has to go online, so it's your choice. It's the same weather as at the top of Home."))
             return self.sky.show_all()
         self.sky.add(ui.setting_row("On the TV", ui.switch(su.conf_get("tv_weather", True), lambda on: su.conf_set("tv_weather", on))))
+        tries = ui.button("Try it", self._try_rain)
+        tries.set_sensitive(page.on)
+        self.sky.add(ui.setting_row("Rain and snow alerts", ui.hbox(tries, ui.combo(list(tvrain.HOW.items()), tvrain.how(), lambda k: su.conf_set("tv_rain", k)), gap=8),
+                                    "On any channel: from when to when, once up to 12 hours before and once shortly before it starts. Not a storm warning, so keep the alerts on your phone on."))
         now = weather.town()
         self.sky.add(ui.setting_row("Your town", town, f"{now['name']}." if now else "Where this PC is, by the places it knows."))
         its = ui.combo(list(tunes.WHICH.items()), tunes.which(), self._music)
@@ -357,6 +361,12 @@ class TvSetup:
         self.sky.add(ui.setting_row("Your own music", ui.button("Choose a folder…", self._music_folder), (f"{where}. " if where else "") +
                                     "Everything in it and in its folders, in any order. It's only played, never copied or changed."))
         self.sky.show_all()
+
+    def _try_rain(self):
+        """On the TV itself, so this window goes."""
+        self.d.response(Gtk.ResponseType.CANCEL)
+        page = self.page
+        GLib.timeout_add(500, lambda: (page.on and page.rain.sample(), False)[1])
 
     def _weathered(self):
         """You picked a town, or switched it off."""

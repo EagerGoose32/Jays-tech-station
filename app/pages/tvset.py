@@ -18,7 +18,7 @@ import ui
 import weather
 import tvlook
 import volume
-from pages import tvlight, tvmenu, tvsetup, tvweather
+from pages import tvlight, tvmenu, tvrain, tvsetup, tvweather
 from pages.watchbox import quiet_music
 
 HISS = "anoisesrc=color=white:amplitude=0.065:r=48000,highpass=f=120,aemphasis=type=75fm:mode=reproduction,lowpass=f=12000"
@@ -167,7 +167,7 @@ class TvPage(ui.Page):
         self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, tube.W, tube.H)
         self.work = queue.Queue()
         self._worker = None
-        self.weather = tvweather.Show(self)
+        self.weather, self.rain = tvweather.Show(self), tvrain.Rain(self)
         self._watch_marks()
 
     # ------------------------------------------------------------ coming and going
@@ -193,6 +193,7 @@ class TvPage(ui.Page):
             self.putting.stop()  # (your video stays as it was)
             self.putting.over.wait(3)
         self._hush()
+        self.rain.hush()
         self.glow.quit()
         p, self.player, self.on = self.player, None, False
         if self._closing:
@@ -466,6 +467,10 @@ class TvPage(ui.Page):
         return f"lavfi=[{','.join([LEVEL, *tvlook.sound_chain(), *[SPEAKER] * bool(su.conf_get('tv_speaker', False))])}]"
 
     @staticmethod
+    def sound():
+        return SOUND
+
+    @staticmethod
     def speaker():
         return SPEAKER
 
@@ -658,6 +663,7 @@ class TvPage(ui.Page):
             self._again = now + AGAIN
             self._find()
         self.weather.second()
+        self.rain.second()
         self._line_soon(now)
         if now - self._looked > WHERE and su.conf_get("tv_lips", {}):
             self.look_where()
@@ -1914,12 +1920,13 @@ class TvPage(ui.Page):
             if shaky:
                 tube.still(cr, self._k, self.w)
             low = self._wound or self.mute or any(k in self.until for k in ("position", "banner", "volume", "controls"))
-            if self.logos and not self.offer and self._logo and self._logo[0] == self.n and self.mode == "video" and self.player and not low and "number" not in self.until:
+            if self.logos and not self.rain.on and not self.offer and self._logo and self._logo[0] == self.n and self.mode == "video" and self.player and not low and "number" not in self.until:
                 self._draw_logo(cr, name)
             if self._dim():
                 tube.dim(cr)
             if self.paused and self.mode != "weather" and not self._wound and not self.menu and not self.offer and "message" not in self.until:
                 tube.paused(cr)
+            self.rain.draw(cr, self.w)
             if "number" in self.until and not (self.offer and self.w == tube.W):
                 tube.number(cr, self.n, name, self.w)
             if self._wound:
