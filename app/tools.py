@@ -1,7 +1,7 @@
 """Every program from outside that Tech Station uses or can manage for you: the list behind Settings → Tools.
 
 Two lists. CATALOG has what Tech Station itself uses, and the well-known security tools. KALI (kali.json) has tools from Kali Linux,
-to search in: what your own software sources carry can be installed, for the rest there's the maker's site. Kali's own software
+by kind: what your own software sources carry can be installed, for the rest there's the maker's site. Kali's own software
 source is never added: mixing it into Mint or Ubuntu breaks them sooner or later.
 
 It's all dual-use gear you point at your own network or your own data: scanners, analyzers, password-hash auditors. Things whose job
@@ -36,9 +36,10 @@ GROUPS = [("station", "Tech Station itself"), ("drives", "Drives, backups & repa
 def T(tid, name, group, what, *pkgs, need=False, **kw):
     """pkgs: all of these have to be there. "a|b" is one that goes by two names. need: the installer gets it, and something is broken
     without it. Extra: flatpak (its Flathub id), bins (its commands, if they're not called like the package), gui (the one with a window),
-    cli (opens in a terminal), when (only show it if…), page (where to set it up instead of just installing), warn (say this first)."""
+    cli (opens in a terminal), when (only show it if…), page (where to set it up instead of just installing), warn (say this first),
+    cat (its kind, if it belongs between Kali's tools too)."""
     return {"id": tid, "name": name, "group": group, "what": what, "pkgs": pkgs, "need": need, "flatpak": "", "bins": (), "gui": "",
-            "cli": "", "when": "", "page": "", "warn": "", "kind": "apt", "out": False, **kw}
+            "cli": "", "when": "", "page": "", "warn": "", "kind": "apt", "out": False, "cat": "", **kw}
 
 
 CATALOG = [
@@ -92,14 +93,14 @@ CATALOG = [
     T("zram", "zram", "devices", "Squeezes memory instead of filling your drive", "systemd-zram-generator|zram-tools", page="health"),
     T("earlyoom", "earlyoom", "devices", "Closes the worst app before the PC freezes", "earlyoom", page="health"),
 
-    T("nmap", "Nmap", "security", "Scan a network for open ports and services", "nmap", cli="nmap"),
-    T("zenmap", "Zenmap", "security", "Nmap with a window", "zenmap", gui="zenmap"),
-    T("wireshark", "Wireshark", "security", "Capture and dissect network traffic in depth", "wireshark", gui="wireshark"),
-    T("tcpdump", "tcpdump", "security", "Capture packets from the command line. The Packet sniffer saves its captures with it", "tcpdump", need=True, cli="tcpdump"),
-    T("aircrack", "Aircrack-ng", "security", "Monitor-mode Wi-Fi capture and WPA handshake auditing", "aircrack-ng", cli="aircrack-ng"),
-    T("john", "John the Ripper", "security", "Audit password-hash strength / recover your own hashes", "john", cli="john"),
-    T("johnny", "Johnny", "security", "John the Ripper with a window", "johnny", gui="johnny"),
-    T("hashcat", "Hashcat", "security", "GPU-accelerated password-hash auditing / recovery", "hashcat", cli="hashcat"),
+    T("nmap", "Nmap", "security", "Scan a network for open ports and services", "nmap", cli="nmap", cat="Network"),
+    T("zenmap", "Zenmap", "security", "Nmap with a window", "zenmap", gui="zenmap", cat="Network"),
+    T("wireshark", "Wireshark", "security", "Capture and dissect network traffic in depth", "wireshark", gui="wireshark", cat="Network"),
+    T("tcpdump", "tcpdump", "security", "Capture packets from the command line. The Packet sniffer saves its captures with it", "tcpdump", need=True, cli="tcpdump", cat="Network"),
+    T("aircrack", "Aircrack-ng", "security", "Monitor-mode Wi-Fi capture and WPA handshake auditing", "aircrack-ng", cli="aircrack-ng", cat="Wi-Fi & Bluetooth"),
+    T("john", "John the Ripper", "security", "Audit password-hash strength / recover your own hashes", "john", cli="john", cat="Passwords"),
+    T("johnny", "Johnny", "security", "John the Ripper with a window", "johnny", gui="johnny", cat="Passwords"),
+    T("hashcat", "Hashcat", "security", "GPU-accelerated password-hash auditing / recovery", "hashcat", cli="hashcat", cat="Passwords"),
     T("gnupg", "GnuPG", "security", "The engine behind the Encryption page, and what locks your wallets", "gnupg", cli="gpg", bins=("gpg", "gpg2")),
     T("bip", "bip_utils", "security", "The key math behind the Wallet page", kind="pip", need=True, pip="bip-utils"),
 
@@ -419,18 +420,35 @@ def _together(states, ids, do):
     return steps + [step(ALL[i], states[i], do) for i in ids if i not in apt]
 
 
-# ------------------------------------------------------------------ searching Kali's
-def search(words, most=40):
+# ------------------------------------------------------------------ looking through Kali's
+OFFERED = [t for t in KALI if not t["out"]] + [t for t in CATALOG if t["cat"]]  # Kali has Nmap and Wireshark too
+KINDS = list(dict.fromkeys(t["cat"] for t in OFFERED))
+
+
+def search(words):
     """Kali tools that have all these words in their name, kind or what they do. The best match first."""
     ws = words.lower().replace("-", "").split()  # wifi is Wi-Fi
     if not ws:
         return []
     out = []
-    for t in KALI:
+    for t in OFFERED:
         name, rest = (x.lower().replace("-", "") for x in (f"{t['pkgs'][0]} {t['name']}", f"{t['cat']} {t['what']}"))
-        if not t["out"] and all(w in name or w in rest for w in ws):
+        if all(w in name or w in rest for w in ws):
             out.append((not name.startswith(ws[0]), not all(w in name for w in ws), name, t))
-    return [x[-1] for x in sorted(out, key=lambda x: x[:3])[:most]]
+    return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
+
+
+def by_kind(states, words=""):
+    """[(kind, the ones you have or can install from here, the ones only their maker has)]. All of them by name, or what fits these
+    words, with the best match and its kind first."""
+    some = search(words) if words.strip() else sorted(OFFERED, key=lambda t: (KINDS.index(t["cat"]), t["name"].lower()))
+    out = {}
+    for t in some:
+        s = states.get(t["id"])
+        here = bool(s and (s["have"] or s["can"]))
+        if s and (here or t["group"] == "kali"):  # one of ours that you can't get here has no maker's site to go to either
+            out.setdefault(t["cat"], ([], []))[not here].append(t)
+    return [(kind, *two) for kind, two in out.items()]
 
 
 def starter(t):

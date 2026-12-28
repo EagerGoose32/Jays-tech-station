@@ -30,9 +30,9 @@ have it and which version, and you can:
 
 ### Kali Linux tools
 
-Search over 240 tools from Kali by name or by what they do ("wifi", "forensics", "password").
+Over 240 tools from Kali, by category. Open one to see what's in it, or search by name or by what they do ("wifi", "forensics", "password").
 
-- If your own software sources have it, there's an **Install** button.
+- If your own software sources have it, there's an **Install** button. Those come first in each category.
 - If not, like Maltego, Burp Suite or Ghidra, **Get it** opens the maker's site.
 - The ones you have are under **Kali tools you have**. For one you got from its maker, Check for updates compares it with the version Kali has now.
 
