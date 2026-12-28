@@ -5,6 +5,7 @@ import tube
 import ui
 
 STEP = 0.5     # seconds the subtitles move at a time
+ASKED = 12     # seconds you see the controls if you ask for them
 IDLE = 60      # seconds without a button, and it's gone again
 CHANGES = ("subs", "which", "timing", "track", "shape", "sleep")  # these have a value. The others do something
 
@@ -40,7 +41,7 @@ class Menu:
         self.rows.append(("sleep", "Sleep timer", f"{page.sleep} minutes" if page.sleep else "Off"))
         if video:
             self.rows.append(("over", "Start it from the beginning", None))
-        self.rows.append(("setup", "All TV settings…", None))
+        self.rows += [("keys", "Show the controls", None), ("setup", "All TV settings…", None)]
         self.at = next((i for i, r in enumerate(self.rows) if r[0] == here), min(self.at, len(self.rows) - 1))
 
     def _pick(self):
@@ -72,6 +73,8 @@ class Menu:
         """It closes for these. (Their page comes later: this one is still being asked)"""
         if which == "over":
             self.page.start_over()
+        elif which == "keys":
+            self.page.show_controls(ASKED)
         else:
             self.page.setup()
         return False

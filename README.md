@@ -55,6 +55,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | Last channel | hold △ | Tab |
 | Subtitles | □, first line | S |
 | Full screen | OPTIONS | F11 |
+| See the buttons on the screen | □, then Show the controls | O, then Show the controls |
 | Off | ○ twice | Esc twice |
 
 With the mouse, press the buttons on the set and the cable box, or click right on the guide and the menu.

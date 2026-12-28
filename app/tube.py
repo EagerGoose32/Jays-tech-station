@@ -555,6 +555,40 @@ def offer(cr, title, about, keys, w=W):
     return [((half, y + 56, x + wide - half, 28), "back"), ((x, y, wide, 84), "open")]
 
 
+def controls(cr, keys, w=W, alpha=1.0):
+    """Along the bottom: what the buttons do, for who doesn't know yet. [(button, what it does)]. On one line, or two if there's no room for that."""
+    x, wide = SAFE - 4, w - 2 * SAFE + 8
+    size = lambda s, some: sum(_pair(cr, s, *k) for k in some)  # noqa: E731
+    half = (len(keys) + 1) // 2
+    rows = [keys] if size(15, keys) + 22 * (len(keys) + 1) <= wide else [keys[:half], keys[half:]]
+    high = 18 + 27 * len(rows)
+    y = H - SAFE + 4 - high
+    cr.push_group()
+    cr.set_source_rgba(*NAVY, 0.86)
+    cr.rectangle(x, y, wide, high)
+    cr.fill()
+    cr.set_source_rgb(*YELLOW)
+    cr.rectangle(x, y, wide, 3)
+    cr.fill()
+    # on one line they're spread out, and on two they're under each other
+    cols = [max(size(15, row[i:i + 1]) for row in rows) for i in range(len(rows[0]))]
+    gap = (wide - sum(cols)) / (len(cols) + 1)
+    for r, row in enumerate(rows):
+        at = x + gap
+        for (button, does), col in zip(row, cols):
+            font(cr, 15, SANS)
+            write(cr, at, y + 29 + 27 * r, button, YELLOW, shadow=1)
+            write(cr, at + cr.text_extents(button).x_advance + 7, y + 29 + 27 * r, does, WHITE, shadow=1)
+            at += col + gap
+    cr.pop_group_to_source()
+    cr.paint_with_alpha(max(0.0, min(1.0, alpha)))
+
+
+def _pair(cr, size, button, does):
+    font(cr, size, SANS)
+    return cr.text_extents(button).x_advance + 7 + cr.text_extents(does).x_advance
+
+
 def _box(cr, x, y, w, h, color):
     """A block with a light and a dark edge, like every guide had."""
     if w < 2:

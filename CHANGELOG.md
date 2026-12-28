@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.64.0
+- **The TV tells you its buttons.** Once the first show plays, there's a strip along the bottom of the screen: pause, guide, menu, channel, volume, off. On a full screen too, and with the names of your controller, or the keys if you don't use one. It's gone after a few seconds, or when you press something, and the subtitles make room for it
+- It only does that the first 3 times you switch the TV on. Want to see it again? □ (O on the keyboard) → **Show the controls**
+
 ## 3.63.0
 - **The guide says what's playing, whatever you're looking at in it.** Between the picture and the channels there's a strip with the channel, the show, which episode, when it's on and how far it is. If you skipped or wound, it's how far in you are, and it says so if it's on pause
 - **More about the show you're on in the guide**: which channel that is, and how long it still takes ("12 min left") or how long until it starts ("in 35 min")

@@ -34,7 +34,10 @@ FITS = {"": ("The way it was made", "THE WAY IT WAS MADE"), "zoom": ("Zoomed in,
 SHARP = 1.5                  # so much sharper on a full screen: 720 lines
 SNOW, STEP = 55, 25          # ms between two pictures of snow, and of the picture opening
 OPEN, SHUT = 0.45, 0.32      # seconds
-SHOWN = {"number": 3, "volume": 2, "banner": 6, "message": 3, "position": 3}
+SHOWN = {"number": 3, "volume": 2, "banner": 6, "message": 3, "position": 3, "controls": 6}
+TEACH = 3                    # the first times you switch it on, it says what the buttons do
+FADE = 0.5                   # seconds, and then it's gone
+LIFT = 82                    # where the subtitles go meanwhile: how far down, in percent
 WAIT = 45                    # seconds a file gets to start: the drive may be asleep
 AGAIN = 6                    # seconds between two tries when there's no signal
 SLEEP = (0, 30, 60, 90)      # minutes
@@ -106,6 +109,7 @@ class TvPage(ui.Page):
         self._aim, self._landing = 0.0, 0 # where we jumped to, and when to stop waiting for the picture there (0: it's there)
         self._fresh_one = False           # another file starts, so "playing" isn't about a jump
         self._hello = False               # say what it is once it plays
+        self._teach = self._lifted = False  # say what the buttons do once it plays, and are the subtitles higher up for that
         self._hunter = self._hunting = 0  # the timer, and are we looking right now
         self.putting = None               # subhunt.PutInside while it's at work
         self.paused = self._dark = False  # _dark: for so long that your screen may go off
@@ -169,6 +173,7 @@ class TvPage(ui.Page):
         if self.on:
             return
         self._dark = False
+        self._teach, self._lifted = su.conf_get("tv_taught", 0) < TEACH, False
         self.on, self._anim, self.mode, self.wrong = True, None if ui.calm() else (True, time.monotonic()), "snow", ""
         self.pressed, self.sleep, self.sleep_at, self._fails, self.guide, self.menu, self.now, self.mute = time.monotonic(), 0, 0, 0, None, None, None, False
         GLib.timeout_add(STEP, self._moving)
@@ -387,7 +392,10 @@ class TvPage(ui.Page):
                 self._write("banner")
             self.mode, self._late, self._fails = "video", 0, 0
             self._tell()
-            self._new_buttons()
+            if self._teach and not (self.guide or self.menu):
+                self._teach = False
+                su.conf_set("tv_taught", su.conf_get("tv_taught", 0) + 1)
+                self.show_controls()
             self._find_logo()
             self._hunt_soon()
             if self.changed:
@@ -437,6 +445,7 @@ class TvPage(ui.Page):
         if self._dim() != self._dark:
             self._dark = not self._dark
             self._stay_awake(not self._dark)
+        self._lift()
         off = min(self.sleep_at or now + 1e9, self.pressed + tv.AWAKE)
         if now >= off:
             self.switch_off()
@@ -521,6 +530,9 @@ class TvPage(ui.Page):
     def _still_here(self):
         """You pressed something. True: that was the answer to "still watching?", so it does nothing else."""
         self.pressed = time.monotonic()
+        if self.until.pop("controls", None):  # (you know them)
+            self._lift()
+            self._redraw()
         if self.words != WARN or self.until.get("message", 0) <= self.pressed:
             return False
         self.words, self.sleep, self.sleep_at = "", 0, 0
@@ -590,16 +602,30 @@ class TvPage(ui.Page):
         self.sleep = SLEEP[(SLEEP.index(self.sleep) + way) % len(SLEEP)]
         self.sleep_at = time.monotonic() + self.sleep * 60 if self.sleep else 0
 
-    def _new_buttons(self):
-        """Once, for who had the TV before 3.62: ✕ was the guide."""
+    # ------------------------------------------------------------ what the buttons do
+    def _controls(self):
+        """[(button, what it does)], for what you have in your hands."""
         nav = getattr(self.app, "nav", None)
-        if su.conf_get("tv_buttons") or not (nav and nav.on):
-            return
-        had, labels = su.conf_get("tv_last"), self._labels()
-        su.conf_set("tv_buttons", 2)
-        if had:
-            self.say(f"{labels[0]} PAUSES NOW. {labels[3]} IS THE GUIDE")
-            self.until["message"] = time.monotonic() + 10
+        if nav and nav.on and getattr(nav, "pad", None):
+            yes, no, west, north = nav.pad.labels()
+        else:
+            yes, no, west, north = "Space", "Esc", "O", "G"
+        return [(yes, "Play" if self.paused else "Pause"), (north, "Guide"), (west, "Menu"), ("▲ ▼", "Channel"), ("◀ ▶", "Volume"), (no, "Leave full screen" if self._full() else "Off")]
+
+    def show_controls(self, secs=0):
+        """On the screen, for a few seconds or until you press something. secs: you asked for them."""
+        self._write("controls")
+        if secs:
+            self.until["controls"] = time.monotonic() + secs
+            ui.announce(self.area, ", ".join(f"{b}: {does}" for b, does in self._controls()))
+        self._lift()
+
+    def _lift(self):
+        """The subtitles go up for the controls, and down again."""
+        up = self.until.get("controls", 0) > time.monotonic()
+        if up != self._lifted and self.player:
+            self._lifted = up
+            self.player.put("sub-pos", LIFT if up else 100)
 
     def _by(self, step):
         nums = [c["id"] for c in tv.guide(self.lib)]
@@ -1458,7 +1484,7 @@ class TvPage(ui.Page):
             cr.restore()
             if shaky:
                 tube.still(cr, self._k, self.w)
-            low = self._wound or self.mute or any(k in self.until for k in ("position", "banner", "volume"))
+            low = self._wound or self.mute or any(k in self.until for k in ("position", "banner", "volume", "controls"))
             if self.logos and not self.offer and self._logo and self._logo[0] == self.n and self.mode == "video" and self.player and not low and "number" not in self.until:
                 self._draw_logo(cr, name)
             if self._dim():
@@ -1475,7 +1501,7 @@ class TvPage(ui.Page):
                 row, i = self.now
                 title, about, when = self._about(*self._middle())
                 tube.banner(cr, self.n, name, title, about, self._times(when), tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
-            elif "volume" in self.until or self.mute:
+            elif "volume" in self.until or self.mute and "controls" not in self.until:
                 tube.volume(cr, self.level, self.mute, self.w)
             if self.menu:
                 title, about, when = self._about(*self._middle()) if self.now else ("", "", "")
@@ -1487,6 +1513,8 @@ class TvPage(ui.Page):
                 self._spots = tube.offer(cr, f"{m['title']} is starting", f"On channel {m['n']}" + f"  ·  {m['about']}" * bool(m["about"]), [(yes, "GO THERE"), (no, "NO THANKS")], self.w)
             elif "message" in self.until:
                 tube.message(cr, self.words)
+        if "controls" in self.until and not (self.guide or self.menu or self._wound or any(k in self.until for k in ("banner", "position", "volume"))):
+            tube.controls(cr, self._controls(), self.w, 1 if ui.calm() else (self.until["controls"] - now) / FADE)
         if self.words == WARN and "message" in self.until and (self.guide or self.menu or self.offer):  # that one goes over everything
             tube.message(cr, self.words, self.w)
         if self._anim:
