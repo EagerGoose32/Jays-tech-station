@@ -410,7 +410,15 @@ class TvSetup:
         self.live.add(ui.setting_row("On the TV", ui.switch(livenews.on(), self._live_on), "It plays from the internet, 1 to 2 GB an hour. The station and whoever sends its video and ads see your "
                                      "IP address, like when you watch on their site."))
         if livenews.on():
-            self.live.add(ui.setting_row("Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get the next one. L1 and R1 switch while you watch."))
+            self.behind = ui.label("Your VPN is on now, and stations often refuse those. If they do, you get the headlines with news radio until you pause it.", "small", wrap=True)
+            self.behind.set_no_show_all(True)
+            self.live.add(self.behind)
+            su.background(livenews.vpn, lambda on, w=self.behind: on is True and self.open and w.get_parent() and w.show())
+            self.live.add(ui.setting_row("Watch", ui.combo(list(livenews.SHOWS.items()), livenews.show(), page.live.want_show), "Live video, or headlines with live news radio: about 40 MB an hour. "
+                                         "On the TV: hold L1 or R1, press H, or it's in its menu."))
+            self.live.add(ui.setting_row("Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get the next one, and if none of them answers the "
+                                         "headlines with news radio. Stations often refuse a VPN. L1 and R1 switch while you watch."))
+            self.live.add(ui.setting_row("Radio", ui.combo([(k, x[0]) for k, x in livenews.RADIO.items()], livenews.radio()[0][0], page.live.want_radio), "What you hear with the headlines."))
             self.address = Gtk.Entry(text=su.conf_get("tv_live_own", ""), width_chars=26, placeholder_text="https://…/live.m3u8")
             self.address.connect("activate", lambda *_: self._live_own())
             self.live.add(ui.setting_row("Your own station", ui.hbox(self.address, ui.button("Use it", self._live_own), gap=8), "The address of a free live stream. Most end in .m3u8. Empty it to be without."))

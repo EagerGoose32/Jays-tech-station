@@ -1,9 +1,23 @@
-"""The live news channel of the TV tab: which stations there are and which one you want. Playing them is pages/tvlive.py. No GTK in here.
+"""The live news channel of the TV tab: which stations there are and which one you want, and the headlines and news radio for when there's no picture, or
+you'd rather have those. Playing and showing them is pages/tvlive.py. No GTK in here.
 Only streams a station gives away for free, that open without an account, a key or a lock. A station can move its stream whenever it likes, so then its line
 in STATIONS needs another address, and until that's there you can give one yourself."""
+import calendar
+import email.utils
+import html
+import itertools
+import re
+import threading
+import time
 import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
 
+import privacy
 import sysutil as su
+
+SERVICE = "livenews"
+HEADERS = {"User-Agent": "JaysTechStation (+https://github.com/EagerGoose32/Jays-tech-station)"}
 
 STATIONS = {  # key: (what to call it, what it's about, its stream). The first one is what you get if you didn't pick
     "news12": ("News 12 New York", "New York, New Jersey and Connecticut",
@@ -11,6 +25,20 @@ STATIONS = {  # key: (what to call it, what it's about, its stream). The first o
     "fox5": ("FOX 5 New York", "New York and around it", "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00488-foxdigital-wnyw-lgus/playlist.m3u8"),
     "cbs": ("CBS News New York", "New York, New Jersey and Connecticut", "https://cbsn-ny.cbsnstream.cbsnews.com/out/v1/ec3897d58a9b45129a77d67aa247d136/master.m3u8"),
 }
+# Free news radio, live: (what to call it, its stream). Talk, so it's about 40 MB an hour
+RADIO = {"npr": ("NPR", "https://npr-ice.streamguys1.com/live.mp3"), "wnyc": ("WNYC", "https://fm939.wnyc.org/wnycfm")}
+# The headlines: (whose, is it about around here, its RSS feed). Only their title and the first lines, with the name of who wrote it
+FEEDS = (("NPR", False, "https://feeds.npr.org/1001/rss.xml"), ("FOX 5 New York", True, "https://www.fox5ny.com/rss/category/local-news"),
+         ("PBS News", False, "https://www.pbs.org/newshour/feeds/rss/headlines"), ("Gothamist", True, "https://gothamist.com/feed"),
+         ("NJ Spotlight News", True, "https://www.njspotlightnews.org/feed/"))
+SHOWS = {"video": "Live video", "read": "Headlines and radio"}
+ANSWER = 6                 # seconds a server gets
+GIVE = 9                   # and all of them together
+MOST = 2 ** 21             # bytes of a feed. A longer one isn't one we know
+EACH, ALL = 5, 18          # so many headlines from one feed, and together
+FRESH = 48 * 3600          # older than this isn't news. (Unless there's nothing else)
+# What isn't news: opinions, ads, newsletters, and videos you can't see here
+OTHER = re.compile(r"^(op-?ed|opinion|commentary|editorial|sponsored|watch|listen|early addition|photos?)\b|\b(deals|discounts|promo codes?|newsletter)\b", re.I)
 OWN = "own"
 ABC = "https://abc7ny.com/watch/live/"  # free too, but locked to their own player. So that one is for your browser
 
@@ -56,3 +84,130 @@ def line():
 
 def host(url):
     return urllib.parse.urlsplit(url).hostname or "?"
+
+
+def show():
+    """What you want to see on it: "video" or "read"."""
+    k = su.conf_get("tv_live_show", "video")
+    return k if k in SHOWS else "video"
+
+
+def radio():
+    """[(key, name, stream)] in the order to try them, yours first."""
+    k = su.conf_get("tv_live_radio", "")
+    return sorted(((o, *x) for o, x in RADIO.items()), key=lambda x: x[0] != k)
+
+
+# ------------------------------------------------------------------ is anybody there
+def _get(url, most):
+    """(the start of what's there, where it really was)"""
+    with privacy.urlopen(urllib.request.Request(url, headers=HEADERS), SERVICE, timeout=ANSWER) as r:
+        return r.read(most), r.geturl()
+
+
+def _next(text, at):
+    """The first address in a playlist, the last one if that's a piece of video (the newest)."""
+    some = [x.strip() for x in text.splitlines() if x.strip() and not x.startswith("#")]
+    url = address(urllib.parse.urljoin(at, some[0 if "#EXT-X-STREAM-INF" in text else -1])) if some else ""
+    if not url:
+        raise ValueError("an empty playlist")
+    return url
+
+
+def answers(url):
+    """Does that station really send something? All the way to a bit of video: some give a VPN their playlist, and then nothing. Raises if it doesn't. Takes a
+    while, so not on the GTK thread."""
+    for _ in range(3):  # the list of sizes, the list of pieces, a piece
+        some, at = _get(url, 65536)
+        if not some.lstrip().startswith(b"#EXTM3U"):
+            return bool(some)
+        url = _next(some.decode("utf-8", "replace"), at)
+    return bool(_get(url, 2048)[0])
+
+
+def vpn():
+    """Does this PC go online through a VPN now? Also if that leaks: to the station you're still behind one. Not on the GTK thread."""
+    import netcheck
+    try:
+        return netcheck.check_vpn()["level"] != "bad"
+    except Exception as e:  # noqa: BLE001 (then we just don't mention it)
+        print("vpn check:", e)
+        return False
+
+
+# ------------------------------------------------------------------ the headlines
+def _plain(text):
+    """What a feed says, without its HTML, and without "The post … appeared first on …"."""
+    text = re.sub(r"<(figcaption|figure|script|style)\b.*?</\1>", " ", text or "", flags=re.I | re.S)  # (what's said under a photo you don't see)
+    if len(re.findall(r"<p\b", text, re.I)) > 1:
+        text = re.sub(r"<img\b[^>]*>\s*<p\b[^>]*>.*?</p>", " ", text, count=1, flags=re.I | re.S)
+    text = re.sub(r"</?(a|b|i|em|strong|span|u)\b[^>]*>", "", html.unescape(text), flags=re.I)
+    text = html.unescape(re.sub(r"<[^>]*>", " ", text))
+    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s*\[\s*(more|…|\.\.\.)[^\]]*\]$", "", text)
+    return re.sub(r"\s*The post .{0,300}(appeared first|first appeared) on .*$", "", text).strip()
+
+
+def _when(text):
+    t = email.utils.parsedate_tz(text or "")
+    try:
+        return calendar.timegm(t[:6] + (0, 0, 0)) - (t[9] or 0) if t else 0
+    except (ValueError, OverflowError):
+        return 0
+
+
+def read(some, name, local, now):
+    """The headlines in a feed: [{"title", "about", "from", "local", "at"}], in its own order: that's what they think matters most."""
+    if len(some) >= MOST or b"<!DOCTYPE" in some or b"<!ENTITY" in some:
+        raise ValueError("not a feed")
+    out = []
+    for x in ET.fromstring(some).iter("item"):
+        title, at = _plain(x.findtext("title")), _when(x.findtext("pubDate"))
+        if title and not OTHER.search(title) and at < now + 3600:
+            out.append({"title": title, "about": _plain(x.findtext("description")), "from": name, "local": local, "at": at})
+    return out
+
+
+def _same(a, b):
+    """Is that about the same thing? Everybody writes about the big ones."""
+    a, b = ({w for w in re.findall(r"[a-z0-9']+", t.lower()) if len(w) > 3} for t in (a, b))
+    return len(a & b) >= max(2, 0.6 * min(len(a), len(b)))
+
+
+def mix(feeds, now):
+    """All of them as one list: around here and the rest of the world in turn, each feed in turn, and no story twice."""
+    fresh = [[s for s in some if now - s["at"] < FRESH][:EACH] for some in feeds]
+    if not any(fresh):  # (a quiet week)
+        fresh = [some[:EACH] for some in feeds]
+    turns = {which: [s for row in itertools.zip_longest(*(some for some in fresh if some and some[0]["local"] is which)) for s in row if s] for which in (True, False)}
+    out = []
+    while any(turns.values()) and len(out) < ALL:
+        for which in (True, False):
+            while turns[which]:
+                s = turns[which].pop(0)
+                if not any(_same(s["title"], o["title"]) for o in out):
+                    out.append(s)
+                    break
+    return out[:ALL]
+
+
+def headlines():
+    """What's in the news now. Raises OSError if nobody answers. Not on the GTK thread."""
+    privacy.check(SERVICE)
+    got, now = {}, time.time()
+
+    def one(i, name, local, url):
+        try:
+            got[i] = read(_get(url, MOST)[0], name, local, now)
+        except (OSError, ValueError, ET.ParseError) as e:
+            print(f"headlines, {name}:", repr(e))
+    some = [threading.Thread(target=one, args=(i, *f), daemon=True) for i, f in enumerate(FEEDS)]
+    for t in some:
+        t.start()
+    until = time.monotonic() + GIVE
+    for t in some:
+        t.join(max(0.0, until - time.monotonic()))
+    out = mix([got[i] for i in sorted(got)], now)
+    if not out:
+        raise OSError("no feed answers")
+    return out

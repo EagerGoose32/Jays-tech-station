@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.80.0
+- **Headlines with news radio on the news channel**: the top stories, one after the other, from around here and the rest of the world, with NPR or WNYC live under them. They come from NPR, PBS News, FOX 5 New York, Gothamist and NJ Spotlight News. L1 and R1 flip through them
+- **Switch while you watch**: hold L1 or R1, press H, or pick **Watch** in the TV's own menu. TV setup has it too. The headlines are a lot lighter: about 40 MB an hour, and next to no work for your PC
+- **It says so when your VPN is in the way.** Stations often refuse a VPN, and that was static without a word. Now you get the headlines and the radio, with the reason above them. Pause your VPN, and the picture comes back by itself
+- **No more long static**: it asks all stations at once if they really send something, so when none of them does you know within 10 seconds. The headlines also come on if they're all off the air, and it keeps looking for a picture meanwhile
+
 ## 3.79.0
 - **Live local news on the TV**, on channel 3: a real broadcast, around the clock. News 12 New York, FOX 5 New York or CBS News New York, for New York, New Jersey and Connecticut. L1 and R1 go from one to the other, and it's in the guide and the TV's own menu too
 - Is a station off the air? Then you get the next one. Nobody there at all, and it keeps trying by itself
