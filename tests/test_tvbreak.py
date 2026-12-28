@@ -273,6 +273,30 @@ class Screen(S.Set):
         p._second()
         self.assertFalse(b.on or b.waits)                             # you've heard that one
 
+    def test_your_town_isnt_on_al_jazeera(self):
+        aje, news12 = (livenews.STATIONS[k][2] for k in ("aje", "news12"))
+        self.store["tv_live_station"] = "aje"
+        p, b, mpv = self.show_on(FLASH)
+        p.remote("open")
+        self.arrives()
+        self.assertEqual((mpv.files[-1][0], p.live.name, self.store["tv_live_station"]), (news12, "News 12 New York", "aje"))
+        p.live.want("aje")                                            # you do want that one
+        self.arrives()
+        self.assertEqual(mpv.files[-1][0], aje)
+        p.remote("back")
+        self.plays()
+        p.tune(3)                                                     # and by yourself it's always yours
+        self.assertTrue(T.until(lambda: p.live.waiting))
+        self.assertEqual(mpv.files[-1][0], aje)
+
+    def test_a_big_story_goes_to_the_one_you_watch(self):
+        self.store["tv_live_station"] = "aje"
+        p, b, mpv = self.show_on(FLASH)
+        b.card["kind"] = "news"
+        p.remote("open")
+        self.arrives()
+        self.assertEqual(mpv.files[-1][0], livenews.STATIONS["aje"][2])
+
     def test_stay(self):
         p, b, mpv = self.show_on(FLASH)
         many = len(mpv.files)

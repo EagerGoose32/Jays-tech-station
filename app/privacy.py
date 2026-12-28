@@ -35,7 +35,7 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "news": ("The news, for what's on TV", "Wikipedia", "Nothing about you: the news of the last 30 days and who's in it, the same questions for everyone, every 2 hours. Which of your shows and movies go with it is worked out on this PC.",
              "tv_news", False),
     "livenews": ("Live news on the TV", "The station you pick, and whoever sends its video and ads. For the headlines and the radio: NPR, WNYC, PBS, FOX 5, Gothamist and NJ Spotlight News",
-                 "Your IP address and that you're watching, like on their own site. Only while the news channel is on. It asks every station if it answers, not just yours.",
+                 "Your IP address and that you're watching, like on their own site. Only while the news channel is on. It asks the ones from New York if they answer too, not just yours.",
                  "tv_live", False),
     "nws": ("Weather warnings that interrupt the TV", "The National Weather Service (US)", "Roughly where your town is, once after you open the app, to know which county that is. Then that "
             "county, every 2 minutes while the TV is on.", "tv_break_weather", False),
