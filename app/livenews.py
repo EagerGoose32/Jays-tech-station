@@ -99,9 +99,9 @@ def radio():
 
 
 # ------------------------------------------------------------------ is anybody there
-def _get(url, most):
+def _get(url, most, service=SERVICE):
     """(the start of what's there, where it really was)"""
-    with privacy.urlopen(urllib.request.Request(url, headers=HEADERS), SERVICE, timeout=ANSWER) as r:
+    with privacy.urlopen(urllib.request.Request(url, headers=HEADERS), service, timeout=ANSWER) as r:
         return r.read(most), r.geturl()
 
 

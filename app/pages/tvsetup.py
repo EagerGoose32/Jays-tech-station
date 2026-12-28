@@ -10,13 +10,14 @@ import mpvlib
 import privacy
 import subhunt
 import sysutil as su
+import tube
 import tunes
 import tv
 import tvlook
 import tvmine
 import ui
 import weather
-from pages import tvchannel, tvinside, tvrain, tvwhen, weatherbox
+from pages import tvbreak, tvchannel, tvinside, tvrain, tvwhen, weatherbox
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
@@ -426,7 +427,45 @@ class TvSetup:
             self.said.set_no_show_all(True)
             self.live.add(self.said)
         self.live.add(ui.setting_row("ABC 7 New York", ui.button("Watch in your browser", self._abc), "Free too, around the clock, but it only plays in their own player."))
+        if livenews.on():
+            self._breaks()
         self.live.show_all()
+
+    def _breaks(self):
+        """We interrupt this program."""
+        page = self.page
+        self.live.add(ui.vbox(ui.label("We interrupt this program", "b"), ui.label("When something big happens, your show stops, counts down from 10 and goes to the live news. ○ stays with your show, "
+                                                                                   "and later it brings you back to the second it stopped.", "dim", "small", wrap=True), gap=2))
+        self.checks = {}
+        for kind, title, about in (("weather", "Weather warnings", "From the National Weather Service, for within a few miles of your town. Tornadoes, flash floods and the like cut to the news, slower "
+                                    "ones like river floods are a note. Each kind once a day, and at night only the worst cut in. Don't count on it for your safety: keep the alerts on your phone on."),
+                                   ("news", "Big stories", "What at least 4 national newsrooms have at the same time, or 2 from around New York if it's serious. No more than 2 a day.")):
+            self.live.add(ui.setting_row(title, ui.combo(list(tvbreak.HOW.items()), tvbreak.how(kind), lambda k, kind=kind: self._want_break(kind, k)), about))
+            self.checks[kind] = ui.label("", "dim", "small", wrap=True)
+            self.checks[kind].set_no_show_all(True)
+            self.live.add(self.checks[kind])
+        self._checked()
+        tries = ui.button("Try it", self._try_break)
+        tries.set_sensitive(page.on)
+        self.live.add(ui.setting_row("See what it's like", tries, "It really goes to the news and back." + " Switch the TV on first." * (not page.on)))
+
+    def _checked(self):
+        """When it last looked, or why it can't. Never "nothing's wrong": it can't know that."""
+        for kind, w in self.checks.items():
+            ok, at, what = self.page.brk.checked.get(kind, (None, 0, ""))
+            w.set_text("" if ok is None else f"Last checked at {tube.clock(at, weather.fahrenheit())}" + (f", for {what}." if what else ".") if ok else what)
+            w.set_visible(ok is not None and tvbreak.how(kind) != "off")
+
+    def _want_break(self, kind, k):
+        tvbreak.want(kind, k)
+        self.page.brk.next[kind] = 0
+        self._checked()
+
+    def _try_break(self):
+        """On the TV itself, so this window goes."""
+        self.d.response(Gtk.ResponseType.CANCEL)
+        page = self.page
+        GLib.timeout_add(700, lambda: (page.on and page.player and page.brk.sample(), False)[1])
 
     def _live_on(self, on):
         su.conf_set("tv_live", on)

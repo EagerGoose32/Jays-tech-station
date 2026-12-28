@@ -37,6 +37,10 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
     "livenews": ("Live news on the TV", "The station you pick, and whoever sends its video and ads. For the headlines and the radio: NPR, WNYC, PBS, FOX 5, Gothamist and NJ Spotlight News",
                  "Your IP address and that you're watching, like on their own site. Only while the news channel is on. It asks every station if it answers, not just yours.",
                  "tv_live", False),
+    "nws": ("Weather warnings that interrupt the TV", "The National Weather Service (US)", "Roughly where your town is, once after you open the app, to know which county that is. Then that "
+            "county, every 2 minutes while the TV is on.", "tv_break_weather", False),
+    "bignews": ("Big stories that interrupt the TV", "NPR, PBS, CBS, ABC, NBC, BBC, FOX 5, Gothamist and NJ Spotlight News", "Nothing about you: their headlines, the same question for "
+                "everyone, every 10 minutes while the TV is on. Whether a story is big is worked out on this PC.", "tv_break_news", False),
     "library": ("New movies and shows for Kodi", "The site your Kodi library uses, like TMDB or TVmaze",
                 "The names of new videos on your drive, so Kodi can get their description and poster. Kodi asks, not Tech Station: what's counted here is that "
                 "it was sent looking.", "lib_fresh", True),

@@ -18,7 +18,7 @@ import ui
 import weather
 import tvlook
 import volume
-from pages import tvlight, tvlive, tvmenu, tvrain, tvsetup, tvweather
+from pages import tvbreak, tvlight, tvlive, tvmenu, tvrain, tvsetup, tvweather
 from pages.watchbox import quiet_music
 
 HISS = "anoisesrc=color=white:amplitude=0.065:r=48000,highpass=f=120,aemphasis=type=75fm:mode=reproduction,lowpass=f=12000"
@@ -170,6 +170,7 @@ class TvPage(ui.Page):
         self.work = queue.Queue()
         self._worker = None
         self.weather, self.live, self.rain = tvweather.Show(self), tvlive.Live(self), tvrain.Rain(self)
+        self.brk = tvbreak.Break(self)
         self._watch_marks()
 
     # ------------------------------------------------------------ coming and going
@@ -326,6 +327,9 @@ class TvPage(ui.Page):
     def switch_off(self, quick=False):
         if not self.on:
             return
+        if self.brk.away:  # (the next time you're on your own channel)
+            self.n = self.brk.back["n"]
+        self.brk.forget()
         self.on, self.guide, self.menu, self.until, self._playing, self._ask, self._late = False, None, None, {}, 0, self._ask + 1, 0
         for src in (self._flip, self._held, self._resting):
             if src:
@@ -556,6 +560,13 @@ class TvPage(ui.Page):
         self._flip = GLib.timeout_add(int(tv.FLIP * 1000), self._find)
         self._late = time.monotonic() + WAIT
 
+    def _hop_off(self):
+        """You know what comes on, so nothing has to be looked up for this channel."""
+        if self._flip:
+            GLib.source_remove(self._flip)
+            self._flip = 0
+        self._ask += 1
+
     def _find(self):
         over = self._over
         self._flip, self.shifted = 0, over is not None and over > time.time() + SOON + 1  # (a few seconds early is live)
@@ -687,6 +698,9 @@ class TvPage(ui.Page):
         self.weather.second()
         self.live.second()
         self.rain.second()
+        self.brk.second()
+        if not self.on:
+            return True
         self._line_soon(now)
         if now - self._looked > WHERE and su.conf_get("tv_lips", {}):
             self.look_where()
@@ -739,6 +753,9 @@ class TvPage(ui.Page):
             return True
         if self.guide:
             return self._in_guide(key, held)
+        if self.brk.press(key, held):
+            self._redraw()
+            return True
         if self.offer and self.until.get("offer", 0) > now and key in ("open", "back"):
             m, self.offer = self.offer, None
             self.until.pop("offer")
@@ -945,7 +962,7 @@ class TvPage(ui.Page):
         """Does something start that you wanted to be reminded of? Also with the TV off, or the window closed."""
         now = time.time()
         due = [m for m in self.marks if m["at"] - SOON <= now]
-        if due and not (self.on and (self.guide or self.menu or self.offer)):  # (those are over it. It comes after)
+        if due and not (self.on and (self.guide or self.menu or self.offer or self.brk.on)):  # (those are over it. It comes after)
             m = due[0]
             self.marks.remove(m)
             su.conf_set("tv_reminders", self.marks)
@@ -1518,6 +1535,10 @@ class TvPage(ui.Page):
             later = bool(cell and cell[0] > time.time())
             does = f"{yes} Play it now     {west} Remind me" if later else f"{yes} Watch"
             return f"{does}     ▲ ▼ Channel     ◀ ▶ Earlier, later     L1 R1 Page     {no} Close"
+        if self.brk.on:
+            return f"{no} OK" if self.live.here else f"{yes} {'Go to the news now' if self.brk.card['cut'] else 'Go to the news'}     {no} Stay with your show"
+        if self.brk.away and not self.offer:
+            return f"{no} Back to your show     {north} Guide     {west} Menu     ▲ ▼ Channel     ◀ ▶ Volume     L1 R1 {'Headline' if self.mode == 'read' else 'Another station'}"
         if self.offer and "offer" in self.until:
             return f"{yes} Go there     {no} No thanks"
         if self.mode == "weather":
@@ -1578,7 +1599,7 @@ class TvPage(ui.Page):
                 "space": "open", "Escape": "back", "Tab": "last", "i": "info", "I": "info"}.get(name)
         if name in ("r", "R"):
             return self.remote("remind" if self.guide else "over") if self.on else False
-        if what == "open" and self.on and not (self.guide or self.menu or self.offer and "offer" in self.until):
+        if what == "open" and self.on and not (self.guide or self.menu or self.brk.on or self.offer and "offer" in self.until):
             what = "guide"  # (Enter. Space is pause)
         return bool(what) and self.remote("open" if what == "guide" and not self.on else what)
 
@@ -1611,7 +1632,7 @@ class TvPage(ui.Page):
             return True
         what = self._form().key_at(ev.x, ev.y)
         press = ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 1
-        there = what == "tube" and self.on and bool(self.guide or self.menu or self.offer and "offer" in self.until)
+        there = what == "tube" and self.on and bool(self.guide or self.menu or self.brk.labelled or self.offer and "offer" in self.until)
         if press:
             asked = self.on and what != "power" and self._still_here()
             self._presses = [self._presses[1], there or asked]
@@ -2007,10 +2028,15 @@ class TvPage(ui.Page):
                 tube.banner(cr, self.n, name, station, about, "LIVE", "", self.w)
             elif "volume" in self.until or self.mute and "controls" not in self.until:
                 tube.volume(cr, self.level, self.mute, self.w)
+            if not self.menu:
+                ours = self.brk.draw(cr, self.w)
+                self._spots = ours or self._spots
             if self.menu:
                 title, about, when = self._about(*self._middle()) if self.now else ("", "", "")
                 when = self._times(when) if self.now else ""
                 self._spots = self.menu.draw(cr, title or ("Your weather" if self.mode == "weather" else self.live.name if self.live.here else f"Channel {self.n}"), " · ".join(x for x in (about, when) if x), self.w)
+            elif self.brk.on:
+                pass
             elif self.offer and "offer" in self.until:
                 yes, no = self._labels()[:2]
                 m = self.offer
