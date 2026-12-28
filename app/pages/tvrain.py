@@ -119,7 +119,7 @@ class Rain:
     def _room(self):
         """Is there nothing else you're looking at? It can wait."""
         p, now = self.page, time.monotonic()
-        return (p.on and p.visible and p.mode in ("video", "live", "weather") and not (p.guide or p.menu or p.offer or p.paused or p._wound or p._flip or p._anim)
+        return (p.on and p.visible and p.mode in ("video", "live", "read", "weather") and not (p.guide or p.menu or p.offer or p.paused or p._wound or p._flip or p._anim)
                 and p._soft == 1.0 and not any(p.until.get(k, 0) > now for k in BUSY))
 
     # ------------------------------------------------------------ on the screen
