@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.66.0
+- **See what your last 3 updates changed**, in **Settings → Updates**. The newest is open, and the two before it fold out. They come from your own PC, so it works without internet and asks GitHub nothing
+- What's new in a version you don't have yet shows its bold words as bold there, and no longer has stars around them
+
 ## 3.65.0
 - **Kodi's library keeps itself up to date.** Put something new on your drive, rename it, delete it, or change a description (.nfo), and about half a minute after the drive goes quiet Kodi knows. Home, Media and the TV guide follow. A drive you plug in gets looked at too. You don't see any of it: a Kodi without a window or sound does the work, and closes again. If you start a movie meanwhile, it gets out of the way
 - **What it's about.** Descriptions from Kodi's library: next to the heading on Home and Media for the poster you're on, in a show for each episode, and in the TV guide for what you're looking at there

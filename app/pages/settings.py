@@ -104,6 +104,7 @@ class SettingsPage(ui.Page):
                                     "Once a day, while Tech Station is running. It tells you, and never installs anything by "
                                     "itself. GitHub sees your IP address, like any website you open; nothing about you or this "
                                     "PC is sent."), False, False, 0)
+        self._past_updates(x)
         b.pack_start(c, False, False, 0)
 
         # ---- easier
@@ -537,12 +538,26 @@ class SettingsPage(ui.Page):
         else:
             text = f"You have version {techstation.VERSION}. Not checked for a newer one yet."
         self.upd_l.set_text(text)
-        notes = "\n".join(f"{v}\n" + "\n".join(f"  • {n}" for n in what) for v, what in new[:5])
+        notes = "\n".join(f"{v}\n{updates.markup(what)}" for v, what in new[:5])
         if not new and last and not problem:  # GitHub keeps handing out the old file for up to 5 minutes
             notes = "Just released something? GitHub can take about 5 minutes to show it, so check again in a bit."
-        self.upd_notes.set_text(notes)
+        self.upd_notes.set_markup(notes)
         self.upd_notes.set_visible(bool(notes))
         self.upd_go.set_visible(bool(new))
+
+    def _past_updates(self, x):
+        """What changed in the last 3 updates you got. The newest is open, the others fold out."""
+        import techstation
+        had = updates.past(techstation.VERSION)
+        if not had:
+            return
+        x.pack_start(ui.label("Your last updates" if len(had) > 1 else "Your last update", "b"), False, False, 0)
+        for n, (v, what) in enumerate(had):
+            fold = Gtk.Expander(label=f"{v} (you have this one)" if v == techstation.VERSION else v, expanded=n == 0)
+            notes = ui.label(updates.markup(what), "small", wrap=True, sel=True, markup=True)
+            notes.set_margin_top(4)
+            fold.add(notes)
+            x.pack_start(fold, False, False, 0)
 
     def check_now(self):
         self.upd_chk.set_sensitive(False)

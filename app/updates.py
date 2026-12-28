@@ -1,7 +1,9 @@
 """Is there a newer Tech Station on GitHub? Reads one small public text file (CHANGELOG.md) and compares its newest version
 with this one. Sends nothing about you or this PC. Only runs when you press Check now or switch on the daily check.
+What changed in the versions you already have comes from the copy of that file on this PC, so that needs no internet.
 
 No windows in here."""
+import html
 import os
 import re
 import shlex
@@ -15,6 +17,8 @@ import sysutil as su
 REPO = "https://github.com/EagerGoose32/Jays-tech-station"
 FEED = "https://raw.githubusercontent.com/EagerGoose32/Jays-tech-station/main/CHANGELOG.md"
 EVERY = 24 * 3600   # seconds between automatic checks
+HERE = os.path.dirname(os.path.abspath(__file__))
+OURS = (os.path.join(HERE, "CHANGELOG.md"), os.path.join(HERE, "..", "CHANGELOG.md"))   # installed, or run from its folder
 
 
 def number(v):
@@ -22,21 +26,41 @@ def number(v):
     return tuple(int(n) for n in re.findall(r"\d+", v)[:3])
 
 
-def parse(text):
-    """The changelog as [(version, [what changed, …])], in the file's order (newest first)."""
+def parse(text, most=300):
+    """The changelog as [(version, [what changed, …])], in the file's order (newest first). Notes are cut at `most` letters
+    (None: not at all)."""
     out = []
     for line in text.splitlines():
         head = re.match(r"##\s+v?(\d+\.\d+(?:\.\d+)?)\b", line)
         if head:
             out.append((head[1], []))
         elif out and line.startswith("- "):
-            out[-1][1].append(line[2:].strip()[:300])
+            out[-1][1].append(line[2:].strip()[:most])
     return out
 
 
 def newer(entries, mine):
     """Only the versions newer than yours, newest first."""
     return sorted((e for e in entries if number(e[0]) > number(mine)), key=lambda e: number(e[0]), reverse=True)
+
+
+def past(mine, n=3):
+    """The last n updates up to the version you have, newest first, in full. [] if the changelog isn't on this PC."""
+    for path in OURS:
+        try:
+            with open(path, encoding="utf-8") as f:
+                entries = parse(f.read(), None)
+        except (OSError, ValueError):
+            continue
+        had = [e for e in entries if number(e[0]) <= number(mine)]
+        return sorted(had, key=lambda e: number(e[0]), reverse=True)[:n]
+    return []
+
+
+def markup(notes):
+    """Notes as a list for a label: the changelog's **bold** is bold, and anything else shows as it was written."""
+    lines = (re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(n)).replace("**", "") for n in notes)
+    return "\n".join(f"  • {line}" for line in lines)
 
 
 def fetch():
