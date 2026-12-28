@@ -230,6 +230,18 @@ def read():
             "movies": sorted(movies, key=by_name), "extras": sorted(extras, key=by_name)}
 
 
+def people(top=6):
+    """{name: [(kind, id)]}: who plays the first few parts in your movies and shows, and who directed the movies."""
+    at, out = where(), {}
+    if at is None:
+        return out
+    with closing(_open(at[2])) as c:
+        for r in c.execute("SELECT a.name, l.media_type AS kind, l.media_id AS id FROM actor_link l JOIN actor a USING (actor_id) WHERE l.media_type IN ('movie', 'tvshow') AND l.cast_order < ? "
+                           "UNION SELECT a.name, l.media_type, l.media_id FROM director_link l JOIN actor a USING (actor_id) WHERE l.media_type = 'movie'", (top,)):
+            out.setdefault(r["name"], []).append(("show" if r["kind"] == "tvshow" else "movie", r["id"]))
+    return out
+
+
 def folders():
     """The folders Kodi looks for movies and shows in, as far as they're on this PC or on a drive plugged into it."""
     at = where()

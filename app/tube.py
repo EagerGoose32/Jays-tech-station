@@ -395,7 +395,7 @@ def _playing(cr, x, y, wide, on):
 
 def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None, on=None, more=None, kind=""):
     """The whole screen: channels down, half hours across. small(cr): draws the picture that's still on, w by 480. rows: [(number, name,
-    [(from, to, title, a movie?, a reminder?, new?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when)
+    [(from, to, title, a movie?, a reminder?, a word in a box in front of it, like NEW)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when)
     of that one. kind: what that channel has at that time of the day ("Sci-fi cartoons"). more: what it's about ("" if nobody knows), or None if there's nothing like that in your library. on: what's playing, see _playing(). keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
     edge, spots = SAFE if w == W else 14, []  # (a flat screen doesn't cut anything off)
     pic = 150 * w / H
@@ -461,7 +461,7 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
         cr.save()
         cr.rectangle(left, y, right - left, high)
         cr.clip()
-        for a, b, what, movie, marked, *new in some:
+        for a, b, what, movie, marked, *word in some:
             x0, x1 = (left + max(-6, (t - start) / HALF * col) for t in (a, b))
             on, live = here and a == cell, a <= now < b
             blue_ = (0.3, 0.13, 0.42) if movie else (0.08, 0.13, 0.42)
@@ -472,11 +472,13 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
             if marked and room > 26:
                 _bell(cr, seen + 13, y + high / 2, ink if on else YELLOW)
                 seen, room = seen + 17, room - 17
-            if any(new) and room > 60:
-                _box(cr, seen + 6, y + high / 2 - 7, 29, 14, ink if on else YELLOW)
+            word = next((w for w in word if w), "")
+            if word and room > 60:
                 font(cr, 10, SANS)
-                write(cr, seen + 8.5, y + high / 2 + 3.7, "NEW", YELLOW if on else (0.02, 0.02, 0.1), shadow=0)
-                seen, room = seen + 33, room - 33
+                wide = round(cr.text_extents(word).x_advance) + 5
+                _box(cr, seen + 6, y + high / 2 - 7, wide, 14, ink if on else YELLOW)
+                write(cr, seen + 8.5, y + high / 2 + 3.7, word, YELLOW if on else (0.02, 0.02, 0.1), shadow=0)
+                seen, room = seen + wide + 4, room - wide - 4
             size, lines = _name(cr, what, room, high)
             font(cr, size, SANS)
             for text, down in lines:

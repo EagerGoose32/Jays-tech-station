@@ -97,6 +97,11 @@ class Fake:
         self.did.append("closed")
 
 
+def tvset_tube():
+    import tube
+    return tube
+
+
 @unittest.skipUnless(T.SCREEN, "needs a screen")
 class Set(V.Home):
     def setUp(self):
@@ -130,6 +135,26 @@ class Set(V.Home):
         self.assertTrue(T.until(lambda: p._playing))
         p._heard("playing", p._playing)
         self.assertEqual(p.mode, "video")
+
+    def test_what_goes_with_today(self):
+        import tvtoday
+        p, asked = self.p, []
+        self.on()
+        p.app.look_at_today = lambda now=False: asked.append(now)
+        p.want_today("tv_news", True)
+        p.want_today("tv_holidays", False)
+        self.assertEqual((asked, self.store["tv_news"], self.store["tv_holidays"]), ([True], True, False))
+        p.remote("guide")
+        cell = p._cell()
+        with mock.patch.object(tvtoday, "picked", lambda _day: {(cell[2]["kind"], cell[2]["id"]): ("For Christmas", 20)}), mock.patch.object(tvset_tube(), "guide", return_value=[]) as drawn:
+            self.assertEqual(p._kind_of(p.n, cell), "For Christmas")
+            p.compose()
+            words = {c[5] for _n, _name, some in drawn.call_args[0][2] for c in some}
+            self.assertIn("TODAY", words)
+        p.compose()  # (and for real)
+        p.remote("back")
+        p.today_changed([(6, "The Sopranos · S6 E19", time.time() + 3600)], {})
+        self.assertTrue(p.words.startswith("TODAY ON 6 AT"))
 
     def test_on_and_off(self):
         p = self.p

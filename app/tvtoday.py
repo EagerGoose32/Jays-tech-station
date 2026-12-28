@@ -1,0 +1,407 @@
+"""What day it is, for the TV: holidays, and what's in the news, and which of your own shows and movies go with that. tv.py puts them on.
+
+The news is Wikipedia's: its page of each day, and what's on its front page. Everyone gets the same pages, so nobody hears what you have: the
+matching is done here. Off until you switch it on. No GTK in here."""
+import datetime as dt
+import json
+import os
+import random
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+import kodi
+import privacy
+import sysutil as su
+import tvmine
+
+URL = "https://en.wikipedia.org/w/index.php?action=raw&title="
+HEADERS = {"User-Agent": "JaysTechStation (+https://github.com/EagerGoose32/Jays-tech-station)"}
+EVERY = 2 * 3600                      # seconds between looks at the news
+AGAIN = 14                            # days before the same movie or episode is the one for something again
+RESTS = 7                             # days before the same subject in the news gets something on again
+ONCE = 45                             # and a person: they're on the front page for a week
+MOST = 2                              # so many a day because of the news
+KEEPS = 400                           # days it remembers what was on for what
+_lock = threading.RLock()
+
+
+# ------------------------------------------------------------------ the calendar
+def _nth(y, month, weekday, n):
+    """The nth Monday (0) of that month. n -1: the last one."""
+    if n < 0:
+        last = dt.date(y + month // 12, month % 12 + 1, 1) - dt.timedelta(days=1)
+        return last - dt.timedelta(days=(last.weekday() - weekday) % 7)
+    first = dt.date(y, month, 1)
+    return first + dt.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def easter(y):
+    a, b, c = y % 19, y // 100, y % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    n = h + k - 7 * ((a + 11 * h + 22 * k) // 451) + 114
+    return dt.date(y, n // 31, n % 31 + 1)
+
+
+# (its name, when(year) = the day itself, days before and after it that count too, words in a title or description, titles that go with it anyway, a day for grown-ups?)
+# A title is a movie, a whole show, or "Show: Episode". What you don't have doesn't matter.
+HOLIDAYS = (
+    ("New Year", lambda y: dt.date(y, 1, 1), 1, 0, r"new year'?s (eve|day|party)|happy new year",
+     ("The Twilight Zone", "When Harry Met Sally...", "Strange Days", "200 Cigarettes", "New Year's Eve", "The Hudsucker Proxy", "Ghostbusters II"), False),
+    ("Martin Luther King Day", lambda y: _nth(y, 1, 0, 3), 0, 0, r"martin luther king\w*|civil rights", ("Selma", "Malcolm X", "The Boondocks: Return of the King"), False),
+    ("Groundhog Day", lambda y: dt.date(y, 2, 2), 0, 0, r"groundhog day|time loop|same day over and over", ("Groundhog Day", "Edge of Tomorrow", "Palm Springs", "Happy Death Day"), False),
+    ("Super Bowl Sunday", lambda y: _nth(y, 2, 6, 2), 0, 0, r"super bowl|football (team|game|coach|star|player)s?", ("Any Given Sunday", "The Longest Yard", "The Waterboy", "Friday Night Lights"), False),
+    ("Valentine's Day", lambda y: dt.date(y, 2, 14), 1, 0, r"valentine'?s day", ("My Bloody Valentine", "True Romance", "Eternal Sunshine of the Spotless Mind"), False),
+    ("St. Patrick's Day", lambda y: dt.date(y, 3, 17), 0, 0, r"(st\.?|saint) patrick\S*|leprechaun\w*", ("Leprechaun", "The Boondock Saints", "The Departed", "Gangs of New York"), False),
+    ("April Fools' Day", lambda y: dt.date(y, 4, 1), 0, 0, r"april fool\S*|prank\w*|practical jokes?", ("April Fool's Day",), False),
+    ("Easter", easter, 1, 0, r"easter(?! egg)", ("Life of Brian", "Monty Python's Life of Brian", "The Passion of the Christ", "Ben-Hur"), False),
+    ("4/20", lambda y: dt.date(y, 4, 20), 0, 0, r"marijuana|weed|cannabis|stoners?|pot-?smok\w*|potheads?|bong|gets? stoned|4/20",
+     ("Half Baked", "Friday", "Up in Smoke", "Pineapple Express", "Harold & Kumar Go to White Castle", "The Big Lebowski", "Dazed and Confused", "How High", "Super Troopers", "Grandma's Boy"), True),
+    ("Earth Day", lambda y: dt.date(y, 4, 22), 0, 0, r"earth day|pollution|environmental\w*|global warming|climate change", ("Soylent Green", "WALL·E", "Food, Inc."), False),
+    ("Mother's Day", lambda y: _nth(y, 5, 6, 2), 0, 0, r"mother'?s day", ("Psycho", "Serial Mom", "Throw Momma from the Train"), False),
+    ("Memorial Day", lambda y: _nth(y, 5, 0, -1), 0, 0, r"memorial day", ("Saving Private Ryan", "Platoon", "Full Metal Jacket", "Band of Brothers", "The Thin Red Line"), False),
+    ("Father's Day", lambda y: _nth(y, 6, 6, 3), 0, 0, r"father'?s day", ("The Godfather", "Finding Nemo"), False),
+    ("the 4th of July", lambda y: dt.date(y, 7, 4), 1, 0, r"(4th|fourth) of july|independence day|july (4|fourth)\w*", ("Independence Day", "Born on the Fourth of July", "Jaws", "Team America: World Police"), False),
+    ("Labor Day", lambda y: _nth(y, 9, 0, 1), 0, 0, r"labor day|on strike|labor union", ("Office Space", "Clerks", "Severance"), False),
+    ("Talk Like a Pirate Day", lambda y: dt.date(y, 9, 19), 0, 0, r"pirates?", (), False),
+    ("Columbus Day", lambda y: _nth(y, 10, 0, 2), 0, 0, r"columbus day", ("The Sopranos: Christopher",), False),
+    ("Halloween", lambda y: dt.date(y, 10, 31), 8, 0, r"halloween|hallowe'en|trick[ -]or[ -]treat\w*|jack-o'-?lanterns?", ("Halloween", "Halloween II", "Hocus Pocus", "Trick 'r Treat", "The Cabin in the Woods", "Shaun of the Dead"), False),
+    ("Veterans Day", lambda y: dt.date(y, 11, 11), 0, 0, r"veterans day|war (veteran|hero)s?|vietnam vets?", ("Generation Kill", "Jarhead", "Platoon", "Full Metal Jacket", "Gran Torino", "First Blood"), False),
+    ("Thanksgiving", lambda y: _nth(y, 11, 3, 4), 3, 0, r"thanksgiving", ("Planes, Trains and Automobiles", "Squidbillies: Thanks-taking"), False),
+    ("Black Friday", lambda y: _nth(y, 11, 3, 4) + dt.timedelta(days=1), 0, 0, r"black friday|shopping mall|consumerism", ("Dawn of the Dead", "Mallrats"), False),
+    ("Festivus", lambda y: dt.date(y, 12, 23), 0, 0, r"festivus", ("Seinfeld: The Strike",), False),
+    ("Christmas", lambda y: dt.date(y, 12, 25), 13, 1, r"christmas|x-?mas|santa(?! (monica|barbara|fe|cruz|ana|clara|maria|rosa))|yuletide|kris kringle",
+     ("Die Hard", "Die Hard 2", "Home Alone", "Home Alone 2: Lost in New York", "Gremlins", "Elf", "Bad Santa", "Krampus", "It's a Wonderful Life", "A Christmas Story", "Trading Places",
+      "Lethal Weapon", "Eyes Wide Shut", "The Sopranos: ...To Save Us All From Satan's Power", "The Twilight Zone: The Night of the Meek"), False),
+)
+# (they follow the Jewish calendar: the first evening)
+HANUKKAH = {2026: (12, 4), 2027: (12, 24), 2028: (12, 12), 2029: (12, 1), 2030: (12, 20), 2031: (12, 9), 2032: (11, 27), 2033: (12, 16), 2034: (12, 6), 2035: (12, 25)}
+
+
+def holidays(day):
+    """[(its name, is it the day itself?, words, titles, for grown-ups?)] of that day. The day itself goes first."""
+    out = []
+    for name, when, before, after, words, titles, grown in HOLIDAYS:
+        for y in (day.year, day.year + 1):
+            off = (day - when(y)).days
+            if -before <= off <= after:
+                out.append((name, off == 0 or name == "New Year", words, titles, grown))
+    if day.weekday() == 4 and day.day == 13:
+        out.append(("Friday the 13th", True, r"friday the 13th|bad luck|jinx\w*|curse[ds]?", ("Friday the 13th", "Final Destination", "Final Destination 2", "Final Destination 5", "Freaky Friday"), False))
+    if day.year in HANUKKAH and 0 <= (day - dt.date(day.year, *HANUKKAH[day.year])).days < 8:
+        out.append(("Hanukkah", (day - dt.date(day.year, *HANUKKAH[day.year])).days == 0, r"han+uk+ah|chanukah|menorah|dreidel", ("The Hebrew Hammer", "Eight Crazy Nights", "Uncut Gems"), False))
+    return sorted(out, key=lambda h: not h[1])
+
+
+# ------------------------------------------------------------------ the news
+class Story:
+    """One line of it. up: the headings it's under ("2026 Iran war"). links: the articles it links to."""
+
+    def __init__(self, day, part, text, links=(), up=()):
+        self.day, self.part, self.text, self.links, self.up = day, part, text, list(links), list(up)
+
+
+def _bare(wiki):
+    """(the words, the articles it links to) of a line of Wikipedia's own writing."""
+    links = []
+
+    def link(m):
+        to, _, shown = m[1].partition("|")
+        links.append(re.sub(r" \([^)]*\)$", "", to.split("#")[0].strip()))
+        return shown or to
+    text = re.sub(r"<!--.*?-->|<ref.*?</ref>|</?\w[^>]*>", "", wiki)
+    text = re.sub(r"\[https?://\S+(\s[^\]]*)?\]", "", text)
+    text = re.sub(r"\[\[([^\[\]]+)\]\]", link, text)
+    for _ in range(3):
+        text = re.sub(r"\{\{[^{}|]*\|?([^{}|]*)[^{}]*\}\}", r"\1", text)
+    return " ".join(text.replace("&nbsp;", " ").replace("'''", "").replace("''", "").split()), links
+
+
+def stories(wiki, day):
+    """[Story] of a page. Only the ends of its lists: the rest is headings."""
+    lines, part, up, out = re.sub(r"<!--.*?-->", "", wiki, flags=re.S).split("\n"), "", {}, []
+    deep = [len(re.match(r"\**", x)[0]) for x in lines]
+    for i, line in enumerate(lines):
+        if not deep[i]:
+            if m := re.fullmatch(r"\s*'''(.+?)'''\s*", line):
+                part, up = m[1], {}
+            elif line.startswith("|"):  # (the front page: |recentdeaths =)
+                part, up = line.strip("|= "), {}
+            continue
+        text, links = _bare(line.lstrip("* "))
+        up = {**{d: t for d, t in up.items() if d < deep[i]}, deep[i]: text}
+        if not (i + 1 < len(lines) and deep[i + 1] > deep[i]) and text:
+            out.append(Story(day, part, text, links, [t for d, t in sorted(up.items()) if d < deep[i]]))
+    return out
+
+
+FRONT = "front page"
+
+
+def fetch(now=None):
+    """The news of today and yesterday, and the front page. Raises OSError if it can't, or may not."""
+    today, out = dt.datetime.fromtimestamp(time.time() if now is None else now, dt.timezone.utc).date(), []
+    for d in (today, today - dt.timedelta(days=1)):
+        out += stories(_get(f"Portal:Current events/{d.year} {d:%B} {d.day}"), d)
+    front = stories(_get("Template:In the news"), today)
+    for s in front:
+        s.part = FRONT
+    return out + front
+
+
+def _get(page):
+    with privacy.urlopen(urllib.request.Request(URL + urllib.parse.quote(page.replace(" ", "_")), headers=HEADERS), "news") as r:
+        return r.read(2_000_000).decode("utf-8", "replace")
+
+
+GRIM = re.compile(r"\b(kill(s|ed|ing)?|dead|deaths?|die[sd]?|dying|injur\w+|wounded|murder\w*|massacre\w*|shooting|stabb\w+|bomb\w*|attack\w*|crash\w*|rape\w*|abus\w+|suicide|execut(es|ed|ions?)|victims?|missing)\b", re.I)
+SAD = ("Disasters and accidents", "Law and crime", "Armed conflicts and attacks")
+
+# Americans on the ground in Iran. Not plans, threats, or ships on their way there, and airstrikes aren't on the ground.
+_US = r"(U\.?S\.?|United States|American)('s)?"
+_UNIT = rf"({_US}( [\w-]+){{0,3}} (troops|soldiers|(ground|special|special operations) forces|marines|paratroopers|commandos|rangers|special operators|infantry)|(U\.?S\.? )?(marines|navy seals|seal team \w+|delta force|green berets|army rangers|(82nd|101st) airborne)|(troops|soldiers|marines) from the {_US})"
+_DOES = r"(land(s|ed|ing)?|raid(s|ed|ing)?|storm(s|ed|ing)?|seiz(e|es|ed|ing)|captur(e|es|ed|ing)|enter(s|ed|ing)?|cross(es|ed|ing)?|invad(e|es|ed|ing)|secur(e|es|ed|ing)|recover(s|ed|ing)?|rescu(e|es|ed|ing)|clash(es|ed|ing)?|fight(s|ing)?|fought|kill(s|ed)?|wound(s|ed)?|withdr(aw|aws|ew|awing)|advanc(e|es|ed|ing)|parachut\w+|launch(es|ed)?|carr(y|ies|ied) out|conduct(s|ed)?|are on the ground|occup(y|ies|ied)|take control|took control|deployed (in|inside|into|to|on))"
+_THERE = r"((in|into|inside|on|onto|near|within|across|at|enter\w*|invad\w*|raid\w*|storm\w*|seiz\w*|captur\w*|occup\w*)( the| southern| northern| western| eastern| central| mainland| an?)*( [\w'’-]+){0,3} (Iran(?!ian| war| conflict)|Iranian (soil|territory|mainland|coast|island|islands|city|port|nuclear)|Kharg|Qeshm|Abu Musa|Larak|Hormuz Island|Greater Tunb|Lesser Tunb|Bandar Abbas|Chabahar|Bushehr|Isfahan|Natanz|Fordow|Tehran|Abadan|Khorramshahr|Khuzestan))"
+_AIR = r"\b(air ?strikes?|strikes?|struck|missiles?|drones?|bombs?|bombing|sorties)\b"
+_FEET = r"\b(land(s|ed)?|raid\w*|storm(s|ed|ing)?|seiz(e|es|ed|ing)|enter(s|ed|ing)?|invad\w+|invasion|ground (troops|forces|operations?|offensive|assault)|special forces|commandos|paratroopers|on the ground)\b"
+_MAYBE = r"\b(could|may|might|would|will|plan(s|ned|ning)?|considers?|considering|weigh(s|ing)|threat\w*|warn(s|ed|ing)?|rul(es|ed|ing) out|no (ground )?troops|if|prepar\w+|propos\w+|calls? for|urg(e|es|ed|ing)|den(y|ies|ied)|oppos\w+|against (a|any|sending)|demand\w*|options?|to (invade|send|deploy)|intelligence that)\b"
+
+
+def on_the_ground(s):
+    """Is this about American troops, doing something on the ground in Iran?"""
+    where = " / ".join(s.up)
+    if "Iran" not in s.text + where:
+        return False
+    for part in re.split(r"(?<!\bU\.S)(?<!\bNo)(?<=[.;])\s+(?=[A-Z])", s.text):
+        if re.search(_MAYBE, part, re.I) or re.search(_AIR, part, re.I) and not re.search(_FEET, part, re.I):
+            continue
+        there = re.search(_THERE, part) or re.search(r"(operation|raid|invasion|landing|battle|offensive|incursion|assault)s?( \w+)? (in|on|of) (Iran\b|Kharg|Qeshm)", where, re.I)
+        if there and (re.search(rf"\b{_UNIT}\b.*\b{_DOES}\b|\b{_DOES}\b.*\b{_UNIT}\b", part, re.I) or
+                      re.search(rf"\b{_US} .*\b(ground (invasion|offensive|assault|operations?|raid|incursion)|amphibious (assault|landing)|boots on the ground)\b", part, re.I)):
+            return True
+    return False
+
+
+# The exact right thing for exactly that news: (its name, is it that?, the show, season, episode, the episode's title, when)
+MOMENTS = (
+    ("Iran", on_the_ground, "The Sopranos", 6, 19, "The Second Coming", 21),  # A.J. saw it coming
+)
+
+# Other news there's something for: (its name, words in the news, words in a title or description, titles that go with it, is it fine if people died? Only where all of it is serious)
+TOPICS = (
+    ("space", r"NASA|astronauts?|SpaceX|space station|lunar (mission|lander|orbit)|crewed mission|Mars rover", r"astronauts?|outer space|space (ship|shuttle|station|travel)|to the moon|NASA", ("Apollo 13", "The Martian", "Interstellar", "Gravity"), False),
+    ("aliens", r"UFOs?|extraterrestrial\w*|unidentified anomalous", r"UFOs?|aliens?|flying saucers?|extraterrestrial", ("Paul", "The X-Files", "Independence Day", "Mars Attacks!"), False),
+    ("the election", r"(?=.*(U\.S\.|United States|American|Republican|Democrat))(?=.*(midterm|presidential|gubernatorial|Senate|House of Representatives)).*\b(elections?|elected|primary|ballot)\b", r"elections?|runs? for (mayor|office|president|congress|governor|city council|school board)|political campaign", ("Black Sheep", "Idiocracy", "Election"), False),
+    ("artificial intelligence", r"artificial intelligence|AI (model|chatbot|company)|chatbots?|humanoid robots?|OpenAI|Anthropic|NVIDIA", r"artificial intelligence|robots?|androids?", ("Black Mirror", "Ex Machina", "Her", "The Terminator"), False),
+    ("a strike", r"(workers|union|employees|nurses|teachers|drivers|writers|actors).*\b(on strike|walkout|strike action|general strike)\b", r"on strike|labor union|the union|hunger strike", ("SpongeBob SquarePants: Squid on Strike", "Office Space"), False),
+    ("weed", r"cannabis|marijuana", r"marijuana|cannabis|stoners?|pot-?smok\w*", ("Half Baked", "Up in Smoke", "Pineapple Express", "The Boondocks: Mr. Medicinal"), False),
+    ("the heat", r"heat ?wave|hottest (day|month|year|temperature)|record (heat|high temperature)", r"heat ?wave|hottest day|scorching|air condition\w+", ("Falling Down", "Do the Right Thing", "Friday"), False),
+    ("the snow", r"blizzard|snowstorm|nor'easter|record snow\w*", r"blizzard|snowstorm|snowed in|snow day", ("The Thing", "The Shining", "The Sopranos: Pine Barrens"), False),
+    ("baseball", r"World Series|Major League Baseball", r"baseball|world series|little league", ("Moneyball", "The Sandlot", "Major League"), False),
+    ("soccer", r"FIFA World Cup|World Cup final", r"soccer", ("Shaolin Soccer",), False),
+    ("the Olympics", r"(Summer|Winter) Olympics", r"olympics?", ("Cool Runnings",), False),
+    ("NASCAR", r"NASCAR|Daytona 500", r"NASCAR|stock car", ("Talladega Nights: The Ballad of Ricky Bobby",), False),
+    ("the pope", r"\bpope\b|papal", r"\bpope\b|vatican|catholics?", ("Conclave",), False),
+    ("the stock market", r"stock market|Dow Jones|S&P 500|Wall Street", r"stock market|wall street|stockbrokers?", ("The Big Short", "Wall Street", "The Wolf of Wall Street", "Trading Places"), False),
+    ("video games", r"video games?|Grand Theft Auto", r"video ?games?|arcade", (), False),
+    ("surveillance", r"surveillance|spyware|National Security Agency|facial recognition|data breach", r"surveillance|N\.?S\.?A\.?|wiretap\w*", ("Enemy of the State", "Black Mirror", "The Conversation"), False),
+    ("nuclear weapons", r"nuclear (weapons? test|test|warheads?|arsenal|missiles?|treaty)", r"nuclear (war|attack|bomb|weapon|holocaust)s?|atomic bomb", ("When the Wind Blows", "Dr. Strangelove", "Threads", "The Twilight Zone: Time Enough at Last"), True),
+    ("Iraq", r"(?=.*\bIraq\b)(?=.*(U\.S\.|United States|American))", r"iraq war|invasion of iraq|baghdad", ("Generation Kill", "Jarhead", "The Hurt Locker", "Green Zone"), True),
+    ("the cartels", r"(?=.*\bcartels?\b)(?=.*Mexic)", r"drug cartels?|mexican cartel", ("Sicario", "Sicario: Day of the Soldado", "Traffic"), True),
+)
+
+
+# ------------------------------------------------------------------ what you have that goes with it
+def _known_as(x, show):
+    k = tvmine.key
+    return {k(show["title"]), f"{k(show['title'])}: {k(x['title'])}"} if show else {k(x["title"])}
+
+
+def fitting(units, words, titles=(), grown=False, case=False):
+    """[(episode or movie, its show or None)] that go with it. The ones it's in the name of come first."""
+    rx, titles = re.compile(rf"(?<!\w)({words})(?!\w)", 0 if case else re.I), {tvmine.key(t) for t in titles}
+    sure, also = [], []
+    for x, show in units:
+        if grown and tvmine.who((show or x).get("rated")) == "Kids":
+            continue
+        if _known_as(x, show) & titles or rx.search(x["title"]):
+            sure.append((x, show))
+        elif rx.search(x["about"]):
+            also.append((x, show))
+    return sure + also
+
+
+def _id(x):
+    return f"{x['kind']}:{x['id']}"
+
+
+# ------------------------------------------------------------------ what it remembers
+def _file():
+    return os.path.join(su.HOME, ".cache/jays-tech-station/tv-today.json")
+
+
+_had = {}  # what's in it: {file: {"days": {day: {"holidays": True once they're picked, "on": {"movie:3": [why, hour]}}}, "used": {subject: day}, "aired": {"movie:3": day}}}
+
+
+def _state():
+    path = _file()
+    if path not in _had:
+        try:
+            with open(path) as f:
+                got = json.load(f)
+            _had[path] = {k: dict(got[k]) for k in ("days", "used", "aired")}
+        except (OSError, ValueError, KeyError, TypeError):
+            _had[path] = {"days": {}, "used": {}, "aired": {}}
+    return _had[path]
+
+
+def _save(day=None):
+    """day: the one it's about. It keeps the few around it."""
+    s, path = _state(), _file()
+    if day:
+        s["days"] = {d: s["days"][d] for d in sorted(sorted(s["days"], key=lambda d: abs(_ago(day, d)))[:4])}
+    old = (dt.date.today() - dt.timedelta(days=KEEPS)).isoformat()
+    for k in ("used", "aired"):
+        s[k] = {x: d for x, d in s[k].items() if d > old}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "w") as f:
+            json.dump(s, f)
+        os.replace(path + ".new", path)
+    except OSError as e:
+        print("tv, today:", e)
+
+
+def picked(day):
+    """{(kind, id): (why, the hour it should be on)} of that TV day ("2026-12-28")."""
+    with _lock:
+        return {(k.split(":")[0], int(k.split(":")[1])): tuple(v) for k, v in _state()["days"].get(day, {}).get("on", {}).items()}
+
+
+def swap(ids):
+    """Kodi gave some another number. ids: {(kind, id): (kind, new id)}"""
+    new = {f"{a}:{i}": f"{b}:{j}" for (a, i), (b, j) in ids.items()}
+    with _lock:
+        s = _state()
+        for d in s["days"].values():
+            d["on"] = {new.get(k, k): v for k, v in d.get("on", {}).items()}
+        s["aired"] = {new.get(k, k): v for k, v in s["aired"].items()}
+        _save()
+
+
+def _ago(day, then):
+    return (dt.date.fromisoformat(day) - dt.date.fromisoformat(then)).days if then else 10 ** 6
+
+
+def _choose(day, some, dice):
+    """One of them that wasn't it lately. The first ones, whose name says it, more often."""
+    aired, on = _state()["aired"], _state()["days"].get(day, {}).get("on", {})
+    some = [u for u in some if _id(u[0]) not in on and abs(_ago(day, aired.get(_id(u[0])))) >= AGAIN]
+    shows = {}                        # (a show with a hundred of them doesn't get a hundred chances)
+    for u in some:
+        shows.setdefault((u[1] or u[0])["title"], []).append(u)
+    return dice.choice(shows[dice.choice(sorted(shows))]) if shows else None
+
+
+def _put(day, u, why, hour):
+    s = _state()
+    s["days"].setdefault(day, {}).setdefault("on", {})[_id(u[0])] = [why, hour]
+    s["aired"][_id(u[0])] = day
+
+
+def pick_holidays(day, units):
+    """Chooses them for that TV day, once. On the day itself it's three, and one in the days before."""
+    if not su.conf_get("tv_holidays", True):
+        return
+    with _lock:
+        its = _state()["days"].setdefault(day, {})
+        if its.get("holidays"):
+            return
+        dice = random.Random(f"today|{day}")
+        for name, itself, words, titles, grown in holidays(dt.date.fromisoformat(day))[:2]:
+            some = fitting(units, words, titles, grown)
+            for hour in (20, 18, 22) if itself else (20,):
+                u = _choose(day, some, dice)
+                if u:
+                    _put(day, u, f"For {name}", hour)
+        its["holidays"] = True
+        _save(day)
+
+
+def pick_news(day, units, news, people):
+    """The same for the news. people: {name: [(kind, id)]}, who's in it or made it (kodi.people)."""
+    with _lock:
+        s, dice = _state(), random.Random(f"news|{day}")
+        its = s["days"].setdefault(day, {}).setdefault("on", {})
+        count = sum(why.startswith("In the news") for why, _hour in its.values())
+        for name, is_it, show, season, episode, title, hour in MOMENTS:
+            when = max((n.day.isoformat() for n in news if is_it(n)), default="")
+            key = f"moment:{name}"
+            if not when or when <= s["used"].get(key, ""):  # (each day of news, once)
+                continue
+            u = next(((x, sh) for x, sh in units if sh and tvmine.key(sh["title"]) == tvmine.key(show) and
+                      (tvmine.key(x["title"]) == tvmine.key(title) or (x["season"], x["episode"]) == (season, episode))), None)
+            if u:
+                _put(day, u, f"In the news: {name}", hour)
+                s["used"][key] = when
+                count += 1
+        by_id = {(x["kind"], x["id"]): (x, sh) for x, sh in units}
+        shows = {}
+        for x, sh in units:
+            if sh:
+                shows.setdefault(sh["id"], []).append((x, sh))
+        for n in news:
+            if n.part not in (FRONT, "Arts and culture"):
+                continue
+            for who in n.links:
+                if count >= MOST or who not in people or _ago(day, s["used"].get(f"person:{who}")) < ONCE:
+                    continue
+                u = _choose(day, [u for kind, i in people[who] for u in (shows.get(i, []) if kind == "show" else [by_id[kind, i]] if (kind, i) in by_id else [])], dice)
+                if u:
+                    _put(day, u, f"In the news: {who}", 20)
+                    s["used"][f"person:{who}"] = day
+                    count += 1
+        for name, said, words, titles, grim in TOPICS:
+            if count >= MOST:
+                break
+            if _ago(day, s["used"].get(f"topic:{name}")) < RESTS or not any(
+                    re.search(rf"(?<!\w)({said})(?!\w)", n.text) and (grim or not (GRIM.search(n.text) or n.part in SAD)) for n in news):
+                continue
+            u = _choose(day, fitting(units, words, titles, grown=True), dice)
+            if u:
+                _put(day, u, f"In the news: {name}", 19)
+                s["used"][f"topic:{name}"] = day
+                count += 1
+        _save(day)
+
+
+# ------------------------------------------------------------------ looking
+_looked = [0.0]
+
+
+def news_on():
+    return privacy.switched_on("news")
+
+
+def news(now=False):
+    """The news, if it's time to look again and you want that. Else None. now: also if it isn't time yet."""
+    if not news_on() or not now and _looked[0] and time.monotonic() - _looked[0] < EVERY:
+        return None
+    try:
+        got = fetch()
+    except (OSError, ValueError) as e:  # no internet, or not allowed right now: it tries again the next time
+        print("tv, news:", e)
+        return None
+    _looked[0] = time.monotonic()
+    return got
+
+
+def people():
+    try:
+        return kodi.people()
+    except Exception as e:  # noqa: BLE001 (Kodi is writing in it, or has another idea of what's in there)
+        print("tv, people:", e)
+        return {}

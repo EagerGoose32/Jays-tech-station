@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.69.0"
+VERSION = "3.70.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -1251,6 +1251,8 @@ class App(Gtk.Application):
             self._note_vitals()
             GLib.timeout_add_seconds(vitals.EVERY, self._note_vitals)
             GLib.timeout_add_seconds(15, self._keep_library)
+            GLib.timeout_add_seconds(25, lambda: (self.look_at_today(), False)[1])
+            GLib.timeout_add_seconds(1800, self.look_at_today)
         if first and (tray_mode or su.conf_get("tray", True)):
             self.tray = Tray(self)
             self.hold()
@@ -1337,6 +1339,26 @@ class App(Gtk.Application):
             self.keeper = fresh.Keeper(lambda *a: GLib.idle_add(changed, *a), lambda: WatchBox.playing)
             self.keeper.start()
         return False
+
+    def look_at_today(self, now=False):
+        """What goes with today gets on TV: holidays, and what's in the news if you want that. now: also if it looked at the news just before."""
+        import kodi
+        import tv
+        import tvtoday
+
+        def work():
+            lib = kodi.read()
+            return tv.today(lib, tvtoday.news(now)) if lib else ([], {})
+
+        def done(r):
+            if isinstance(r, Exception):
+                return print("tv, today:", r)
+            page = self.page("tv")
+            if page and r[0]:
+                page.today_changed(*r)
+        if not su.FAKE:
+            su.background(work, done)
+        return True
 
     def _memory_warning(self):
         """Before Linux starts closing things: say who's holding the memory while there's still time to save."""
