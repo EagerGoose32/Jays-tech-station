@@ -139,6 +139,7 @@ mkdir -p "$APP" "$BIN" "$(dirname "$MENU")" "$AUTO" "$PARKED"
 rm -rf "$APP"
 mkdir -p "$APP"
 cp -r "$HERE/app/." "$APP/"
+cp "$HERE/CHANGELOG.md" "$APP/" || true   # Settings → Updates shows the last few from it
 find "$APP" -name __pycache__ -prune -exec rm -rf {} +
 chmod 755 "$APP/techstation.py"
 ln -sf "$APP/techstation.py" "$BIN/tech-station"

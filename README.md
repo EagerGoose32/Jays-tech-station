@@ -260,7 +260,7 @@ You need: a PC running Linux Mint, Ubuntu or similar, and an internet connection
 4. That's it. **Jay's Tech Station** is now in your app menu, and its icon sits in the system tray.
 
 ### Update
-**Settings → Updates**: press **Check now**, or switch on **Check GitHub automatically** (once a day). When there's a new version it shows what changed, and **Update now** installs it. Your settings are kept.
+**Settings → Updates**: press **Check now**, or switch on **Check GitHub automatically** (once a day). When there's a new version it shows what changed, and **Update now** installs it. Your settings are kept. What your last 3 updates changed is there too, also without internet.
 
 Or in a terminal, from the folder you cloned:
 ```bash

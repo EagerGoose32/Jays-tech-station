@@ -218,6 +218,24 @@ class Versions(unittest.TestCase):
         self.assertEqual(up.newer(e, "3.9.0"), [("3.10.0", ["ten"]), ("3.9.1", ["nine", "more"])])  # 10 is more than 9
         self.assertEqual(up.newer(e, "4.0.0"), [])
 
+    def test_the_last_three_you_got(self):
+        with tempfile.TemporaryDirectory() as t:
+            long = "x" * 900
+            with open(t + "/CHANGELOG.md", "w") as f:
+                f.write(f"# hi\n## 3.11.0\n- not yet\n## 3.10.0\n- {long}\n## 3.9.1\n- b\n- c\n## 3.9.0\n- d\n## 3.8.0\n- e\n")
+            with mock.patch.object(up, "OURS", (t + "/nope", t + "/CHANGELOG.md")):
+                self.assertEqual(up.past("3.10.0"), [("3.10.0", [long]), ("3.9.1", ["b", "c"]), ("3.9.0", ["d"])])
+                self.assertEqual(up.past("3.8.0"), [("3.8.0", ["e"])])
+            with mock.patch.object(up, "OURS", (t + "/nope",)):
+                self.assertEqual(up.past("3.10.0"), [])
+        mine = re.search(r'^VERSION = "(.+)"', read("app", "techstation.py"), re.M)[1]
+        self.assertEqual([len(up.past(mine)), up.past(mine)[0][0]], [3, mine])  # the real one, from this folder
+        self.assertIn('cp "$HERE/CHANGELOG.md" "$APP/"', read("install.sh"))  # and once it's installed
+
+    def test_bold_and_odd_letters(self):
+        self.assertEqual(up.markup(["**Big** & <small> **too**", "cut **off"]),
+                         "  • <b>Big</b> &amp; &lt;small&gt; <b>too</b>\n  • cut off")
+
     def test_errors(self):
         self.assertIn("online", up.explain(urllib.error.URLError("no route")))
         self.assertIn("404", up.explain(urllib.error.HTTPError("u", 404, "x", {}, None)))
