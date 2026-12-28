@@ -304,13 +304,31 @@ class Set(V.Home):
         self.on()
         p.tune(14)
         self.plays()
-        was = p._rules()
+        was = tv.rules()
         self.assertFalse(p.rechannel(was))
         self.assertEqual(p.mode, "video")
         tvmine.save({"id": 14, "name": "Mine", "rules": [["genre", "is", "animation"]], "order": ""})
         p.rechannel(was)
         self.plays()
         self.assertIn(p.now[0][p.now[1]][3]["title"], ("Hill", "Toon"))
+
+    def test_other_things_on_it_while_you_watch(self):
+        """You took something else off: what you're watching goes on, and what's next is new. You took this off: something else starts."""
+        p, mpv = self.p, self.on()
+        self.plays()
+        files, title = len(mpv.files), p.now[0][p.now[1]][3]["title"]
+        other = ({"Hill", "Toon"} - {title}).pop()
+        was = tv.rules()
+        tv.change(4, "Cartoons", {"drop": [f"show:{other.lower()}"], "add": ["show:bench"]})
+        p.rechannel(was)
+        self.assertEqual((p.mode, len(mpv.files)), ("video", files))
+        row, i = tv.Tuner(p.lib, 4)._newest(*p.now)
+        self.assertEqual({r[3]["title"] for r in row[i:]} - {title, "Bench"}, set())
+        was = tv.rules()
+        tv.change(4, "Cartoons", {"fixed": True, "add": ["show:bench"]})
+        p.rechannel(was)
+        self.plays()
+        self.assertEqual(p.now[0][p.now[1]][3]["title"], "Bench")
 
     def test_flipping(self):
         p, mpv = self.p, self.on()
@@ -1394,7 +1412,7 @@ class Set(V.Home):
         self.assertEqual((order(), s.back.get_visible(), p.n, p.before), (first, False, 5, 4))
         for k in ("own", 5), ("own", 8), ("own", 9), ("show", "hill"):
             s.rows[k][1].set_active(False)
-        self.assertFalse(s.moving.get_visible())         # one channel: nothing to put in order
+        self.assertEqual([b.get_sensitive() for b in s.spots[4].parts[2:]], [False, False])  # one channel: nothing to put in order
 
     def test_the_controller_starts_at_the_top(self):
         import padnav

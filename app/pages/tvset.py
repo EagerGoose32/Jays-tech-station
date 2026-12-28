@@ -17,7 +17,6 @@ import tv
 import ui
 import weather
 import tvlook
-import tvmine
 import volume
 from pages import tvlight, tvmenu, tvsetup
 from pages.watchbox import quiet_music
@@ -1312,25 +1311,21 @@ class TvPage(ui.Page):
         """TV setup. What's on goes on behind it, so you hear what you change."""
         self.pressed, self.guide, self.menu = time.monotonic(), None, None
         self._redraw()
-        was = self._rules()
+        was = tv.rules()
         GLib.idle_add(lambda: (tvsetup.TvSetup(self.app.win, self).run(), self.rechannel(was), False)[-1])  # (it only returns once you close it)
 
-    @staticmethod
-    def _rules():
-        """{number: changes with its rules} of the channels you made."""
-        return {tv.place(ch["id"]): tvmine.print_of(ch) for ch in tvmine.made()}
-
     def rechannel(self, was=None):
-        """You're back from TV setup, maybe with other channels. was: _rules() from before."""
+        """You're back from TV setup, maybe with other channels. was: tv.rules() from before."""
         if not self.on or not self.lib:
             return
-        nums = [c["id"] for c in tv.guide(self.lib)]
-        if not nums:
+        all_ = {c["id"]: c for c in tv.guide(self.lib)}
+        ch = all_.get(self.n)
+        if not all_:
             self._nothing(NONE_ON)
-        elif self.n not in nums:
-            self.tune(nums[0])
-        elif self.mode == "blue" or was and self.n in was and was[self.n] != self._rules().get(self.n):  # (what's on may not belong there now)
-            self.tune(self.n)
+        elif not ch:
+            self.tune(next(iter(all_)))
+        elif self.mode == "blue" or was and not tv.same_rules(was, ch["ours"], ch["title"]) and not (self.now and self.now[0][self.now[1]][2]["file"] == ch["on"]["file"]):
+            self.tune(self.n)  # (what's on doesn't belong there now)
 
     def renumbered(self, now):
         """Channels moved. now: {number before: number now}. What you're watching goes on, under its new number."""

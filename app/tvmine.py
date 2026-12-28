@@ -1,5 +1,6 @@
 """TV channels you make yourself: a name, and rules about what's on it. "Genre is horror, year at most 1989, Mood is Chill." The first two are
-things Kodi knows, and Mood is one you made up: your own variables, and which shows and movies they're about. No GTK in here."""
+things Kodi knows, and Mood is one you made up: your own variables, and which shows and movies they're about.
+And what you changed about the channels that are there by themselves: see altered(). No GTK in here."""
 import json
 import re
 import time
@@ -203,6 +204,32 @@ def members(rules, shows, movies, now=None):
         return [], []
     some = [(s, [e for e in eps if fits(rules, e, s, all_, now)]) for s, eps in shows]
     return [(s, eps) for s, eps in some if eps], [m for m in movies if fits(rules, m, None, all_, now)]
+
+
+# ------------------------------------------------------------------ what you changed about the others
+def title_of(unit):
+    return unit if isinstance(unit, dict) else unit[0]
+
+
+def altered(some, ch, shows, movies):
+    """What's on a channel that's there by itself, with your changes. some: what would be on it. ch: {"add": [titles, see known_as()], "drop": [...],
+    "fixed": True if it's only what you ticked, so nothing new gets on by itself, "seasons": {title: [the ones that stay off]}}."""
+    want = (set() if ch.get("fixed") else {known_as(title_of(u)) for u in some}) | set(ch.get("add", ()))
+    want -= set(ch.get("drop", ()))
+    off = ch.get("seasons", {})
+    out = [(s, [e for e in eps if e["season"] not in off.get(known_as(s), ())]) for s, eps in shows if known_as(s) in want]
+    return [(s, eps) for s, eps in out if eps] + [m for m in movies if known_as(m) in want]
+
+
+def change_of(was, fits, on, off, fixed, lib):
+    """The change to keep, so altered() gives what you ticked. {}: none. was: the one from before. fits: the titles that would be on it by themselves.
+    on: those you ticked. off: {title: its seasons that stay off}. What isn't in your library now stays the way you had it."""
+    there = {known_as(t) for t in lib["shows"] + lib["movies"]}
+    gone = lambda some: {k for k in some if k not in there}  # noqa: E731
+    out = {"fixed": True, "add": sorted(on | gone(was.get("add", ())))} if fixed else \
+        {"add": sorted((on - fits) | gone(was.get("add", ()))), "drop": sorted((fits - on) | gone(was.get("drop", ())))}
+    out["seasons"] = {**{k: v for k, v in was.get("seasons", {}).items() if k not in there}, **{k: sorted(v) for k, v in off.items() if v and k in on}}
+    return {k: v for k, v in out.items() if v}
 
 
 # ------------------------------------------------------------------ the channels

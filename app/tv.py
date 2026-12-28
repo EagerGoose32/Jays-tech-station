@@ -99,10 +99,10 @@ def _networks(shows):
 def picks():
     """What you chose in TV setup. made: the channels you made yourself (tvmine.py). off: numbers of our own channels, and shows that don't get one by themselves. nets, shows: the ones you added.
     numbers: {"net:hbo": 20}, also of what's off again, so it comes back where it was. places: {"13": 5}, the ones you moved. They only trade places
-    with each other, so two are never on the same number, also when one is off for a while."""
+    with each other, so two are never on the same number, also when one is off for a while. changed: {which(): what you put on it or took off it}."""
     mine = su.conf_get("tv_channels") or {}
     return {"made": mine.get("made", []), "off": mine.get("off", []), "nets": mine.get("nets", []), "shows": mine.get("shows", []), "numbers": mine.get("numbers", {}),
-            "places": mine.get("places", {})}
+            "places": mine.get("places", {}), "changed": mine.get("changed", {})}
 
 
 def place(n, mine=None):
@@ -128,10 +128,13 @@ def _own(shows, lib):
     return out, [(11 + i, x[0]["title"], [x]) for i, x in enumerate(sorted(big, key=lambda x: x[0]["id"])) if not (out and out[0][2] == [x])]
 
 
-def channels(lib):
-    """[(our number, name, shows or movies)]. A number never means something else on another day (the one you see is place()). A show is on one of the first ones only.
-    Dramas have their own one, so you only land halfway in those if you go there. And they're on what you add yourself."""
-    mine, shows = picks(), _playable(lib)
+def which(n, name):
+    """What a channel that's there by itself is called in "changed". Not by its number if that can become another one's. "" for those you made."""
+    return "" if n in tvmine.NUMBERS else str(n) if n < 10 else ("net:" if n in NET else "show:") + key(name)
+
+
+def _by_themselves(lib, mine, shows):
+    """The channels you didn't make, the way they'd be if you hadn't changed what's on them."""
     own, big = _own(shows, lib)
     out = [c for c in own if c[0] not in mine["off"]] + [c for c in big if key(c[1]) not in mine["off"] and key(c[1]) not in mine["shows"]]
     nets, by_name = _networks(shows), {}
@@ -139,7 +142,23 @@ def channels(lib):
         by_name.setdefault(key(x[0]["title"]), (x[0]["title"], []))[1].append(x)
     for kind, some, there in (("net", mine["nets"], nets), ("show", mine["shows"], by_name)):
         out += [(mine["numbers"][f"{kind}:{k}"], *there[k]) for k in some if k in there and f"{kind}:{k}" in mine["numbers"]]
-    movies = [m for m in lib["movies"] if plain(m) and not shock(m)]
+    return out
+
+
+def _movies(lib):
+    return [m for m in lib["movies"] if plain(m) and not shock(m)]
+
+
+def channels(lib):
+    """[(our number, name, shows or movies)]. A number never means something else on another day (the one you see is place()). A show is on one of the first ones only.
+    Dramas have their own one, so you only land halfway in those if you go there. And they're on what you add yourself."""
+    mine, shows, movies = picks(), _playable(lib), _movies(lib)
+    out = []
+    for n, name, some in _by_themselves(lib, mine, shows):
+        ch = mine["changed"].get(which(n, name))
+        some = tvmine.altered(some, ch, shows, movies) if ch else some
+        if some:
+            out.append((n, name, some))
     for ch in mine["made"]:
         its_shows, its_movies = tvmine.members(ch["rules"], shows, movies)
         if its_shows or its_movies:
@@ -149,21 +168,48 @@ def channels(lib):
 
 def try_out(lib, rules):
     """What a channel with these rules would have on: ([(show, its episodes)], [movies])"""
-    return tvmine.members(rules, _playable(lib), [m for m in lib["movies"] if plain(m) and not shock(m)])
+    return tvmine.members(rules, *everything(lib))
+
+
+def everything(lib):
+    """All that can be on a channel: ([(show, its episodes)], [movies])"""
+    return _playable(lib), _movies(lib)
+
+
+def by_itself(lib, n):
+    """What would be on that channel (our number) if you hadn't changed it: [(show, its episodes)] and movies, in one list."""
+    return next((some for k, _name, some in _by_themselves(lib, picks(), _playable(lib)) if k == n), [])
+
+
+def change(n, name, ch):
+    """You said what's on that channel (our number). ch: see tvmine.altered(), or {} for how it was."""
+    mine = picks()
+    mine["changed"] = {**{k: v for k, v in mine["changed"].items() if k != which(n, name)}, **({which(n, name): ch} if ch else {})}
+    su.conf_set("tv_channels", mine)
+
+
+def many(some):
+    """'3 shows and 1 movie'"""
+    movies = sum(isinstance(u, dict) for u in some)
+    return " and ".join(f"{n} {what}{'s' * (n != 1)}" for n, what in ((len(some) - movies, "show"), (movies, "movie")) if n) or "nothing you have now"
 
 
 def choices(lib):
     """For TV setup: {"own", "net", "show": [(key, name, what's in it, the number you see or None if it's off)]}"""
-    mine, shows = picks(), _playable(lib)
-    own, big = _own(shows, lib)
+    mine, shows, movies = picks(), _playable(lib), _movies(lib)
+    own, _big = _own(shows, lib)
+
+    def what(k, some, usual):
+        ch = mine["changed"].get(k)
+        return f"{many(tvmine.altered(some, ch, shows, movies))}, changed by you" if ch else usual
     on = {(("net:" if n in NET else "show:") + key(name)): place(n, mine) for n, name, _some in channels(lib) if n > 9 and n not in tvmine.NUMBERS}
     nets = sorted(_networks(shows).items(), key=lambda x: (-len(x[1][1]), x[0]))
     names = {}
     for s, eps in shows:
-        names[key(s["title"])] = s["title"], names.get(key(s["title"]), ("", 0))[1] + len(eps)
-    return {"own": [(n, name, f"{len(some)} {'movies' if n in (8, 9) else 'shows'}", None if n in mine["off"] else place(n, mine)) for n, name, some in own],
-            "net": [(k, name, f"{len(some)} show{'s' * (len(some) > 1)}", on.get("net:" + k)) for k, (name, some) in nets],
-            "show": [(k, name, f"{many} episode{'s' * (many > 1)}", on.get("show:" + k)) for k, (name, many) in sorted(names.items(), key=lambda x: kodi.sort_name(x[1][0]))]}
+        names.setdefault(key(s["title"]), (s["title"], []))[1].append((s, eps))
+    return {"own": [(n, name, what(str(n), some, many(some)), None if n in mine["off"] else place(n, mine)) for n, name, some in own],
+            "net": [(k, name, what("net:" + k, some, many(some)), on.get("net:" + k)) for k, (name, some) in nets],
+            "show": [(k, name, what("show:" + k, some, f"{(eps := sum(len(x[1]) for x in some))} episode{'s' * (eps > 1)}"), on.get("show:" + k)) for k, (name, some) in sorted(names.items(), key=lambda x: kodi.sort_name(x[1][0]))]}
 
 
 def choose(lib, kind, k, on):
@@ -389,8 +435,22 @@ class _Line:
         self.at[i] = u[1][self.place[i]]["id"]
         return e
 
-    def day(self, start, end):
-        """([[from, to, kind, id]], [[from, what kind of things]]) of a whole day."""
+    def _saw(self, kind, i):
+        """That was on already, so go on after it."""
+        if self.order == "order":
+            k = next((k for k, x in enumerate(self.row) if (x["kind"], x["id"]) == (kind, i)), None)
+            self.next = self.next if k is None else (k + 1) % len(self.row)
+        elif kind == "movie":
+            self.aired = [x for x in self.aired if x != i] + [i]
+        else:
+            for s, its in (u for u in self.all if not isinstance(u, dict)):
+                k = next((k for k, e in enumerate(its) if e["id"] == i), None)
+                if k is not None:
+                    self.last, self.place[s["id"]] = s["id"], (k + 1) % len(its)
+                    self.at[s["id"]] = its[self.place[s["id"]]]["id"]
+
+    def day(self, start, end, done=()):
+        """([[from, to, kind, id]], [[from, what kind of things]]) of a whole day. done: what was on already, if it's made again halfway. That stays."""
         only_movies = all(isinstance(u, dict) for u in self.all)
         groups = {} if self.order else kinds(self.all)
         if len(self.all) == 1 or len(groups) < 2:
@@ -400,7 +460,11 @@ class _Line:
         self.was = habit = _habit(self.title, groups, parts, self.was) if groups else []
         if len(habit) > parts:
             habit = habit[parts:] if dt.datetime.fromtimestamp(start).weekday() > 4 else habit[:parts]
-        t, row, k = start, [], 0
+        t, row, k = start, [list(x) for x in done], 0
+        for _a, t, kind, i in row:
+            self._saw(kind, i)
+        while k + 1 < len(edges) - 1 and row and t + LATE_FOR[only_movies] >= edges[k + 1]:
+            k += 1
         names = [[a, kind_name(h)] for a, h in zip(edges, habit)]
         while t < end:
             x = self.give(groups[habit[k]] if groups else self.all, t, edges[k + 1])
@@ -417,9 +481,10 @@ class _Line:
         return out
 
 
-def plan(lib, name, start, end, minds=None, kept=None, told=None):
+def plan(lib, name, start, end, minds=None, kept=None, told=None, done=None):
     """A whole day: {number: [channel name, [[start, end, kind, id]...]]}. minds: {"4": what that channel remembers of the day before}. kept: channels
-    that are planned already, so the same thing isn't on in two places at once. told: a dict for ("minds", "parts") of this day, if you want them."""
+    that are planned already, so the same thing isn't on in two places at once. told: a dict for ("minds", "parts") of this day, if you want them.
+    done: {number: what was on it already}, for a channel you changed halfway."""
     long, out, busy, kept = lengths(lib), {}, {}, kept or {}
     made = {ch["id"]: ch for ch in picks()["made"]}
 
@@ -432,7 +497,7 @@ def plan(lib, name, start, end, minds=None, kept=None, told=None):
     for n, title, its in sorted(some, key=lambda c: (len(c[2]), c[0])):  # (who has the least to choose from goes first)
         mind = (minds or {}).get(str(n), {})
         line = _Line(title, its, mind if mind.get("title") == title else {}, long, random.Random(f"{name}|{n}"), busy, made.get(n, {}).get("order", ""))
-        row, parts = line.day(start, end)
+        row, parts = line.day(start, end, (done or {}).get(n, ()))
         note(row)
         out[n] = [title, row]
         if told is not None:
@@ -478,11 +543,33 @@ def _mine():
     return {"ours": OURS, **mine, "made": {str(ch["id"]): tvmine.print_of(ch) for ch in picks()["made"]}}
 
 
-def _made(lib, name, start, end, kept):
+def _ruled(rules, n, name):
+    """What you said about what's on that channel, from _mine(). Something else means other things belong on it. None if you didn't."""
+    return rules.get("made", {}).get(str(n)) if n in tvmine.NUMBERS else rules.get("changed", {}).get(which(n, name))
+
+
+def rules():
+    """To see later if what's on a channel changed: same_rules()."""
+    return _mine()
+
+
+def same_rules(was, n, name):
+    return _ruled(was, n, name) == _ruled(_mine(), n, name)
+
+
+def _so_far(lib, days, now):
+    """{number: what was on until now}, of the channels that get another day from here on. What's on now stays on, if it still belongs there."""
+    out, there = {}, {n: {(x["kind"], x["id"]) for u in some for x in ([u] if isinstance(u, dict) else u[1])} for n, name, some in channels(lib) if n in days and days[n][0] == name}
+    for n in there:
+        out[n] = [r for r in days[n][1] if r[1] <= now or r[0] <= now and tuple(r[2:]) in there[n]]
+    return out
+
+
+def _made(lib, name, start, end, kept, done=None):
     """What isn't in that day yet: ({number: [name, what's on]}, {number: what kind of things when})"""
     told, all_ = {}, _mind()
     before = max((d for d in all_ if d < name), default=None)
-    new = plan(lib, name, start, end, all_.get(before, {}), kept, told)
+    new = plan(lib, name, start, end, all_.get(before, {}), kept, told, done)
     if new:
         _remember(name, told["minds"])
     return new, told.get("parts", {})
@@ -492,7 +579,7 @@ def _day(lib, t):
     """The plan of that day. Kept once it's made: a new movie, or an episode that turns out longer, would change all that comes after. Other
     channels in TV setup only change those."""
     name, start, end = day_of(t)
-    mine, was, parts, gone = _mine(), {}, {}, {}
+    mine, was, parts, gone, done, now = _mine(), {}, {}, {}, {}, time.time()
     path = os.path.join(_folder(), name + ".json")
     try:
         with open(path) as f:
@@ -506,12 +593,14 @@ def _day(lib, t):
                 return kept
             if picked and picked.get("ours") != OURS:  # by a version that did it another way: today is made again, once
                 raise ValueError
-            old = (picked or {}).get("made", {})
-            was = {n: x for n, x in kept.items() if str(n) not in mine["made"] or old.get(str(n)) == mine["made"][str(n)]}
+            old = picked or {}
+            was = {n: x for n, x in kept.items() if _ruled(old, n, x[0]) == _ruled(mine, n, x[0])}
             for n, (made, title, row) in gone.items():  # one you switched off and on again has the day it had
-                if made == mine["made"].get(n) and not any((k, i) in off for _a, _b, k, i in row):
+                if made == _ruled(mine, int(n), title) and not any((k, i) in off for _a, _b, k, i in row):
                     was.setdefault(int(n), (title, [tuple(x) for x in row]))
-            gone = {**gone, **{str(n): [old.get(str(n)), *x] for n, x in kept.items()}}
+            gone = {**gone, **{str(n): [_ruled(old, n, x[0]), *x] for n, x in kept.items()}}
+            if start <= now < end:
+                done = _so_far(lib, {n: x for n, x in kept.items() if n not in was}, now)
         elif not kept and picked == mine and not channels(lib):  # (you switched them all off)
             return kept
     except (OSError, ValueError, TypeError, AttributeError):
@@ -519,10 +608,9 @@ def _day(lib, t):
     there = {n: title for n, title, _some in channels(lib)}
     was = {n: x for n, x in was.items() if there.get(n) == x[0]}
     gone = {n: x for n, x in gone.items() if int(n) not in there}
-    new, more = _made(lib, name, start, end, was)
+    new, more = _made(lib, name, start, end, was, done)
     _kinds[name] = {**{n: x for n, x in parts.items() if int(n) in was}, **more}
     new = dict(sorted({**new, **was}.items()))
-    now = time.time()
     tvtoday.pick_yours(name, units(lib))
     tvtoday.pick_holidays(name, on_a_channel(lib))
     _put_on(lib, new, tvtoday.picked(name), start, end, max(t, now) if start <= now < end else t)

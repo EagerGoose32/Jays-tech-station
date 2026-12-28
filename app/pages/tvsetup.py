@@ -13,7 +13,7 @@ import tv
 import tvlook
 import tvmine
 import ui
-from pages import tvchannel, tvwhen
+from pages import tvchannel, tvinside, tvwhen
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
@@ -342,7 +342,7 @@ class TvSetup:
         self.back = ui.button("Put them all back", self._put_back)
         self.back.set_halign(Gtk.Align.START)
         self.moving = ui.hideable(ui.vbox(ui.vbox(ui.label("Your lineup", "b"), ui.label("The order they're in on the TV and in the guide. Move one and it trades numbers "
-                                  "with the one next to it. What's on it moves along.", "dim", "small", wrap=True), gap=2), self.order, self.back, gap=10))
+                                  "with the one next to it. What's on it moves along. Change… is for what's on it.", "dim", "small", wrap=True), gap=2), self.order, self.back, gap=10))
         self.lists.add(self.moving)
         self._lineup()
         if some["own"] or some["show"]:
@@ -411,10 +411,10 @@ class TvSetup:
         self._channels(self.lib)
 
     def _row(self, kind, k, name, what, n):
-        said = lambda n: f"{what} · channel {n}" if n else what  # noqa: E731
+        said = lambda n, what: f"{what} · channel {n}" if n else what  # noqa: E731
         sw = Gtk.Switch(active=n is not None)
         ui.describe(sw, name, what)
-        row = ui.setting_row(name, sw, said(n))
+        row = ui.setting_row(name, sw, said(n, what))
         small = row.get_children()[0].get_children()[1]
 
         def flip(*_):
@@ -430,12 +430,12 @@ class TvSetup:
                 small.set_text(NO_ROOM)
         sw.was = n is not None
         sw.connect("notify::active", flip)
-        self.rows[kind, k] = row, sw, lambda n: small.set_text(said(n))
+        self.rows[kind, k] = row, sw, lambda n, what: small.set_text(said(n, what))
         return row
 
     # their order
     def _lineup(self):
-        """Every channel that's on, with ▲ and ▼."""
+        """Every channel that's on, with ▲ and ▼, and what's on it."""
         for w in self.order.get_children():
             w.destroy()
         on = tv.lineup(self.lib) if self.lib else []
@@ -443,7 +443,9 @@ class TvSetup:
         for n, name in on:
             number, up, down = ui.label("", "b", x=1), Gtk.Button(label="▲"), Gtk.Button(label="▼")
             number.set_width_chars(3)
-            row = ui.hbox(number, ui.label(name), up, down, gap=10)
+            change = ui.describe(Gtk.Button(label="Change…"), f"Change what's on {name}")
+            row = ui.hbox(number, ui.label(name), change, up, down, gap=10)
+            change.connect("clicked", self._inside, row)
             row.set_child_packing(row.get_children()[1], True, True, 0, Gtk.PackType.START)
             for b, way in ((up, -1), (down, 1)):
                 b.connect("clicked", self._move, row, way)
@@ -451,7 +453,7 @@ class TvSetup:
             self.spots[n] = row
             self.order.add(row)
         self.order.show_all()
-        self.moving.set_visible(len(on) > 1)
+        self.moving.set_visible(bool(on))
         self._numbers()
 
     def _numbers(self):
@@ -472,7 +474,17 @@ class TvSetup:
         for kind, all_ in tv.choices(self.lib).items() if self.lib else ():
             for k, _name, what, n in all_:
                 if (kind, k) in self.rows:
-                    self.rows[kind, k][2](n)
+                    self.rows[kind, k][2](n, what)
+
+    def _inside(self, _b, row):
+        """What's on that channel. One you made has its rules."""
+        n, name = tv.ours(next(n for n, r in self.spots.items() if r is row)), row.parts[0]
+        ch = next((ch for ch in tvmine.made() if ch["id"] == n), None)
+        if ch:
+            self._edit(ch)
+        elif tvinside.Inside(self.d, self.lib, n, name).run():
+            self._numbers()
+            ui.announce(self.d, f"{name} is changed")
 
     def _move(self, _b, row, way):
         n = next(n for n, r in self.spots.items() if r is row)
