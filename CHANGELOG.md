@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.68.0
+- **The TV lines subtitles up by itself.** It listens when people talk, and moves the subtitles if they come too early or too late, up to half a minute. That starts after 8 seconds of an episode, takes a few seconds more, and happens once: it remembers
+- **It'd rather do nothing than guess.** Subtitles of another episode, or made for another cut, stay where they are. If you moved them yourself, it never touches them. Your files stay as they are too, and all of it happens on your PC
+- Do it now, for what's on: □ → **Line them up with the voices**, or **TV setup → Subtitles → Line them up**. The switch for doing it by itself is in TV setup too
+- **Put them inside the video** takes that timing along
+
 ## 3.67.1
 - **Subtitles a tiny bit late?** Their timing moves in steps of 0.1 second now. It was half a second, which is too much for that. On the TV: □ → **Subtitle timing**, ◀ for sooner and ▶ for later, and hold it to go on. **TV setup → Subtitles** has 0.1 and 0.5 next to each other
 

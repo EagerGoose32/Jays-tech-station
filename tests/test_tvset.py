@@ -35,6 +35,7 @@ class Fake:
         self.tracks, self.track, self.path, self.foreign, self.near = [], 1, "/m/a.mkv", False, []
         self.at, self.long, self.aspect = 0.0, 1300.0, 16 / 9
         self.own, self.bad_file = dict(options.get("own") or {}), "/m/no.srt"
+        self.heard = dict(options.get("heard") or {})
 
     def play(self, path, at=0.0):
         self.asked += 1
@@ -82,8 +83,8 @@ class Fake:
         self.sub = 9
         return True
 
-    def shift(self, secs):
-        self.own[self.path] = {**self.own.get(self.path, {}), "shift": secs}
+    _choice = threading.Lock()  # (and these are the real ones)
+    _shown, by_hand, delay, _keep, to_hear, line_up, shift = (getattr(mpvlib.Player, k) for k in ("_shown", "by_hand", "delay", "_keep", "to_hear", "line_up", "shift"))
 
     def size(self, *size):
         self.did.append(("size", *size))
@@ -307,7 +308,7 @@ class Set(V.Home):
         value = lambda k: next(r[2] for r in p.menu.rows if r[0] == k)  # noqa: E731
         go = lambda k: setattr(p.menu, "at", rows().index(k))  # noqa: E731
         p.remote("west")
-        self.assertEqual((rows(), value("subs")), (["subs", "timing", "sleep", "over", "keys", "setup"], "On"))
+        self.assertEqual((rows(), value("subs")), (["subs", "timing", "line", "sleep", "over", "keys", "setup"], "On"))
         p.compose()
         p.remote("open")
         self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", ["subs", "sleep", "over", "keys", "setup"], False))
@@ -323,7 +324,7 @@ class Set(V.Home):
                       {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
         self.win.full = True
         p._second()
-        self.assertEqual(rows(), ["subs", "which", "timing", "track", "shape", "sleep", "over", "keys", "setup"])
+        self.assertEqual(rows(), ["subs", "which", "timing", "line", "track", "shape", "sleep", "over", "keys", "setup"])
         self.assertEqual(p.menu.rows[p.menu.at][0], "timing")  # you stay where you were
         go("track")
         p.remote("right")
@@ -764,6 +765,102 @@ class Set(V.Home):
         self.assertEqual((mpv.track, self.store["tv_tracks"]), (1, {"/m/a.mkv": 1}))
         s.subs.set_active(False)
         self.assertEqual((p.cc, self.store["tv_subtitles"], mpv.did[-1]), (False, False, ("subs", False)))
+
+    def test_lining_up(self):
+        import subsync
+        from pages import tvsetup
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+        film, asked, says = os.path.join(top, "a.mkv"), [], [-0.4]
+        open(film, "w").close()
+        for obj, name, new in ((su, "HOME", top), (subsync.Listen, "run", lambda job: (asked.append(job.video), says[0])[1])):
+            m = mock.patch.object(obj, name, new)
+            m.start()
+            self.addCleanup(m.stop)
+        p, mpv = self.p, self.on()
+        mpv.path, mpv.tracks = film, [{"type": "audio", "id": 1, "ff-index": 1}, {"type": "sub", "id": 1, "ff-index": 2, "lang": "eng"}]
+
+        def wait(secs=self.m.LISTEN + 1):
+            now = time.monotonic()
+            p._line_soon(now)
+            p._line_soon(now + secs)
+            return T.until(lambda: not p._listening)
+        p.want_lining(False)
+        wait()
+        p.want_lining(True)
+        wait(1)                                          # flipping past
+        self.assertEqual(asked, [])
+        self.assertTrue(wait())
+        self.assertEqual((asked, mpv.delay(), p.words, p.timing()), ([film], -0.4, "SUBTITLES 0.4 S SOONER", "0.4 s sooner"))
+        self.assertIn(("sub-delay", -0.4), mpv.did)
+        self.assertNotIn("tv_subs", self.store)          # (what you did yourself is in there, and only that)
+        wait()
+        self.assertEqual(len(asked), 1)                  # once
+        p.shift_subs(0)                                  # you know better, also if it's where they were
+        self.assertEqual((mpv.delay(), self.store["tv_subs"]), (0, {film: {"shift": 0}}))
+        p._lined.clear()
+        wait()
+        self.assertEqual((len(asked), mpv.delay()), (1, 0))
+        # you ask for it
+        s = tvsetup.TvSetup(None, p)
+        self.addCleanup(s.d.destroy)
+        says[0] = None                                   # it can't tell: yours stays
+        s.line.clicked()
+        self.assertTrue(T.until(lambda: s.pick_said.get_text().startswith("It can't tell")))
+        self.assertEqual((mpv.delay(), mpv.by_hand()), (0, True))
+        says[0] = 0.3
+        s.line.clicked()
+        self.assertTrue(T.until(lambda: s.pick_said.get_text() == "Done: they come 0.3 s later now."))
+        self.assertEqual((mpv.delay(), s.shift_said.get_text(), self.store["tv_subs"]), (0.3, "0.3 s later", {}))
+        p.remote("west")
+        p.menu.at = [r[0] for r in p.menu.rows].index("line")
+        says[0] = 0
+        p.remote("open")
+        self.assertTrue(T.until(lambda: p.words == "THEY FIT AS THEY ARE") and p.menu is None)
+        # the next time: it remembers, until one of the files is another one
+        says[0] = 0.7
+        subsync.keep(film, {"subs": 1, "shift": 0.3, "stamp": subsync.stamp(film, 1)})
+        p.switch_off()
+        mpv = self.on()
+        mpv.path, mpv.tracks = film, [{"type": "audio", "id": 1, "ff-index": 1}, {"type": "sub", "id": 1, "ff-index": 2, "lang": "eng"}]
+        n = len(asked)
+        self.assertEqual(mpv.delay(), 0.3)               # from the first word
+        wait()
+        self.assertEqual((len(asked), mpv.delay()), (n, 0.3))
+        with open(film, "w") as f:
+            f.write("another copy")
+        p._lined.clear()
+        wait()
+        self.assertEqual((len(asked), mpv.delay()), (n + 1, 0.7))
+        mpv.sub = 2                                      # other subtitles: that wasn't about those
+        self.assertEqual(mpv.delay(), 0)
+        mpv.sub = 1
+        # inside the video from now on, with the timing we heard
+        p._baked = {film: (None, 0.7, 2)}
+        self.assertEqual(p._settled({}), {film: {"pick": 2}})
+
+    def test_listening_stops_with_the_show(self):
+        import subsync
+        from pages import tvsetup  # noqa: F401
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+        film, go = os.path.join(top, "a.mkv"), threading.Event()
+        open(film, "w").close()
+        self.addCleanup(go.set)
+        for obj, name, new in ((su, "HOME", top), (subsync.Listen, "run", lambda job: (go.wait(5), 2.0)[1])):
+            m = mock.patch.object(obj, name, new)
+            m.start()
+            self.addCleanup(m.stop)
+        p, mpv = self.p, self.on()
+        mpv.path, mpv.tracks = film, [{"type": "audio", "id": 1}, {"type": "sub", "id": 1}]
+        p.line_up()
+        job = p._listening
+        p.remote("up")
+        self.plays()
+        self.assertTrue(job.stopped)
+        go.set()
+        self.assertTrue(T.until(lambda: not p._listening))
+        self.assertEqual((subsync.known(), mpv.heard), ({}, {}))
 
     def test_which_subtitles(self):
         from pages import tvsetup
@@ -1228,7 +1325,7 @@ class Set(V.Home):
         mpv.own[mpv.path], answer[0] = {"shift": 2}, "/m/new.en.srt"
         p.hunt(True, said.append)
         self.assertTrue(T.until(lambda: len(said) == 4))
-        self.assertEqual((said[-1], self.store["tv_subs"][mpv.path]), ("", {"pick": "/m/new.en.srt", "shift": 0}))
+        self.assertEqual((said[-1], self.store["tv_subs"][mpv.path]), ("", {"pick": "/m/new.en.srt"}))
         answer[0] = "/m/late.srt"                         # you flipped away meanwhile
         p.words = ""
         p.hunt(False)

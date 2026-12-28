@@ -27,7 +27,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 - **It feels like one**: static between channels, a cable box with green digits, a logo in the corner (or your own), and stripes over the picture when you fast forward.
 - **But you can do what you couldn't in 2003**: pause, rewind, skip a show, or start it from the beginning.
 - **Its own menu**, on its own screen: subtitles, sound track, sleep timer and more, while the show goes on behind it.
-- **Subtitles** from the video or your own files, in the size and color you like, and moved if they're too early or late. An episode has none? It can look them up on the internet and keep them next to the video, or put them inside it (off until you switch it on).
+- **Subtitles** from the video or your own files, in the size and color you like, and too early or late? It listens when people talk and lines them up by itself. An episode has none? It can look them up on the internet and keep them next to the video, or put them inside it (off until you switch it on).
 - **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer switches it off.
 
 <p>

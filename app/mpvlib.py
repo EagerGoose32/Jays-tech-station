@@ -126,6 +126,11 @@ def subtitles(tracks, path, want="en", first="", sounds=False, near=()):
     return min(best)[-1] if best else None
 
 
+def which(t):
+    """What we remember subtitles by: their file, or their number if they're inside the movie."""
+    return t and (t.get("external-filename") if t.get("external") else t["id"])
+
+
 def read_as(tracks, path, near=()):
     """[(which, what to call it)] of the subtitles, for a list to pick from. which: its file, or its number if it's inside the movie."""
     out, k = [], 0
@@ -196,7 +201,7 @@ class Player:
     seconds. `aspect`: how many times as wide as it's high. 0 if it doesn't know (yet).
     Nothing here waits for mpv, so a drive that has to wake up can't hold up the window."""
 
-    def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, read=None, own=None, **options):
+    def __init__(self, width, height, picture, told, subs=False, speak="", mine=None, read=None, own=None, heard=None, **options):
         self.m = lib()
         if self.m is None:
             raise OSError("libmpv isn't installed")
@@ -205,6 +210,7 @@ class Player:
         self.subs, self.sub, self._choice = subs, None, threading.Lock()  # do you want subtitles, and which ones does this file have
         self.read = {"want": "en", "first": "", "sounds": False, **(read or {})}  # what kind of subtitles (see subtitles())
         self.own, self.near = dict(own or {}), []  # {file: {"pick": which, "shift": seconds}} where you picked them yourself, and the files that belong to this one
+        self.heard = dict(heard or {})  # {file: {"subs": which, "shift": seconds}} where we listened for it (subsync.known())
         self.speak, self.mine = speak, dict(mine or {})  # the language you want to hear, and {file: track} where you picked one yourself
         self.tracks, self.path, self.track, self.foreign = [], "", None, False  # foreign: this one isn't in your language, so it gets subtitles
         self.at = self.long = self.aspect = 0.0
@@ -324,7 +330,6 @@ class Player:
             self.track = next((t["id"] for t in tracks if t.get("type") == "audio" and t.get("selected")), None)
             self._pick_audio()
             self._pick_subs()
-            self.put("sub-delay", own.get("shift", 0))
             self._show_subs()
 
     def _pick_subs(self):
@@ -344,7 +349,23 @@ class Player:
             self.put("aid", which)
 
     def _show_subs(self):
+        self.put("sub-delay", self.delay())
         self.put("sid", self.sub if (self.subs or self.foreign) and self.sub is not None else "no")
+
+    def _shown(self):
+        """mpv's description of the subtitles this file has, or None."""
+        return next((t for t in self.tracks if t.get("type") == "sub" and t["id"] == self.sub), None)
+
+    def by_hand(self):
+        """Did you move these yourself?"""
+        return "shift" in self.own.get(self.path, {})
+
+    def delay(self):
+        """So many seconds later (or sooner) the subtitles come: what you said, or else what we heard."""
+        mine, heard = self.own.get(self.path, {}), self.heard.get(self.path, {})
+        if "shift" in mine:
+            return mine["shift"]
+        return heard.get("shift") or 0 if heard and heard.get("subs") == which(self._shown()) else 0
 
     # ------------------------------------------------------------ what you can ask
     def want_subs(self, on):
@@ -371,9 +392,30 @@ class Player:
     def reads(self):
         """(which subtitles this file shows, or None, [(which, what to call it)])"""
         with self._choice:
-            t = next((t for t in self.tracks if t.get("type") == "sub" and t["id"] == self.sub), None)
+            t = self._shown()
             some = read_as(self.tracks, self.path, [*self.near, self.own.get(self.path, {}).get("pick")])
-        return t and (t.get("external-filename") if t.get("external") else t["id"]), some
+        return which(t), some
+
+    def to_hear(self):
+        """(its file, which subtitles, mpv's description of the sound and of the subtitles), or None. For subsync.Listen."""
+        with self._choice:
+            subs = self._shown()
+            sound = next((t for t in self.tracks if t.get("type") == "audio" and t["id"] == self.track), None)
+            return (self.path, which(subs), sound, subs) if subs and sound and not sound.get("external") else None
+
+    def line_up(self, path, heard, over=False):
+        """What we heard about that file: {"subs", "shift"}, or None to forget it. over: also if you moved them yourself. True: something moved."""
+        with self._choice:
+            was = self.delay()
+            self.heard.pop(path, None)
+            if heard:
+                self.heard[path] = heard
+            if path != self.path:
+                return False
+            if over:
+                self._keep(shift=None)
+            self.put("sub-delay", self.delay())
+            return self.delay() != was
 
     def show(self, pick):
         """These subtitles with what's on now, because you say so: a file, or the number of what's inside it. None: the best there are again.
@@ -417,7 +459,8 @@ class Player:
     def _keep(self, **what):
         if not self.path:
             return
-        now = {k: v for k, v in {**self.own.get(self.path, {}), **what}.items() if v}
+        moved = bool(self.heard.get(self.path, {}).get("shift"))  # (then 0 is a choice too)
+        now = {k: v for k, v in {**self.own.get(self.path, {}), **what}.items() if v or k == "shift" and v == 0 and moved}
         self.own.pop(self.path, None)
         if now:
             self.own[self.path] = now  # (the newest at the end)

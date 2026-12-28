@@ -77,7 +77,7 @@ CATALOG = [
       warn="Close Kodi first, if it's open."),
     T("libmpv", "libmpv", "media", "Plays the picture on the TV tab", "libmpv2|libmpv1", need=True),
     T("mpv", "mpv", "media", "Shows what your capture card sees", "mpv", need=True),
-    T("ffmpeg", "FFmpeg", "media", "Recording, and putting subtitles inside a video", "ffmpeg", need=True),
+    T("ffmpeg", "FFmpeg", "media", "Recording, lining subtitles up, and putting them inside a video", "ffmpeg", need=True),
     T("xvfb", "Hidden screen", "media", "Where Kodi updates its library without you seeing it", "xvfb", "xauth", need=True, bins=("Xvfb",)),
     T("v4l", "Video4Linux tools", "media", "Settings of capture cards and webcams", "v4l-utils", need=True, bins=("v4l2-ctl",)),
     T("pactl", "Sound tools", "media", "Volume, and where the sound goes (pactl, paplay)", "pulseaudio-utils", bins=("pactl",)),

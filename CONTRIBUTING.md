@@ -32,6 +32,7 @@ python3 app/techstation.py
 | `app/tv.py` | The TV channels: which there are, what's on when (worked out from the date, nothing runs for it), and flipping while Kodi plays |
 | `app/pages/tvset.py`, `app/pages/tvmenu.py`, `app/pages/tvsetup.py`, `app/tube.py`, `app/mpvlib.py` | The TV tab, its own menu and its setup: the page and its remote, drawing the set and what's on its screen (640 by 480, or as wide as yours), and mpv handing us the pictures. A channel's logo comes from `tv.logo()`. No real networks' logos in here, please: people can add their own |
 | `app/subhunt.py` | Subtitles from the internet for episodes without any, next to the video, and putting them inside it without changing anything else |
+| `app/subsync.py` | Lining subtitles up with the voices: a loudness curve from ffmpeg, and where the lines fit on it. The numbers at the top were measured, so try real episodes and wrong subtitles before you change one |
 | `app/gamepad.py`, `app/padnav.py` | Game controllers: reading them, and moving the ring. Normal GTK buttons, switches, sliders and lists work by themselves; something you draw yourself needs to be focusable |
 | `app/pages/padfix.py` | A DualShock 4 that's only half paired: the notice and the repair (`half_paired()` and `pair_again()` in `app/btdev.py`) |
 | `app/pages/devicebox.py`, `app/headphones/quick.py` | What's connected, at the top of Home, and the headphones' noise control there |
