@@ -68,6 +68,9 @@ class TvSetup:
         self.stack.set_visible_child_name(tab)
         d.start_at = tabs.get_children()[[name for name, _title in TABS].index(tab)]
         self._tracks()
+        if page.putting:  # (you closed this while it was at it)
+            page.put_then = self._put_done
+            GLib.timeout_add(700, self._far)
         if page.lib:
             self._channels(page.lib)
         else:  # (from Settings, before the TV was ever open)
@@ -207,9 +210,13 @@ class TvSetup:
                           f"in it. It needs {size:.1f} GB free on that drive for a moment, and can take a few minutes.", ok="Put them inside"):
             return
         if self._same():
-            self.page.put_inside(lambda said: self.open and self._sub_list(said))
+            self.page.put_inside(self._put_done)
             self._sub_list()
             GLib.timeout_add(700, self._far)
+
+    def _put_done(self, said):
+        if self.open:
+            self._sub_list(said)
 
     def _far(self):
         job = self.page.putting

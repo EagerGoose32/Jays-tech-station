@@ -282,7 +282,15 @@ def bug(cr, s, room, top=False, drift=0):
     cr.restore()
 
 
-def message(cr, text):
+def message(cr, text, bar=0):
+    """bar: how wide the screen is, if there's something under it to cover."""
+    if bar:
+        cr.set_source_rgb(*NAVY)
+        cr.rectangle(SAFE - 4, SAFE - 4, bar - 2 * SAFE + 8, 62)
+        cr.fill()
+        cr.set_source_rgb(*YELLOW)
+        cr.rectangle(SAFE - 4, SAFE - 4, bar - 2 * SAFE + 8, 3)
+        cr.fill()
     font(cr, 24)
     write(cr, SAFE + 8, 62, text, shadow=3)
 
@@ -321,21 +329,71 @@ def _name(cr, text, room, high):
 
 
 def _keys(cr, x, y, keys, room, sizes=(13, 12, 11, 10)):
-    """What the buttons do, on one line. [(button, what it does)]"""
+    """What the buttons do, on one line. [(button, what it does)]. Returns where each of them starts."""
+    starts = []
     for size in sizes:  # (the names of the keys on a keyboard are longer than ✕ and ○)
         font(cr, size, SANS)
         if sum(cr.text_extents(text).x_advance + 8 for pair in keys for text in pair) - 11 <= room:
             break
     for button, does in keys:
+        starts.append(x)
         for text, color in ((button, YELLOW), (does, (0.75, 0.82, 1))):
             write(cr, x, y, text, color, shadow=0)
             x += cr.text_extents(text).x_advance + (5 if text is button else 11)
+    return starts
 
 
-def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None):
+def _playing(cr, x, y, wide, on):
+    """A strip with what you're watching, while you look around in the guide. on: ("NOW PLAYING",
+    "PAUSED" or what else there is to say, the channel, title, about, when, how far: 0 to 1, or None)."""
+    word, n, title, about, when, far = on
+    high, sign = 27, {"NOW PLAYING": "play", "PAUSED": "pause"}.get(word, "")
+    color, ink = (0.24, 0.86, 0.32) if sign == "play" else YELLOW, (0.02, 0.06, 0.05)
+    cr.set_source_rgb(0.05, 0.08, 0.26)
+    cr.rectangle(x, y, wide, high)
+    cr.fill()
+    font(cr, 11, SANS)
+    chip = cr.text_extents(word).x_advance + (32 if sign else 20)
+    cr.set_source_rgb(*color)
+    cr.rectangle(x, y, chip, high)
+    cr.fill()
+    cr.set_source_rgb(*ink)
+    cr.new_path()
+    if sign == "play":
+        for dx, dy in ((9, 8), (18, 13.5), (9, 19)):
+            cr.line_to(x + dx, y + dy)
+        cr.close_path()
+    elif sign:
+        cr.rectangle(x + 9, y + 8.5, 3, 10)
+        cr.rectangle(x + 15, y + 8.5, 3, 10)
+    cr.fill()
+    write(cr, x + (23 if sign else 10), y + 17.5, word, ink, shadow=0)
+    left, right = x + chip + 10, x + wide - 9
+    font(cr, 16)
+    write(cr, left, y + 18.5, f"{n}", WHITE, shadow=0)
+    left += cr.text_extents(f"{n}").x_advance + 9
+    font(cr, 13, SANS)
+    write(cr, right, y + 18, when, WHITE, right=True, shadow=0)
+    right -= (cr.text_extents(when).x_advance + 14) * bool(when)
+    font(cr, 14, SANS)
+    title = fit(cr, title, (right - left) * (0.68 if about else 1))
+    write(cr, left, y + 18, title, YELLOW, shadow=0)
+    left += cr.text_extents(title).x_advance + 10
+    font(cr, 12, SANS, False)
+    write(cr, left, y + 18, fit(cr, about, right - left), (0.78, 0.85, 1), shadow=0)
+    if far is not None:  # and how far it is, along the bottom
+        cr.set_source_rgb(0.2, 0.26, 0.52)
+        cr.rectangle(x + chip, y + high - 3, wide - chip, 3)
+        cr.fill()
+        cr.set_source_rgb(*color)
+        cr.rectangle(x + chip, y + high - 3, (wide - chip) * max(0.0, min(1.0, far)), 3)
+        cr.fill()
+
+
+def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None, on=None):
     """The whole screen: channels down, half hours across. small(cr): draws the picture that's still on, w by 480. rows: [(number, name,
-    [(from, to, title, a movie?, a reminder?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when).
-    keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
+    [(from, to, title, a movie?, a reminder?)])]. at: which row you're on, cell: when the show you're on in it starts. info: (title, about, when)
+    of that one. on: what's playing, see _playing(). keys: [(button, what it does)]. Returns [((x, y, w, h), (row, when it starts, or None for the channel itself))], for the mouse."""
     edge, spots = SAFE if w == W else 14, []  # (a flat screen doesn't cut anything off)
     pic = 150 * w / H
     cr.set_source_rgb(0.02, 0.03, 0.13)
@@ -354,6 +412,10 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
     x, right = edge + pic + 18, w - edge
     font(cr, 20)
     write(cr, right, 40, clock(now, twelve), WHITE, right=True, shadow=0)
+    room = right - x - cr.text_extents(clock(now, twelve)).x_advance - 14
+    if rows:  # which channel this is about
+        font(cr, 15, SANS)
+        write(cr, x, 39, fit(cr, f"{rows[at][0]}  {rows[at][1]}", room), (0.6, 0.72, 1), shadow=0)
     title, about, when = info
     font(cr, 22, SANS)
     y = 72
@@ -367,6 +429,9 @@ def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=No
     _keys(cr, x, 142 + edge, keys, right - x)
     # the grid
     left, top = edge + (118 if w == W else 150), 160 + edge
+    if on:
+        _playing(cr, edge - 2, edge + 154, right - edge + 4, on)
+        top += 26
     high = min(50, (H - edge - top - 26) / max(1, min(ROWS, len(rows))))
     col = (right - left) / 3
     font(cr, 15, SANS)
@@ -474,7 +539,7 @@ def menu(cr, title, about, rows, at, keys, w=W):
 
 
 def offer(cr, title, about, keys, w=W):
-    """What you wanted to be reminded of starts now."""
+    """What you wanted to be reminded of starts now. keys: yes, and no. Returns [((x, y, w, h), "open" or "back")], for the mouse."""
     x, y, wide = SAFE - 4, SAFE - 4, min(w - 2 * SAFE + 8, 588)
     cr.set_source_rgba(*NAVY, 0.94)
     cr.rectangle(x, y, wide, 84)
@@ -486,7 +551,8 @@ def offer(cr, title, about, keys, w=W):
     write(cr, x + 16, y + 31, fit(cr, title, wide - 32), YELLOW, shadow=1)
     font(cr, 14, SANS)
     write(cr, x + 16, y + 51, fit(cr, about, wide - 32), WHITE, shadow=0)
-    _keys(cr, x + 16, y + 73, keys, wide - 32)
+    half = _keys(cr, x + 16, y + 73, keys, wide - 32)[1] - 6
+    return [((half, y + 56, x + wide - half, 28), "back"), ((x, y, wide, 84), "open")]
 
 
 def _box(cr, x, y, w, h, color):

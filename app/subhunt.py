@@ -267,6 +267,7 @@ class PutInside:
     def __init__(self, video, subs, lang="en", shift=0):
         self.video, self.subs, self.lang, self.shift = os.path.realpath(video), subs, lang, shift
         self.far, self.stopped, self._p, self.over = 0.0, False, None, threading.Event()
+        self.number = 0  # which subtitles in the video these are, once they're in it (1 is the first)
 
     @staticmethod
     def can(video, subs):
@@ -337,6 +338,7 @@ class PutInside:
             f.write(text)
         streams, chapters = self._look(self.video)
         n = sum(s[0] == "subtitle" for s in streams)
+        self.number = n + 1
         name, codes, _called = mpvlib.LANGUAGES.get(self.lang, mpvlib.LANGUAGES["en"])
         code = next((c for c in ("eng", "spa", "fre", "ger", "ita", "por", "dut", "pol", "swe", "rus", "hin", "jpn", "kor", "chi") if c in codes), "und")
         every = ["-map", "0", "-map", "-0:t?", "-c", "copy", "-f", "framehash", "-hash", "md5", "pipe:1"]

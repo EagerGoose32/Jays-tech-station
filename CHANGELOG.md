@@ -2,6 +2,23 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.63.0
+- **The guide says what's playing, whatever you're looking at in it.** Between the picture and the channels there's a strip with the channel, the show, which episode, when it's on and how far it is. If you skipped or wound, it's how far in you are, and it says so if it's on pause
+- **More about the show you're on in the guide**: which channel that is, and how long it still takes ("12 min left") or how long until it starts ("in 35 min")
+
+## 3.62.1
+- Fixed: **subtitles were off by twice as much after "Put them inside the video"**, if you'd moved their timing. The timing went inside, and was then added once more the next time you watched it
+- Fixed: **clicking on a reminder did nothing.** The mouse works on it now, on GO THERE and on NO THANKS
+- Fixed: clicking a show in the guide twice, fast, also switched the full screen on or off
+- Fixed: if you say yes to a reminder a few seconds early, you get that show, and not the end of the one before it
+- Fixed: what's on now in the guide, on the channel you're on, did nothing if you'd skipped to another show. Now you're live again
+- Fixed: switching the TV on before your library was read said there were no channels, and the first time it stayed that way. Now there's static until it's read
+- Fixed: "All channels are off" and "There are no channels yet" turned into "There's nothing on that channel" after a few seconds
+- Fixed: the sleep timer's "Still watching?" was hidden behind the guide and the menu, and "any button" didn't count for the mouse and some keys
+- Fixed: subtitles on, in the menu, gave an error if nothing was playing and missing ones may come from the internet
+- **Less work for your PC**: with the logo in the corner, the whole day's guide was looked up again for every picture. Now that's once a second at most
+- TV setup shows how far it is with putting subtitles inside a video, also if you close it and open it again
+
 ## 3.62.0
 - **The TV has its own menu.** □ (O on the keyboard, or MENU on the set) puts it on the TV's screen, over what's on: subtitles and which ones, their timing, the sound track, the shape of the picture, the sleep timer, start from the beginning. You see and hear what you change right away
 - **In the guide you can go to any show, not only to a channel.** ◀ and ▶ go from show to show. On one that comes later, ✕ plays it now and □ reminds you when it starts: on the TV if it's on, with a notification if it isn't. Long titles get two lines, and what's on now is a bit lighter
