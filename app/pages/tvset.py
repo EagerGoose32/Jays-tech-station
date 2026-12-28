@@ -10,6 +10,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 import kodi
 import mpvlib
 import subhunt
+import subsync
 import sysutil as su
 import tube
 import tv
@@ -52,6 +53,7 @@ GEARS = ((0, 20), (2, 60), (5, 180))  # held for so many seconds: so many times 
 SHAKE = 120                  # ms between two pictures of a tape on pause
 DIM = 5 * 60                 # seconds on pause without a button: the picture goes dark, and your screen may switch off
 HUNT = 4                     # seconds on an episode without subtitles before we look for them online. (Flipping past isn't watching)
+LISTEN = 8                   # seconds of an episode before we listen if its subtitles are on time. (The same reason)
 LANDS = 3                    # seconds a jump gets, before we ask for the next one anyway
 SURE = 3                     # seconds in which a second ○ switches it off
 OFFER = 30                   # seconds you can press ✕ to go to what you wanted to be reminded of
@@ -114,6 +116,8 @@ class TvPage(ui.Page):
         self._teach = self._lifted = False  # say what the buttons do once it plays, and are the subtitles higher up for that
         self._hunter = self._hunting = 0  # the timer, and are we looking right now
         self.putting = None               # subhunt.PutInside while it's at work
+        self._listening = None            # subsync.Listen while it's at work
+        self._lined, self._wait_line = set(), (None, 0)  # {(video, which subtitles)} we listened to since the TV is on, and the one that's next, since when
         self.paused = self._dark = False  # _dark: for so long that your screen may go off
         self._shake = 0                   # its timer
         self.logos = su.conf_get("tv_logos", True)
@@ -150,6 +154,7 @@ class TvPage(ui.Page):
         if self.putting:
             self.putting.stop()  # (your video stays as it was)
             self.putting.over.wait(3)
+        self._hush()
         p, self.player, self.on = self.player, None, False
         if p:
             t = threading.Thread(target=p.close, args=(1,), daemon=True)
@@ -206,7 +211,7 @@ class TvPage(ui.Page):
         threading.Thread(target=quiet_music, daemon=True).start()
         try:
             self.player = mpvlib.Player(*self._pixels(), self._picture, self._told, volume=self.level, subs=self.cc, speak=su.conf_get("tv_audio", tv.SPEAK),
-                                        mine=su.conf_get("tv_tracks", {}), read=tv.reading(), own=su.conf_get("tv_subs", {}), **SOUND, **CC, **self._sub_style())
+                                        mine=su.conf_get("tv_tracks", {}), read=tv.reading(), own=su.conf_get("tv_subs", {}), heard=subsync.known(), **SOUND, **CC, **self._sub_style())
         except OSError as e:
             print("tv:", e)
             return self._nothing("One thing is missing: libmpv. Get it in Settings → Tools, then restart Tech Station")
@@ -242,6 +247,8 @@ class TvPage(ui.Page):
         self._stay()
         p, self.player = self.player, None
         self._baked = {}  # (that's in your settings already)
+        self._hush()
+        self._lined.clear()
         if p:
             p.do("stop")
             threading.Thread(target=p.close, daemon=True).start()
@@ -381,6 +388,7 @@ class TvPage(ui.Page):
     def _start(self, row, i, at=0.0):
         self.paused = False
         self._stay()
+        self._hush(row[i][2]["file"])
         self.now, self.wrong, self._fresh_one, self._over = (row, i), "", True, None
         self._late = time.monotonic() + WAIT
         if self._baked:
@@ -466,6 +474,7 @@ class TvPage(ui.Page):
         elif self.mode == "blue" and self.player and now > self._again:
             self._again = now + AGAIN
             self._find()
+        self._line_soon(now)
         if self._dim() != self._dark:
             self._dark = not self._dark
             self._stay_awake(not self._dark)
@@ -766,7 +775,9 @@ class TvPage(ui.Page):
             if p is not self.player or p.path != x["file"]:
                 return f, False
             if another:
-                p.shift(0)  # (that was for the last ones)
+                subsync.keep(x["file"], None)  # (that was about the last ones)
+                p.line_up(x["file"], None, over=True)
+                self._lined.discard((x["file"], f))
             return f, p.look_again(f) and (not another or p.show(f))  # (your choice: then it stays with this episode)
 
         def found(r):
@@ -798,7 +809,7 @@ class TvPage(ui.Page):
         """What's shown now goes inside the video itself. then(what to tell you), once it's done."""
         p = self.player
         path, which, mine = p.path, p.reads()[0], p.own.get(p.path, {})
-        job = self.putting = subhunt.PutInside(path, which, tv.reading()["want"], mine.get("shift", 0))
+        job = self.putting = subhunt.PutInside(path, which, tv.reading()["want"], p.delay())
         self.put_then = then  # (TV setup can be closed and opened again meanwhile)
 
         def done(r):
@@ -822,8 +833,83 @@ class TvPage(ui.Page):
             mine = own.get(path, {})
             if mine.get("pick") == pick:  # (or you picked others meanwhile)
                 own.pop(path, None)
-                own[path] = {k: v for k, v in {"pick": number, "shift": round(mine.get("shift", 0) - secs, 1)}.items() if v}
+                own[path] = {k: v for k, v in {"pick": number, "shift": round(mine.get("shift", secs) - secs, 1)}.items() if v}  # (not moved by hand: we did)
         return own
+
+    # ------------------------------------------------------------ subtitles that are on time
+    @property
+    def lining(self):
+        return bool(su.conf_get("tv_sub_line", True))
+
+    def want_lining(self, on):
+        """Applies to what comes next. What's moved already stays, unless you move it back."""
+        su.conf_set("tv_sub_line", on)
+        if not on:
+            self._hush()
+
+    def _hush(self, but=""):
+        """Never mind listening, unless it's to this one."""
+        if self._listening and self._listening.video != but:
+            self._listening.stop()
+
+    def _line_soon(self, now):
+        """Every second: is there something new to listen to? Not if you moved them yourself: then you know better."""
+        p = self.player
+        if not (self.lining and self.mode == "video" and p and not self._fresh_one and not self.paused and self._subs()) or self._listening or self.putting or self._hunting or p.by_hand():
+            return
+        to = p.to_hear()
+        if not to or to[:2] in self._lined:
+            return
+        if to[:2] != self._wait_line[0]:
+            self._wait_line = to[:2], now
+        elif now - self._wait_line[1] >= LISTEN:
+            self.line_up()
+
+    def line_up(self, then=None):
+        """Listens when people talk, and moves the subtitles of what's on so they fit. then(what to tell you, the same for on
+        the TV's screen): it was you who asked."""
+        p = self.player
+        to = p.to_hear() if p and self.mode == "video" and not self._fresh_one else None
+        if not to or self._listening:
+            return then and then(*(("Still listening…", "STILL LISTENING") if self._listening else ("There are no subtitles on right now.", "NO SUBTITLES")))
+        path, subs, sound, words = to
+        self._lined.add((path, subs))
+        job = self._listening = subsync.Listen(path, sound, words, p.long)
+
+        def look():
+            stamp, was = subsync.stamp(path, subs), subsync.known().get(path, {})
+            if not then and (was.get("subs"), was.get("stamp")) == (subs, stamp):
+                return was  # (heard it before)
+            r = {"subs": subs, "shift": job.run(), "stamp": stamp}
+            if job.stopped:
+                return None
+            subsync.keep(path, r)
+            return r
+
+        def done(r):
+            self._listening = None
+            if isinstance(r, Exception):
+                print("tv, timing:", repr(r))
+                return then and then("That didn't work: the video can't be read.", "THAT DIDN'T WORK")
+            if not r:
+                return then and then("Stopped listening.", "STOPPED LISTENING")
+            sure = r["shift"] is not None
+            moved = p is self.player and p.line_up(path, r if sure else None, over=bool(then) and sure)
+            if then and sure and p is self.player:
+                self._keep_subs(p)
+            if moved and p.path == path and self.mode == "video" and not then:
+                self.say(f"SUBTITLES {self.timing().upper()}")
+            if then and not sure:
+                then("It can't tell, so they're where they were. Maybe they were made for another copy of it. You can also move them yourself.", "CAN'T TELL. MOVE THEM YOURSELF")
+            elif then:
+                then(*((f"Done: they come {self.timing()} now.", f"SUBTITLES {self.timing().upper()}") if r["shift"] else ("They fit as they are.", "THEY FIT AS THEY ARE")))
+            self._redraw(True)
+        su.background(look, done)
+
+    def timing(self):
+        """Where the subtitles of what's on now are, in words."""
+        secs = self.player.delay() if self.player else 0
+        return f"{abs(secs):g} s {'later' if secs > 0 else 'sooner'}" if secs else "As they are"
 
     # ------------------------------------------------------------ pause
     def pause(self):

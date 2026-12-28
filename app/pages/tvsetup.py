@@ -101,6 +101,8 @@ class TvSetup:
         area.add(ui.setting_row("Show subtitles", self.subs, "On everything that has them. Also in the TV's own menu, and a button on the set."))
         area.add(ui.setting_row("Get missing ones from the internet", ui.switch(page.getting, page.want_getting), "For episodes that don't have any. It tells a "
                                 "subtitle site (Gestdown) which episode, and puts the file next to the video, so Kodi has it too. Movies aren't on there."))
+        area.add(ui.setting_row("Line them up with the voices", ui.switch(page.lining, page.want_lining), "Too early or too late? It listens when people talk, and moves them. "
+                                "On this PC, and your files stay as they are. If it can't tell, or you moved them yourself, it leaves them alone."))
         self.first = ui.combo([(BEST, "Whatever fits best"), ("file", "Separate files first"), ("inside", "Those in the video first")], su.conf_get("tv_sub_first", "") or BEST,
                               lambda k: self._read("tv_sub_first", "" if k == BEST else k))
         area.add(ui.setting_row("If there are more", self.first, "Separate files are .srt, .ass and the like, next to the video or in a folder called Subs."))
@@ -119,6 +121,7 @@ class TvSetup:
         self.pick_said = ui.label("", "dim", "small", wrap=True)
         self.hunt = ui.button("", self._hunt)
         self.inside = ui.button("Put them inside the video…", self._put_inside, tip="So they go wherever the video goes")
+        self.line = ui.button("Line them up", self._line, tip="Listens when people talk, and moves them so they fit")
         self.shift_said = ui.label("", x=0.5)
         self.shift_said.set_width_chars(15)
         small, big = STEPS
@@ -128,7 +131,7 @@ class TvSetup:
         self.sub_row = ui.hideable(ui.vbox(
             ui.setting_row("Which ones", ui.hbox(self.pick_holder, self.file), "Those in the video, the files next to it, or one you choose. "
                            "It's kept for this movie or episode."),
-            ui.hbox(self.hunt, self.inside), self.pick_said,
+            ui.hbox(self.line, self.hunt, self.inside), self.pick_said,
             ui.setting_row("Timing", ui.hbox(self.nudges[-big], self.nudges[-small], self.shift_said, self.nudges[small], self.nudges[big]),
                            "Too late? − brings them sooner. Too early? + holds them back. In seconds, and kept for this one, on the TV tab."), gap=14))
         area.add(self.sub_row)
@@ -169,8 +172,8 @@ class TvSetup:
         self.inside.set_visible(bool(job) or subhunt.PutInside.can(self.path, now))
         self.pick_said.set_text(trouble or ("" if some else "There aren't any with this one yet."))
         self.pick_said.set_visible(bool(self.pick_said.get_text()))
-        secs = mine.get("shift", 0)
-        self.shift_said.set_text(f"{abs(secs):g} s {'later' if secs > 0 else 'sooner'}" if secs else "As they are")
+        self.shift_said.set_text(self.page.timing())
+        self.line.set_visible(now is not None)
         self.subs.set_active(self.page.cc)
 
     def _same(self):
@@ -184,6 +187,19 @@ class TvSetup:
     def _show(self, pick):
         if self._same():
             self.page.show_subs(pick, lambda ok: self.open and self._sub_list("" if ok or pick is None else "That one can't be used. Is it a subtitle file?"))
+
+    def _line(self):
+        if not self._same():
+            return
+        self.line.set_sensitive(False)
+        self.pick_said.set_text("Listening… that takes a few seconds, and longer for a movie.")
+        self.pick_said.show()
+
+        def then(said, _short):
+            if self.open:
+                self.line.set_sensitive(True)
+                self._sub_list(said)
+        self.page.line_up(then)
 
     def _hunt(self):
         if not self._same():
@@ -228,7 +244,7 @@ class TvSetup:
 
     def _shift(self, by):
         if self._same():
-            self.page.shift_subs(round(self.page.player.own.get(self.path, {}).get("shift", 0) + by, 1))
+            self.page.shift_subs(round(self.page.player.delay() + by, 1))
             self._sub_list()
 
     def _choose_file(self):

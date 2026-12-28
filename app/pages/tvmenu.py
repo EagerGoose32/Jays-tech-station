@@ -10,6 +10,7 @@ IDLE = 60      # seconds without a button, and it's gone again
 CHANGES = ("subs", "which", "timing", "track", "shape", "sleep")  # these have a value. The others do something
 
 
+
 class Menu:
     def __init__(self, page):
         self.page, self.at, self.rows = page, 0, []  # rows: [(which, what it says, its value)]
@@ -31,8 +32,8 @@ class Menu:
                 pick = self._pick()
                 self.rows.append(("which", "Which subtitles", next((name for k, name in self.some if k == pick), "Automatic")))
             if on and now is not None:
-                secs = p.own.get(p.path, {}).get("shift", 0)
-                self.rows.append(("timing", "Subtitle timing", f"{abs(secs):g} s {'later' if secs > 0 else 'sooner'}" if secs else "As they are"))
+                self.rows.append(("timing", "Subtitle timing", page.timing()))
+                self.rows.append(("line", "Line them up with the voices", None))
             self.tracks = mpvlib.heard_as(p.tracks)
             if len(self.tracks) > 1:
                 self.rows.append(("track", "Sound", next((name for k, name in self.tracks if k == p.track), "")))
@@ -75,6 +76,9 @@ class Menu:
             self.page.start_over()
         elif which == "keys":
             self.page.show_controls(ASKED)
+        elif which == "line":
+            self.page.say("LISTENING…")
+            self.page.line_up(lambda _said, short: self.page.say(short))
         else:
             self.page.setup()
         return False
@@ -97,7 +101,7 @@ class Menu:
                     page._redraw()
             page.show_subs(to, then)
         elif which == "timing":
-            page.shift_subs(round(p.own.get(p.path, {}).get("shift", 0) + way * STEP, 1))
+            page.shift_subs(round(p.delay() + way * STEP, 1))
         elif which == "track":
             ids = [k for k, _name in self.tracks]
             page.hear(ids[((ids.index(p.track) if p.track in ids else 0) + way) % len(ids)])
