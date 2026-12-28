@@ -26,7 +26,7 @@ class Sidebar(unittest.TestCase):
 
     def test_default_has_a_security_category(self):
         g = layout.load(ALL)
-        self.assertEqual(self._ids(g, "security"), ["netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox", "wallet",
+        self.assertEqual(self._ids(g, "security"), ["netwatch", "sniffer", "pentest", "safety", "crypto", "wallet",
                                                     "privacy"])
         self.assertNotIn("crypto", self._ids(g, "wireless"))
 
@@ -50,7 +50,7 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(old | new, set(ALL) | set(layout.INSIDE) | layout.OFF_SIDEBAR)
         self.assertEqual(len(ALL), len(set(ALL)))
         self.assertFalse(set(ALL) & (set(layout.INSIDE) | layout.OFF_SIDEBAR))
-        self.assertLessEqual(set(layout.INSIDE.values()), set(ALL))
+        self.assertLessEqual(set(layout.INSIDE.values()), set(ALL) | layout.OFF_SIDEBAR)
 
     def test_upgrading_an_untouched_sidebar_gives_the_new_one(self):
         self.assertEqual([(g["id"], g["pages"]) for g in self._upgrade()],
@@ -93,9 +93,9 @@ class Sidebar(unittest.TestCase):
         old = [{"id": "wireless", "name": "Wireless",
                 "pages": ["network", "bluetooth", "netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox"]}]
         self.store = {"side_layout": copy.deepcopy(old), "side_layout_rev": 3}
-        g = layout.load(["network", "bluetooth", "netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox"])
+        g = layout.load(["network", "bluetooth", "netwatch", "sniffer", "pentest", "safety", "crypto"])
         self.assertEqual(self._ids(g, "wireless"), ["network", "bluetooth"])
-        self.assertEqual(set(self._ids(g, "security")), {"netwatch", "sniffer", "pentest", "safety", "crypto", "toolbox"})
+        self.assertEqual(set(self._ids(g, "security")), {"netwatch", "sniffer", "pentest", "safety", "crypto"})  # the tools went to Settings
 
     def test_upgrade_respects_a_page_the_user_moved(self):
         old = [{"id": "wireless", "name": "Wireless", "pages": ["network", "sniffer"]},
@@ -108,8 +108,8 @@ class Sidebar(unittest.TestCase):
     def test_new_pages_land_in_security_after_upgrade(self):
         old = [{"id": "wireless", "name": "Wireless", "pages": ["network", "sniffer"]}]
         self.store = {"side_layout": copy.deepcopy(old), "side_layout_rev": 3}
-        g = layout.load(["network", "sniffer", "crypto", "toolbox"])  # crypto/toolbox weren't in the stored layout
-        self.assertEqual(set(self._ids(g, "security")) & {"crypto", "toolbox"}, {"crypto", "toolbox"})
+        g = layout.load(["network", "sniffer", "crypto", "wallet"])  # crypto/wallet weren't in the stored layout
+        self.assertEqual(set(self._ids(g, "security")) & {"crypto", "wallet"}, {"crypto", "wallet"})
 
 
 if __name__ == "__main__":

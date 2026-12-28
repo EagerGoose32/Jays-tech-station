@@ -27,8 +27,8 @@ class CryptoPage(ui.Page):
                                     "it's really from you, and manage your keys. Tech Station never sees your passphrase "
                                     "— gpg's own pop-up asks for it.")
         if not pgp.have_gpg():
-            self.body.pack_start(ui.cls(ui.label("GnuPG isn't installed yet. Add it from the Security tools page (it's listed as "
-                                                 "GnuPG), then come back.", wrap=True), "warn"), False, False, 0)
+            self.body.pack_start(ui.cls(ui.label("GnuPG isn't installed yet. Add it in Settings → Tools (it's under Security "
+                                                 "tools), then restart Tech Station.", wrap=True), "warn"), False, False, 0)
             return
         self.tabs = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=90)
         self.tabs.set_vhomogeneous(False)

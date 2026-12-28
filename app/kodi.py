@@ -497,7 +497,7 @@ class Hidden:
         if at is None or not shutil.which(at[1][0]):
             raise Trouble("Kodi isn't installed.")
         if not shutil.which("Xvfb") or not shutil.which("xauth"):
-            raise Trouble("One small thing is missing. In a terminal: sudo apt install xvfb xauth")
+            raise Trouble("One small thing is missing: the hidden screen. Get it in Settings → Tools.")
         mend()
         self.screen = self.kodi = None
         self.closed = self.leave = False

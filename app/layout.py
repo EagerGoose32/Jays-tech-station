@@ -9,7 +9,7 @@ DEFAULT = [
     {"id": "system", "name": "System", "pages": ["health", "drives", "backups", "power", "display"]},
     {"id": "wireless", "name": "Wireless", "pages": ["network", "bluetooth", "wardrive", "scanlab"]},
     {"id": "security", "name": "Security", "pages": ["netwatch", "sniffer", "pentest", "safety", "crypto",
-                                                     "toolbox", "wallet", "privacy"]},
+                                                     "wallet", "privacy"]},
     {"id": "devices", "name": "Devices", "pages": ["audio", "mouse", "keyboard", "controller", "capture", "phone",
                                                    "keys", "watch", "quest", "androiddev", "flipper"]},
     {"id": "work", "name": "Repair kit", "pages": ["jobs", "repairkit", "transfer"]},
@@ -23,6 +23,7 @@ TABS = {
     "androiddev": ("Android dev", [("androiddev", "Build & install"), ("devlogs", "Logs & crashes"),
                                    ("devapp", "App inspector"), ("devtools", "Device tools")]),
     "privacy": ("Privacy", [("privacy", "Dashboard"), ("online", "Going online")]),
+    "settings": ("Settings", [("settings", "General"), ("toolbox", "Tools")]),
     "jobs": ("Jobs", [("jobs", "Jobs"), ("customers", "Customers")]),
 }
 INSIDE = {p: spot for spot, (_t, parts) in TABS.items() for p, _l in parts if p != spot}

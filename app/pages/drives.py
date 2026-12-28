@@ -308,7 +308,7 @@ class DrivesPage(ui.Page):
 
     def fake_full(self, d, mount):
         if not shutil.which("f3write") and not su.FAKE:
-            return self.status("The fake-drive checker (f3) isn't installed yet. Run install.sh again.")
+            return self.status("The fake-drive checker (F3) isn't installed yet. Get it in Settings → Tools.")
         if not ui.confirm(self.app.win, "Check if this stick is fake?",
                           "Fills the free space with test files, reads them all back, then deletes them. Your "
                           "existing files are kept. On a big slow stick this can take an hour.", "Start check"):
@@ -399,7 +399,7 @@ class DrivesPage(ui.Page):
 
     def make_ventoy(self, d):
         if not os.path.exists("/opt/ventoy/Ventoy2Disk.sh") and not su.FAKE:
-            return self.status("Ventoy isn't installed yet. Run install.sh again.")
+            return self.status("Ventoy isn't installed yet. Get it in Settings → Tools.")
         if not self._erase_ok(d, "Make Ventoy stick",
                               "Ventoy wipes the stick once, then you just copy ISO files onto it and pick one at "
                               "boot. Great for a repair kit."):

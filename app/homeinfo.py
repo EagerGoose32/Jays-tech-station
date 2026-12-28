@@ -20,7 +20,7 @@ ABOUT = {
     "pentest": "Open ports and weak spots. Not a virus scan",
     "safety": "Is this Wi-Fi safe? For hotels and cafés",
     "crypto": "Lock files and messages with a key (PGP)",
-    "toolbox": "Nmap, Wireshark and other testing tools",
+    "toolbox": "What this hub uses, security and Kali tools",
     "wallet": "Make and keep crypto wallet keys, offline",
     "privacy": "How private this PC is, and what this app sends",
     "audio": "Speakers, mic, headphones and USB sound",

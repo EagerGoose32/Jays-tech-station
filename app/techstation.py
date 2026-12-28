@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.66.0"
+VERSION = "3.67.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -570,7 +570,7 @@ class Window(Gtk.ApplicationWindow):
             self.view.set_visible_child_name("pages")
             self.layout_changed()
             self.app.say("Saved.")
-            st = self.pages.get("settings")
+            st = self.app.page("settings")
             if self.stack.get_visible_child_name() == "settings" and hasattr(st, "refresh"):
                 st.refresh()
 
@@ -1408,7 +1408,7 @@ class App(Gtk.Application):
         if new:
             self.win.upd_btn.set_label(f"Update to {new[0][0]}")
         self.win.upd_btn.set_visible(bool(new))
-        st = self.win.pages.get("settings")
+        st = self.page("settings")
         if hasattr(st, "fill_updates"):
             st.fill_updates()
 

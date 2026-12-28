@@ -25,7 +25,8 @@ WORDS = {
     "netwatch": "network watch who is on my wifi devices lan scan bandwidth data usage hog kick off pause block throttle slow down limit arp device list freeloader mac address router my network parental controls netcut",
     "wallet": "wallet crypto cryptocurrency bitcoin ethereum litecoin dogecoin btc eth seed recovery phrase mnemonic bip39 bip44 xpub address keys import export generate self custody cold storage",
     "crypto": "crypto pgp gpg gnupg encrypt decrypt sign verify signature key keychain keyring keypair public private passphrase openpgp armor message secure",
-    "toolbox": "toolbox tools security pentest launcher install update reinstall nmap wireshark tcpdump aircrack john the ripper hashcat gnupg version check launch",
+    "toolbox": "toolbox tools security pentest launcher install update upgrade reinstall remove uninstall dependencies dependency missing programs packages apt flathub kali linux "
+               "maltego nmap wireshark tcpdump aircrack john the ripper hashcat gnupg kodi ffmpeg adb scrcpy ventoy version check launch",
     "pentest": "pentest penetration testing security audit port scan nmap open ports services tls ssl certificate https encryption wifi security wpa wep vulnerability exposed internet lab authorized own network",
     "sniffer": "packet sniffer capture pcap wireshark tcpdump dns names traffic protocols top talkers monitor network analyze devices sites trackers ads privacy risk sort signal device type read packets contents payload hex inspect analysis own network",
     "wardrive": "wigle wardriving war driving gadgets airpods earbuds buds airtag tracker trackers map gps scan "

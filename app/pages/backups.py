@@ -330,7 +330,7 @@ class BackupsPage(ui.Page):
     def _timeshift_info(self):
         cfg = bk.timeshift_config()
         if not su.have("timeshift"):
-            self.ts_l.set_text("Timeshift isn't installed (sudo apt install timeshift).")
+            self.ts_l.set_text("Timeshift isn't installed. Get it in Settings → Tools.")
         elif not cfg:
             self.ts_l.set_text("Timeshift isn't set up yet. Open Timeshift once, pick RSYNC, pick a drive (the system "
                                "drive is fine for this), and turn on daily snapshots.")
