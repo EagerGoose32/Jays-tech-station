@@ -331,10 +331,10 @@ class Setup(Channel):
                 box.d.destroy()
 
 
-for _name in [k for k in dir(Channel) if k.startswith("test_") and k != "test_in_tv_setup"]:
-    setattr(Setup, _name, None)
-for _name in [k for k in dir(S.Set) if k.startswith("test_")]:
+for _name in [k for k in dir(S.Set) if k.startswith("test_") and k not in vars(Channel)]:
     setattr(Channel, _name, None)  # (those are in test_tvset.py)
+for _name in [k for k in dir(Channel) if k.startswith("test_") and k not in vars(Setup)]:
+    setattr(Setup, _name, None)
 
 
 if __name__ == "__main__":
