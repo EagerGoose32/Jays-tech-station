@@ -11,6 +11,7 @@ GREEN, YELLOW, WHITE, NAVY = (0.25, 1, 0.3), (1, 0.87, 0.2), (1, 1, 1), (0.05, 0
 MONO, SANS = "DejaVu Sans Mono", "DejaVu Sans"
 HALF = 1800                    # seconds in a column of the guide
 ROWS = 7                       # channels on a page of it. One less if it says what a show is about
+SEEN = 9                       # rows of the TV's own menu you see at a time. More would cover the subtitles
 SAFE = 26                      # those sets cut off the edges, so nothing important was there
 MOST = 1280                    # no wider than this, however wide your screen is
 WIDE, SLIM = 1.62, 1.4         # how wide the set is for its height: with big speakers, and with thin ones
@@ -518,57 +519,79 @@ def _arrows(cr, half, end, y):
     cr.fill()
 
 
-def menu(cr, title, about, rows, at, keys, w=W):
+def menu(cr, title, about, rows, at, top, keys, w=W):
     """The TV's own menu, over the picture but above the subtitles, so you see what you change. rows: [(what, its value, or None if it has none,
-    is there more inside)]. Returns [((x, y, w, h), (which row, which way))], for the mouse. Way 0: the row itself."""
-    x, y, wide, high, spots = SAFE - 4, SAFE - 4, 372, 29, []
-    tall = 66 + high * len(rows) + 34
+    how far in: 0 to 2, is it unfolded, or None if it doesn't fold)], and top: the first one you see. keys: [(button, what it does, or None)].
+    Returns [((x, y, w, h), (which row, which way))], for the mouse. Way 0: the row itself."""
+    x, y, wide, high, spots = SAFE - 4, SAFE - 4, 400, 29, []
+    seen, blue = rows[top:top + SEEN], (0.45, 0.55, 0.95)
+    first = y + 78
+    tall = 78 + high * len(seen) + 50
     cr.set_source_rgba(*NAVY, 0.94)
     cr.rectangle(x, y, wide, tall)
     cr.fill()
-    cr.set_source_rgb(0.45, 0.55, 0.95)
+    cr.set_source_rgb(*blue)
     cr.set_line_width(2)
     cr.rectangle(x + 1, y + 1, wide - 2, tall - 2)
     cr.stroke()
     font(cr, 19, SANS)
     write(cr, x + 16, y + 29, fit(cr, title, wide - 32), YELLOW, shadow=1)
     font(cr, 13, SANS)
-    write(cr, x + 16, y + 50, fit(cr, about, wide - 32), (0.75, 0.82, 1), shadow=0)
-    gap = 18 if any(more for _what, _value, more in rows) else 0  # (for the › at the end)
-    for i, (what, value, more) in enumerate(rows):
-        top, here = y + 62 + i * high, i == at
+    for i, line in enumerate(_lines(cr, about, wide - 32)[:2]):
+        write(cr, x + 16, y + 49 + 17 * i, fit(cr, line, wide - 32), (0.75, 0.82, 1), shadow=0)
+
+    def fold(cx, cy, open_, color):
+        cr.new_path()  # (or a line comes along from the letters)
+        cr.set_source_rgb(*color)
+        cr.set_line_width(2.4)
+        for k, (dx, dy) in enumerate(((-4.5, -2.2), (0, 2.3), (4.5, -2.2)) if open_ else ((-2.2, -4.5), (2.3, 0), (-2.2, 4.5))):
+            (cr.line_to if k else cr.move_to)(cx + dx, cy + dy)
+        cr.stroke()
+    for k, (what, value, deep, folds) in enumerate(seen):
+        i, row, here = top + k, (x + 8, first + k * high, wide - 16, high), top + k == at
+        if deep:  # what's in a list is lighter, so you see where it ends
+            cr.set_source_rgba(*blue, 0.13 * deep)
+            cr.rectangle(*row)
+            cr.fill()
         if here:
             cr.set_source_rgb(*YELLOW)
-            cr.rectangle(x + 8, top, wide - 16, high - 2)
+            cr.rectangle(*row[:3], high - 2)
             cr.fill()
-        ink = (0.02, 0.02, 0.1) if here else WHITE
-        font(cr, 16, SANS)
-        write(cr, x + 16, top + 19, what, ink, shadow=0)
-        row, end = (x + 8, top, wide - 16, high), x + wide - 16
-        if more:
-            cr.new_path()  # (or a line comes along from the letters)
-            cr.set_source_rgb(*(ink if here else (0.55, 0.65, 1)))
-            cr.set_line_width(2.4)
-            cr.move_to(end - 6, top + 8.5)
-            cr.line_to(end - 1, top + 13.5)
-            cr.line_to(end - 6, top + 18.5)
-            cr.stroke()
-        if value is None:
-            spots.append((row, (i, 0)))
-            continue
-        end -= gap
-        room = wide - 60 - gap - cr.text_extents(what).x_advance
-        text = fit(cr, value, room - 24)
-        write(cr, end - 17 * here, top + 19, text, ink, right=True, shadow=0)
-        if here:
-            half = end - 17 - cr.text_extents(text).x_advance - 12
-            cr.new_path()
-            _arrows(cr, half, end, top + 13.5)
-            spots.append(((half - 12, top, 24, high), (i, -1)))
-            if more:
-                spots.append(((end - 14, top, 22, high), (i, 1)))
-        spots.append((row, (i, 0 if more else 1)))
-    _keys(cr, x + 16, y + tall - 13, keys, wide - 32)
+        ink, line = (0.02, 0.02, 0.1) if here else WHITE, row[1] + 19
+        start, end = x + 36 + 20 * deep, x + wide - 18
+        if folds is not None:
+            fold(start - 13, row[1] + 13.5, folds, ink if here else (0.55, 0.65, 1))
+        font(cr, 15 if deep else 16, SANS)
+        text = fit(cr, what, end - start - (0 if value is None else 90))
+        write(cr, start, line, text, ink, shadow=0)
+        if value is not None:
+            said = fit(cr, value, end - start - cr.text_extents(text).x_advance - 42)
+            write(cr, end - 17 * here, line, said, ink if here or deep else (0.75, 0.82, 1), right=True, shadow=0)
+            if here:
+                half = end - 17 - cr.text_extents(said).x_advance - 12
+                cr.new_path()
+                _arrows(cr, half, end, row[1] + 13.5)
+                spots.append(((half - 12, row[1], 24, high), (i, -1)))
+                if folds is not None:
+                    spots.append(((end - 14, row[1], 22, high), (i, 1)))
+        spots.append((row, (i, 0 if value is None or folds is not None else 1)))
+    if len(rows) > SEEN:  # there's more, and where you are in it
+        long = high * len(seen)
+        for color, a, much in (((*blue, 0.35), 0, 1), ((0.75, 0.82, 1, 1), top / len(rows), SEEN / len(rows))):
+            cr.set_source_rgba(*color)
+            cr.rectangle(x + wide - 6, first + long * a, 3, long * much)
+            cr.fill()
+    # every button, always in the same place, and grey if it does nothing on this row
+    each = (wide - 24) / 3
+    for size in (13, 12, 11, 10):
+        font(cr, size, SANS)
+        if all(cr.text_extents(f"{b} {does or ''}").x_advance + 13 <= each for b, does in keys):
+            break
+    for k, (button, does) in enumerate(keys):
+        a, b = x + 16 + each * (k % 3), first + high * len(seen) + 20 + 18 * (k // 3)
+        write(cr, a, b, button, YELLOW if does else (0.36, 0.38, 0.55), shadow=0)
+        if does:
+            write(cr, a + cr.text_extents(button).x_advance + 5, b, does, (0.75, 0.82, 1), shadow=0)
     return spots
 
 

@@ -368,10 +368,11 @@ class Channel(S.Set):
         p.menu.press("right")                     # (no folder of yours, so only ours or none)
         self.assertEqual(self.store["tv_weather_music"], "off")
         p.menu.press("open")
-        self.assertEqual(p.menu.rows[0][0], "music")
+        self.assertEqual([r[0] for r in p.menu.rows][:4], ["sound", "bass", "treble", "speaker"])  # nobody talks, so no lip sync
         p.compose()
-        p.menu.press("r1")
-        self.assertEqual(p.menu.where, "set")
+        for there in ("channels", "set"):
+            p.menu.press("r1")
+            self.assertEqual(p.menu.where, there)
         p.menu.press("r1")
         self.assertEqual(p.menu.where, "sound")
         self.assertTrue(T.until(lambda: p._playing == 0 and wx.song is None))

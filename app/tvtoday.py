@@ -362,7 +362,7 @@ _CHIEF = r"president|(prime |deputy |foreign |interior |finance |defen[cs]e |edu
 _DEAL = Says(r"acquires?|acquired|acquisition of|to (buy|purchase)|buyout|merges?|merger|takeover", r"billion|million|compan(y|ies)|corporation|firm|bank|airlines?|manufacturer|platform|conglomerates?|Corp|Inc",
              r"chips|aircraft|jets|air ?liners?|stakes?|shares? of|submarines?|weapons|missiles|LNG|crude|vaccines?|tariffs?")
 
-# What you can play something for (Settings, or TV setup → Special days): {what it's called in your settings: (what you pick, what the guide says, is a story about it?, on how many days of
+# What you can play something for (Settings, or TV setup → Holidays and news): {what it's called in your settings: (what you pick, what the guide says, is a story about it?, on how many days of
 # 2026 that was in there)}. Only what's in the news about once a month, or you'd wait forever. The numbers are from Wikipedia's news of that year.
 EVENTS = {
     "iran": ("Americans bomb Iran, or are on the ground there", "Iran", in_iran, 48),

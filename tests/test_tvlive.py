@@ -518,7 +518,7 @@ class Channel(S.Set):
         self.assertEqual(p.menu.rows[:2], [("watch", "Watch", "Live video"), ("station", "Station", "News 12 New York")])
         self.assertNotIn("over", [r[0] for r in p.menu.rows])
         p.compose()
-        for where in ("subs", "picture", "sound", "set"):
+        for where in ("subs", "picture", "sound", "channels", "set"):
             p.menu.into(where)
             p.compose()
         p.menu.out()

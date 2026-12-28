@@ -30,14 +30,14 @@ It's made for people who are **new to Linux**: everything a button does is expla
 - **It knows what day it is**: Christmas episodes at Christmas, Halloween ones in October. And if you switch it on, something of yours that goes with the last 30 days of news: AI gets machines that turn on people. Or say it yourself: play this episode when that happens. The guide says TODAY, and why.
 - **It feels like one**: static between channels, a cable box with green digits, a logo in the corner (or your own), stripes over the picture when you fast forward, a click and a hum when it goes on, and a picture that lights the room.
 - **But you can do what you couldn't in 2003**: pause, rewind, skip a show, or start it from the beginning.
-- **Its own menu**, on its own screen, while the show goes on behind it: subtitles, sleep timer, how the picture looks (from Movie to a worn-out tube, with sliders) and how it sounds (clear voices, late night, bass, lip sync).
+- **Its own menu**, on its own screen, while the show goes on behind it. It's a few lists that fold, with every button along the bottom: subtitles, sleep timer, how the picture looks (from Movie to a worn-out tube, with sliders), how it sounds (clear voices, late night, bass, lip sync), and which channels there are.
 - **Subtitles** from the video or your own files, in the size and color you like, and too early or late? It listens when people talk and lines them up by itself. An episode has none? It can look them up on the internet and keep them next to the video, or put them inside it (off until you switch it on).
 - **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer turns the sound down bit by bit and switches it off.
 
 <p>
   <img src="docs/screenshots/tv-weather.png" width="49%" alt="The weather channel: the next 7 days, on a TV from 2003">
   <img src="docs/screenshots/tv-guide.png" width="49%" alt="The TV guide: what is playing, and what is on now and next on every channel">
-  <img src="docs/screenshots/tv-menu.png" width="49%" alt="The TV's own menu, over a cartoon: subtitles, picture, sound, sleep timer">
+  <img src="docs/screenshots/tv-menu.png" width="49%" alt="The TV's own menu, over a cartoon: lists that fold for subtitles, picture, sound and channels, with the buttons at the bottom">
   <img src="docs/screenshots/tv-forward.png" width="49%" alt="Fast forward, with stripes over the picture like a VCR">
   <img src="docs/screenshots/tv-channel.png" width="49%" alt="Making a channel: horror or mystery, from 1989 or before, with the mood weird">
 </p>
