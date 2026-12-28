@@ -454,14 +454,46 @@ OURS = ("<advancedsettings version=\"1.0\"><jsonrpc><tcpport>{port}</tcpport></j
     f'<setting id="{x}">false</setting>' for x in SHUT) + "</advancedsettings>")
 
 
+LEFT = re.compile(r"--settings=(/.*/tech-station-kodi-[^/]+)/ours\.xml")  # how we know one of ours
+
+
 def _spare(data):
     """Your Kodi settings from before the hidden one opened. Only there while it's open, or if it never got to put them back."""
     return os.path.join(data, "guisettings.xml.tech-station")
 
 
+def leftovers():
+    """Hidden Kodis whose Tech Station is gone: an update stops it halfway. [(process, its folder in /tmp)]"""
+    out = []
+    for p in psutil.process_iter(["cmdline"]):
+        ours = next((m[1] for m in (LEFT.fullmatch(x) for x in p.info["cmdline"] or ()) if m), None)
+        try:
+            if ours and p.uids().real == os.getuid() and not any("techstation.py" in x for up in p.parents() for x in up.cmdline()):
+                out.append((p, ours))
+        except psutil.Error:  # (gone by itself meanwhile)
+            pass
+    return out
+
+
+def sweep():
+    """Close those. Nobody can see them, they keep the PC busy, and as long as there's one it looks like Kodi is open. Hold GATE."""
+    left = leftovers()
+    for how in ("terminate", "kill"):
+        for p, _dir in left:
+            try:
+                getattr(p, how)()
+            except psutil.Error:
+                pass
+        if not psutil.wait_procs([p for p, _dir in left], timeout=5)[1]:
+            break
+    for d in {d for _p, d in left}:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def mend():
-    """If the PC or Tech Station went off while the hidden Kodi was open, what we had switched off in there can still be off. Only that goes back: you may
-    have changed other things since. (With a Kodi open there's no use, it writes its own when it closes.)"""
+    """If the PC or Tech Station went off while the hidden Kodi was open, that one goes, and what we had switched off in there can still be off. Only that
+    goes back: you may have changed other things since. (With a Kodi open there's no use, it writes its own when it closes.)"""
+    sweep()
     at = where()
     if at is None or not os.path.exists(_spare(at[0])) or running():
         return
