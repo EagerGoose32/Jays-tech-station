@@ -3,6 +3,7 @@ Kodi that does what it's told)"""
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -13,6 +14,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "app"), HERE]
+import psutil  # noqa: E402
 import test_kodi as K  # noqa: E402
 import test_tv as V  # noqa: E402
 
@@ -370,6 +372,27 @@ class Settings(Base):
         with open(d + "/guisettings.xml") as f:
             self.assertEqual(f.read(), line("true") + line("7", "volume"))  # what you changed since stays
         self.assertEqual((os.path.exists(d + "/guisettings.xml.tech-station"), os.listdir(d + "/keymaps")), (False, []))
+
+
+class Leftover(Base):
+    """A hidden Kodi whose Tech Station was stopped halfway, by an update."""
+
+    def pretend(self, folder, boss="sh"):
+        """Something that looks like Kodi, and the process that started it."""
+        os.makedirs(f"{self.top}/{folder}")
+        kid = f"bash -c 'while :; do sleep 0.1; done' kodi.bin --settings={self.top}/{folder}/ours.xml & echo $!; wait"
+        p = subprocess.Popen(["bash", "-c", kid, boss], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(lambda: (os.killpg(p.pid, 9), p.wait(), p.stdout.close()))
+        return p, int(p.stdout.readline())
+
+    def test_only_those_go(self):
+        alive = lambda pid: psutil.pid_exists(pid) and psutil.Process(pid).status() != "zombie"  # noqa: E731
+        _p, left = self.pretend("tech-station-kodi-a")
+        _p, busy = self.pretend("tech-station-kodi-b", "/x/techstation.py")   # its Tech Station is still there
+        _p, yours = self.pretend("my-kodi")
+        kodi.sweep()
+        self.assertEqual([alive(x) for x in (left, busy, yours)], [False, True, True])
+        self.assertEqual(sorted(x for x in os.listdir(self.top) if "kodi-" in x or x == "my-kodi"), ["my-kodi", "tech-station-kodi-b"])
 
 
 class OnTv(V.Home):

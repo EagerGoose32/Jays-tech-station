@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.72.2
+- An update could leave the hidden Kodi running that keeps your library in step with your drive. Then new episodes didn't show up any more, and a movie could say "Kodi is open, but it doesn't answer". Tech Station closes a leftover one by itself now, and never the Kodi you opened
+
 ## 3.72.1
 - **Quieter fans while the TV is on**, on laptops with two graphics chips. The TV had the big NVIDIA card unpack the video, so it stayed awake as long as a show was on. Now the small one in the processor does it, and the big one only helps if that can't
 
