@@ -9,11 +9,13 @@ import mpvlib
 import privacy
 import subhunt
 import sysutil as su
+import tunes
 import tv
 import tvlook
 import tvmine
 import ui
-from pages import tvchannel, tvinside, tvwhen
+import weather
+from pages import tvchannel, tvinside, tvweather, tvwhen, weatherbox
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
@@ -80,6 +82,9 @@ class TvSetup:
         area.add(ui.setting_row("Channel logo in the corner", self.logos, "See-through, and out of the way of the subtitles and of what the TV writes itself."))
         area.add(ui.setting_row("Your own logos", ui.button("Open the folder", self._logo_folder), "Put a picture in it and call it after the channel's number or its name, "
                                 "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel."))
+        self.sky = ui.vbox(gap=14)
+        channels.add(self.sky)
+        self._weather()
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
         channels.add(ui.vbox(ui.label("Special days", "b"), ui.label("Something of yours that goes with today, in the evening. The guide says TODAY, and why.", "dim", "small", wrap=True), gap=2))
@@ -330,6 +335,55 @@ class TvSetup:
         if ok and file and self.open:
             su.conf_set("tv_sub_folder", os.path.dirname(file))
             self._show(file)
+
+    # ------------------------------------------------------------ the weather channel
+    def _weather(self):
+        """As it is now: other rows while the weather is off."""
+        page = self.page
+        for w in self.sky.get_children():
+            w.destroy()
+        self.sky.add(ui.vbox(ui.label("Weather channel", "b"), ui.label(f"On channel {tv.WEATHER}: your weather like it was on TV around 2005, page after page, with music.",
+                                                                     "dim", "small", wrap=True), gap=2))
+        town = ui.button("Change…" if weather.on() else "Set up…", lambda: weatherbox.TownWindow(page.app, None, self.d, self._weathered))
+        if not weather.on():
+            self.sky.add(ui.setting_row("The weather is off", town, "It has to go online, so it's your choice. It's the same weather as at the top of Home."))
+            return self.sky.show_all()
+        self.sky.add(ui.setting_row("On the TV", ui.switch(su.conf_get("tv_weather", True), lambda on: su.conf_set("tv_weather", on))))
+        now = weather.town()
+        self.sky.add(ui.setting_row("Your town", town, f"{now['name']}." if now else "Where this PC is, by the places it knows."))
+        its = ui.combo(list(tunes.WHICH.items()), tunes.which(), self._music)
+        self.sky.add(ui.setting_row("Music", its, tunes.CREDIT + "."))
+        where = tunes.folder()
+        self.sky.add(ui.setting_row("Your own music", ui.button("Choose a folder…", self._music_folder), (f"{where}. " if where else "") +
+                                    "Everything in it and in its folders, in any order. It's only played, never copied or changed."))
+        self.sky.show_all()
+
+    def _weathered(self):
+        """You picked a town, or switched it off."""
+        if self.open:
+            self._weather()
+
+    def _music(self, k):
+        if k in ("mine", "both") and not tunes.folder():
+            return self._music_folder(k)
+        self.page.weather.want_music(k)
+
+    def _music_folder(self, k="mine"):
+        d = Gtk.FileChooserDialog(title="Music for the weather channel", transient_for=self.d, modal=True, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ui.cls(d.add_button("Use it", Gtk.ResponseType.OK), "go")
+        d.set_default_response(Gtk.ResponseType.OK)
+        start = tunes.folder() or su.conf_get("music_dir", "") or os.path.join(su.HOME, "Music")
+        if os.path.isdir(start):
+            d.set_current_folder(start)
+        ok, where = d.run() == Gtk.ResponseType.OK, d.get_filename()
+        d.destroy()
+        if not self.open:
+            return
+        if ok and where:
+            su.conf_set("tv_weather_folder", where)
+            self.page.weather.want_music(k if k == "both" or tunes.which() != "both" else "both")
+        GLib.idle_add(lambda: (self._weathered(), False)[1])  # (the row that asked is in there)
 
     # ------------------------------------------------------------ channels
     def _channels(self, lib):

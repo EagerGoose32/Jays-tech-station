@@ -23,6 +23,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 ![The TV tab: a cartoon on channel 4, with subtitles and the channel's logo in the corner](docs/screenshots/tv.png)
 
 - **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, say what's on each of them down to the seasons, add one for any show or network, and put them in your own order.
+- **A weather channel** with jazz, the way local weather looked on TV around 2005: right now, the next hours, the towns around you and the next 7 days, all day long. Or with your own music. It's there once you turn on the weather at the top of Home.
 - **Channels you make**: old horror, short cartoons, whatever you haven't watched yet. Pick from genre, year, length, network and more, or make up variables of your own, like a mood, and tick which shows and movies are what.
 - **A real schedule.** Everything has its time: the same kind of thing at the same hour every day, and shows go on with the next episode. It goes on while you're not watching, too. The guide shows what's on now and what's next. Go to something later and play it right away, or get a reminder when it starts.
 - **It knows what day it is**: Christmas episodes at Christmas, Halloween ones in October. And if you switch it on, something of yours that goes with the last 30 days of news: AI gets machines that turn on people. Or say it yourself: play this episode when that happens. The guide says TODAY, and why.
@@ -33,6 +34,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 - **Made for the couch**: your game controller is the remote, it fills the whole screen, and a sleep timer turns the sound down bit by bit and switches it off.
 
 <p>
+  <img src="docs/screenshots/tv-weather.png" width="49%" alt="The weather channel: the next 7 days, on a TV from 2003">
   <img src="docs/screenshots/tv-guide.png" width="49%" alt="The TV guide: what is playing, and what is on now and next on every channel">
   <img src="docs/screenshots/tv-menu.png" width="49%" alt="The TV's own menu, over a cartoon: subtitles, picture, sound, sleep timer">
   <img src="docs/screenshots/tv-forward.png" width="49%" alt="Fast forward, with stripes over the picture like a VCR">
@@ -93,7 +95,7 @@ A few tabs sit next to it in the title bar:
   <img src="docs/screenshots/lab.png" width="49%" alt="Lab: all your gear in one place, what your last drive found, and pages for tinkering">
 </p>
 
-The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors).
+The top of Home also has a kind word for the day (click it for Sun Tzu and friends on standing your ground instead) and, if you turn it on, your weather (from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); town search by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, and the towns on the weather channel from [GeoNames](https://www.geonames.org/), CC BY 4.0).
 
 **On the couch?** **F11** (or OPTIONS on a controller) makes it full screen, with everything as big as your screen allows. And it works with a **game controller**: press any button while its window is in front and a ring shows where you are, gliding from button to button. The mouse pointer hides until you touch the mouse. D-pad to move, ✕ to open, ○ to go back, and the bar at the bottom shows the rest. For text boxes it points you to **Phone Keys**, so you can type on your phone. It never listens while another program is in front.
 
@@ -305,7 +307,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Settings → Tools** can only install what's listed there (the root helper has a fixed list of its own). It uses your normal package manager with a password prompt, never adds a software source, and never removes another program to make room.
 - **Scan Lab names things, not people.** It reads what a gadget broadcasts to tell what it is and who made it. Phones and trackers change their address so they can't be followed, and Tech Station doesn't try to link one address to the next.
 - **One door to the internet.** Everything Tech Station requests itself goes through `app/privacy.py` (or asks it first, for name lookups and port scans), and a test fails if any other file opens its own connection. A VPN that leaks name lookups or IPv6 doesn't count as on. The **Privacy** page shows each thing that may go out, what went out since you opened the app, and lets you allow it always, only while your VPN is on, or never. It isn't a firewall: links open in your browser, updates and add-on installs run in a terminal, and other programs make their own connections.
-- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, album covers for players that stream (from wherever the player says, like Spotify), the weather on Home, missing subtitles for the TV (Gestdown gets the show, season and episode), the news for what's on TV (Wikipedia, the same pages for everyone), what you type on the Ask tab, ISO updates you ask for, and the update check below. **Privacy → Going online** lists every one of them, and most are off until you switch them on.
+- **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, album covers for players that stream (from wherever the player says, like Spotify), the weather on Home and on the TV, missing subtitles for the TV (Gestdown gets the show, season and episode), the news for what's on TV (Wikipedia, the same pages for everyone), what you type on the Ask tab, ISO updates you ask for, and the update check below. **Privacy → Going online** lists every one of them, and most are off until you switch them on.
 - **The update check is off until you switch it on.** It reads one public file from GitHub once a day (GitHub sees your IP address, like any website you open) and never installs anything by itself.
 
 ---
@@ -351,7 +353,7 @@ This is a learning-friendly project: small, readable Python + GTK 3, no build st
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The DS4 Hub (`addons/ds4-hub/`) and Scan Lab (`addons/scan-lab/`) add-ons are GPL-3.0, see their own LICENSE files.
+MIT, see [LICENSE](LICENSE). The DS4 Hub (`addons/ds4-hub/`) and Scan Lab (`addons/scan-lab/`) add-ons are GPL-3.0, see their own LICENSE files. The music of the weather channel is by [Kevin MacLeod](https://incompetech.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see [app/music/CREDITS.md](app/music/CREDITS.md).
 
 ## Credits
 

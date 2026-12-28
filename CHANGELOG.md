@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.77.0
+- **A weather channel on the TV**, on channel 2, the way local weather looked on TV around 2005: right now, the next hours, the towns around you, the next 7 days, and the sun and the moon. Pages glide into each other, and the time, the temperature and the song stay along the bottom
+- **With jazz.** Twelve songs by Kevin MacLeod come with it. Or play your own: **TV setup → Channels → Weather channel → Choose a folder…**, mixed with those or instead of them. They're only played, never copied or changed. The TV's own menu has Music under Sound too
+- L1 and R1 are the page before and the next one, hold R1 for another song, and ✕ keeps a page there. After 11 PM it's darker and softer
+- It's there if the weather at the top of Home is on, because it's the same weather, from MET Norway. The channel also asks them for a few bigger towns around you, only while it's on. That's on the Privacy page too
+- Pages stand still between two of them, so it's a lot less work for your PC than a show
+
 ## 3.76.0
 - **You say what's on every TV channel**, also the ones that made themselves: Cartoons, Comedy, Drama, Movies, Late Night, a network, or one show all day. **TV setup → Channels → Your lineup**, and **Change…** next to the channel. Tick what belongs on it, any show or movie you have, and untick what doesn't
 - **Down to the seasons.** Only the first five of a show? Press "All 13 seasons" next to it and untick the rest

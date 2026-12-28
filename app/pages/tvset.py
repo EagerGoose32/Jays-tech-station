@@ -18,7 +18,7 @@ import ui
 import weather
 import tvlook
 import volume
-from pages import tvlight, tvmenu, tvsetup
+from pages import tvlight, tvmenu, tvsetup, tvweather
 from pages.watchbox import quiet_music
 
 HISS = "anoisesrc=color=white:amplitude=0.065:r=48000,highpass=f=120,aemphasis=type=75fm:mode=reproduction,lowpass=f=12000"
@@ -102,7 +102,7 @@ class TvPage(ui.Page):
         ui.describe(self.area, "TV", "Enter switches it on")
         self.widget = self.area
         self.lib, self.on, self.visible, self.player = None, False, False, None
-        self.mode = "snow"                # what the tube shows: "snow", "video" or "blue"
+        self.mode = "snow"                # what the tube shows: "snow", "video", "blue" or "weather"
         self.wrong = ""                   # and why, if it's blue
         self.n, self.before, self.now = su.conf_get("tv_last", 0), None, None  # now: (its row, which one)
         self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_subtitles", True))
@@ -167,6 +167,7 @@ class TvPage(ui.Page):
         self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, tube.W, tube.H)
         self.work = queue.Queue()
         self._worker = None
+        self.weather = tvweather.Show(self)
         self._watch_marks()
 
     # ------------------------------------------------------------ coming and going
@@ -295,13 +296,17 @@ class TvPage(ui.Page):
         if self._any():
             self.tune(self.n)
 
+    def channels(self):
+        """{number: what it's called} of all there is to flip through."""
+        return {**({tv.WEATHER: "Weather"} if tvweather.there() else {}), **{c["id"]: c["title"] for c in tv.guide(self.lib)}}
+
     def _any(self):
         """Is there a channel at all? Also makes sure you're on one. If there's none, it says why."""
-        nums = [c["id"] for c in tv.guide(self.lib)]
+        nums = list(self.channels())
         if not nums:
             self._nothing(NONE_ON if self.lib and tv.picks()["off"] else "There are no channels yet. They're made of the shows and movies in your Kodi library.")
         elif self.n not in nums:
-            self.n = nums[0]
+            self.n = next((n for n in nums if n != tv.WEATHER), nums[0])
         return bool(nums)
 
     def switch_off(self, quick=False):
@@ -460,6 +465,10 @@ class TvPage(ui.Page):
         """What the sound of a show goes through."""
         return f"lavfi=[{','.join([LEVEL, *tvlook.sound_chain(), *[SPEAKER] * bool(su.conf_get('tv_speaker', False))])}]"
 
+    @staticmethod
+    def speaker():
+        return SPEAKER
+
     def want_speaker(self, on):
         """Like the speaker of a TV, or all there is."""
         self.want_sound("tv_speaker", on)
@@ -477,8 +486,8 @@ class TvPage(ui.Page):
 
     def _resound(self):
         self._resting = 0
-        if self.player and self.now and not self._hissing:  # (or it's for the next show, which starts with it)
-            self.player.put("af", self._chain())
+        if self.player and (self.now or self.mode == "weather") and not self._hissing:  # (or it's for the next show, which starts with it)
+            self.player.put("af", f"lavfi=[{self.weather.chain()}]" if self.mode == "weather" else self._chain())
         return False
 
     # ------------------------------------------------------------ how it looks
@@ -534,6 +543,10 @@ class TvPage(ui.Page):
         self._flip, self.shifted = 0, over is not None and over > time.time() + SOON + 1  # (a few seconds early is live)
         if not self._any():
             return False
+        if self.n == tv.WEATHER:
+            self.weather.start()
+            self._teaches()
+            return False
         tuner = tv.Tuner(self.lib, self.n)
         self._job(lambda: tuner.pick(self.n) if over is None else tuner.later(over), self._found)
         return False
@@ -554,6 +567,7 @@ class TvPage(ui.Page):
         if self._baked:
             self.player.own, self._baked = self._settled(self.player.own), {}
         self._hissing = False
+        self.weather.leave(self.player)
         self.repaint()
         self.player.put("af", self._chain())
         self._playing = self.player.play(row[i][2]["file"], min(at, 0.97))
@@ -575,6 +589,8 @@ class TvPage(ui.Page):
         GLib.idle_add(lambda: (self._heard(what, n), False)[1])
 
     def _heard(self, what, n):
+        if self.on and self.mode == "weather" and n == self._playing:
+            return self.weather.heard(what)
         if not self.on or n != self._playing or self.now is None:
             return  # about the snow, or something we aren't waiting for any more
         if what == "playing" and not self._fresh_one:  # the picture of where you jumped to
@@ -587,10 +603,7 @@ class TvPage(ui.Page):
                 self._write("banner")
             self.mode, self._late, self._fails = "video", 0, 0
             self._tell()
-            if self._teach and not (self.guide or self.menu):
-                self._teach = False
-                su.conf_set("tv_taught", su.conf_get("tv_taught", 0) + 1)
-                self.show_controls()
+            self._teaches()
             self._find_logo()
             self._hunt_soon()
             if self.changed:
@@ -602,6 +615,13 @@ class TvPage(ui.Page):
         if what == "bad":
             self._fails += 1
         self._next()
+
+    def _teaches(self):
+        """The first times: what the buttons do."""
+        if self._teach and not (self.guide or self.menu):
+            self._teach = False
+            su.conf_set("tv_taught", su.conf_get("tv_taught", 0) + 1)
+            self.show_controls()
 
     def _next(self):
         if self._fails >= tv.TRIES:
@@ -637,6 +657,7 @@ class TvPage(ui.Page):
         elif self.mode == "blue" and self.player and now > self._again:
             self._again = now + AGAIN
             self._find()
+        self.weather.second()
         self._line_soon(now)
         if now - self._looked > WHERE and su.conf_get("tv_lips", {}):
             self.look_where()
@@ -757,13 +778,16 @@ class TvPage(ui.Page):
             page = tube.ROWS - (self._story(None) is not None)
             g["at"] = max(0, min(many - 1, g["at"] + (page if key == "r1" else -page)))
         elif key == "right":
-            to = cell[1] + 1 if cell else g["t"] + tube.HALF
+            to = cell[1] + 1 if cell and cell[2]["kind"] != "weather" else max(g["t"], now) + tube.HALF
             if to < g["first"] + 27 * tube.HALF:
                 g["t"] = to
                 self._see()
         elif key == "left":
             if not cell or cell[0] > now:  # (what's on now is the first one)
                 g["t"] = max(now, cell[0] - 1 if cell else g["t"] - tube.HALF)
+                self._see()
+            elif cell[2]["kind"] == "weather":
+                g["t"] = max(now, g["t"] - tube.HALF)
                 self._see()
         elif key == "open":
             n = g["rows"][g["at"]][0]
@@ -852,7 +876,7 @@ class TvPage(ui.Page):
             self.player.put("sub-pos", LIFT if up else 100)
 
     def _by(self, step):
-        nums = [c["id"] for c in tv.guide(self.lib)]
+        nums = list(self.channels())
         if nums:
             self._to(nums[(nums.index(self.n) + step) % len(nums)] if self.n in nums else nums[0])
 
@@ -1104,6 +1128,8 @@ class TvPage(ui.Page):
     # ------------------------------------------------------------ pause
     def pause(self):
         """Or on again."""
+        if self.mode == "weather":
+            return self.weather.pause()
         if self.mode != "video" or self._fresh_one or not self.player or self._wound:
             return
         self.paused = not self.paused
@@ -1182,7 +1208,9 @@ class TvPage(ui.Page):
 
     # ------------------------------------------------------------ skipping and winding
     def skip(self, by):
-        """The next show on this channel, or the one before. Press it a few times and only the last one is looked up."""
+        """The next show on this channel, or the one before. Press it a few times and only the last one is looked up. On the weather channel it's a page."""
+        if self.mode == "weather":
+            return self.weather.turn(by)
         if not self.now:
             return
         self._stay(hop=False)
@@ -1248,7 +1276,9 @@ class TvPage(ui.Page):
             ui.announce(self.area, f"{tube.length(to)} of {tube.length(self.player.long)}")
 
     def wind(self, way):
-        """For as long as you hold it, faster and faster. let_go() ends it."""
+        """For as long as you hold it, faster and faster. let_go() ends it. The weather channel: another song."""
+        if self.mode == "weather":
+            return self.weather.play()
         if self.mode != "video" or self._fresh_one or not self.player:
             return
         if not self.player.long:
@@ -1316,14 +1346,16 @@ class TvPage(ui.Page):
 
     def rechannel(self, was=None):
         """You're back from TV setup, maybe with other channels. was: tv.rules() from before."""
-        if not self.on or not self.lib:
+        if not self.on or not self.lib and self.mode != "weather":
             return
-        all_ = {c["id"]: c for c in tv.guide(self.lib)}
-        ch = all_.get(self.n)
-        if not all_:
+        nums, ch = list(self.channels()), next((c for c in tv.guide(self.lib) if c["id"] == self.n), None)
+        if not nums:
             self._nothing(NONE_ON)
-        elif not ch:
-            self.tune(next(iter(all_)))
+        elif self.n not in nums:
+            self.tune(next((n for n in nums if n != tv.WEATHER), nums[0]))
+        elif not ch:  # the weather
+            if self.mode == "blue":
+                self.tune(self.n)
         elif self.mode == "blue" or was and not tv.same_rules(was, ch["ours"], ch["title"]) and not (self.now and self.now[0][self.now[1]][2]["file"] == ch["on"]["file"]):
             self.tune(self.n)  # (what's on doesn't belong there now)
 
@@ -1414,6 +1446,8 @@ class TvPage(ui.Page):
             if not quiet:
                 self.say("SUBTITLES OFF")
             return self._redraw(True)
+        if self.mode == "weather" and not quiet:
+            return self.say("THERE'S NOTHING TO READ HERE")
         self.want_subs(not self.cc)
         if quiet:
             self._hunt_soon()
@@ -1442,6 +1476,9 @@ class TvPage(ui.Page):
             return f"{does}     ▲ ▼ Channel     ◀ ▶ Earlier, later     L1 R1 Page     {no} Close"
         if self.offer and "offer" in self.until:
             return f"{yes} Go there     {no} No thanks"
+        if self.mode == "weather":
+            return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu     ▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Page, hold: another song     "
+                    f"{start} Full screen     {no} Off, hold: right away")
         return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu, hold: from the start     ▲ ▼ Channel     ◀ ▶ Volume     "
                 f"L1 R1 Skip, hold: ◀◀ ▶▶     {start} Full screen     {no} Off, hold: right away")
 
@@ -1503,12 +1540,12 @@ class TvPage(ui.Page):
         def go():
             if self.on and self.words == f"CH {text}":
                 self.until.pop("message", None)
-                if want in [c["id"] for c in tv.guide(self.lib)]:
+                if want in self.channels():
                     self._to(want)
                 else:
                     self.say("NO SUCH CHANNEL")
             return False
-        more = any(str(c["id"]).startswith(text) and len(str(c["id"])) > len(text) for c in tv.guide(self.lib))
+        more = any(str(c).startswith(text) and len(str(c)) > len(text) for c in self.channels())
         GLib.timeout_add(0 if len(text) > 1 and not more else 1300, go)
         return True
 
@@ -1648,6 +1685,9 @@ class TvPage(ui.Page):
     def _fill_guide(self):
         g = self.guide
         g["rows"] = tv.listing(self.lib, g["start"], g["start"] + 3 * tube.HALF)
+        if tvweather.there():  # (always on, so it's one long show)
+            its = {"kind": "weather", "id": 0, "title": "Your weather", "year": "", "about": tvweather.ABOUT, "file": "", "genres": set()}
+            g["rows"].insert(0, (tv.WEATHER, "Weather", [(g["first"], g["first"] + 40 * tube.HALF, its, None)]))
 
     def _cell(self):
         """What you're on in the guide: (from, to, what, its show), or None if that channel has nothing there."""
@@ -1662,7 +1702,7 @@ class TvPage(ui.Page):
             g["start"] = max(g["first"], g["t"] // tube.HALF * tube.HALF)
         self._fill_guide()
         cell = self._cell()
-        if cell and (cell[0] < g["start"] or cell[1] > g["start"] + page and cell[0] >= g["start"] + tube.HALF):
+        if cell and cell[2]["kind"] != "weather" and (cell[0] < g["start"] or cell[1] > g["start"] + page and cell[0] >= g["start"] + tube.HALF):
             start = max(g["first"], cell[0] // tube.HALF * tube.HALF)
             if start != g["start"]:
                 g["start"] = start
@@ -1682,6 +1722,8 @@ class TvPage(ui.Page):
         if x is None:
             return "", "", ""
         a, b, what, show = x
+        if what["kind"] == "weather":
+            return what["title"], "", "Always on"
         twelve = weather.fahrenheit()
         return (show or what)["title"], f"{kodi.number(what)} · {what['title']}" if show else what.get("year", ""), tube.span(a, b, twelve)
 
@@ -1706,6 +1748,8 @@ class TvPage(ui.Page):
 
     def _playing_now(self):
         """The strip in the guide: what you're watching, whatever you're looking at in there. See tube.guide()."""
+        if self.mode == "weather":
+            return "PAUSED" if self.paused else "NOW PLAYING", self.n, "Your weather", " · ".join(x for x in self.weather.song or () if x), "", None
         if not self.now or self.mode != "video" or not self.player:
             return "NO SIGNAL" if self.mode == "blue" else "ONE MOMENT", self.n, self._name(), "", "", None
         title, about, when = self._about(*self._middle())
@@ -1714,6 +1758,8 @@ class TvPage(ui.Page):
     @staticmethod
     def _until(cell):
         """'12 min left', or 'in 1 h 25 min'"""
+        if cell[2:] and cell[2]["kind"] == "weather":
+            return "With music"
         now = time.time()
         live = cell[0] <= now
         many = max(1, round(((cell[1] if live else cell[0]) - now) / 60))
@@ -1765,6 +1811,8 @@ class TvPage(ui.Page):
             want = tube.light_of(v.get_data(), v.get_stride(), v.get_width(), v.get_height())
             if self._dim():
                 want = [[c * 0.28 for c in x] for x in want]
+        elif self.on and self.mode == "weather":
+            want = (self.weather.light(),) * 2
         elif self.on:
             want = ((0.36, 0.37, 0.4),) * 2 if self.mode == "snow" else ((0.06, 0.09, 0.62),) * 2
         k = 1 if ui.calm() else LAMP / 1000 / SMOOTH
@@ -1818,6 +1866,8 @@ class TvPage(ui.Page):
             tube.calm(cr, "ONE MOMENT", self.w)
         elif self.mode == "snow":
             tube.static(cr, self._k)
+        elif self.mode == "weather":
+            self.weather.draw(cr, self.w, self.sharp)
         else:
             tube.blue(cr, "NO SIGNAL", self.wrong, self.w)
 
@@ -1825,7 +1875,7 @@ class TvPage(ui.Page):
         """What this channel is called. Looked up once a second at most: the guide of a whole day is too much work for every picture."""
         now = time.monotonic()
         if self._named[1] != self.n or now - self._named[0] > 1:
-            self._named = now, self.n, next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "")
+            self._named = now, self.n, self.channels().get(self.n, "")
         return self._named[2]
 
     def compose(self):
@@ -1853,7 +1903,7 @@ class TvPage(ui.Page):
             self._spots = tube.guide(cr, self._inside, rows, g["at"], g["start"], t, (title, str(about), f"{when}  ·  {self._until(cell)}" if cell else ""),
                                      [*keys, (no, "CLOSE")], weather.fahrenheit(), self.w, cell and cell[0], self._playing_now(), self._story(cell), self._kind_of(n, cell))
         else:
-            shaky = self.paused and not self._wound and not ui.calm() and not self._dim()
+            shaky = self.paused and self.mode == "video" and not self._wound and not ui.calm() and not self._dim()
             cr.save()
             if shaky:
                 cr.translate(0, (0, 0.8, 0, -0.8, 0.4)[self._k % 5])
@@ -1868,7 +1918,7 @@ class TvPage(ui.Page):
                 self._draw_logo(cr, name)
             if self._dim():
                 tube.dim(cr)
-            if self.paused and not self._wound and not self.menu and not self.offer and "message" not in self.until:
+            if self.paused and self.mode != "weather" and not self._wound and not self.menu and not self.offer and "message" not in self.until:
                 tube.paused(cr)
             if "number" in self.until and not (self.offer and self.w == tube.W):
                 tube.number(cr, self.n, name, self.w)
@@ -1880,12 +1930,15 @@ class TvPage(ui.Page):
                 row, i = self.now
                 title, about, when = self._about(*self._middle())
                 tube.banner(cr, self.n, name, title, about, self._times(when), tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
+            elif "banner" in self.until and self.mode == "weather":
+                song = " · ".join(x for x in self.weather.song or () if x)
+                tube.banner(cr, self.n, name, "Your weather", f"♪  {song}" if song else "", "Always on", "", self.w)
             elif "volume" in self.until or self.mute and "controls" not in self.until:
                 tube.volume(cr, self.level, self.mute, self.w)
             if self.menu:
                 title, about, when = self._about(*self._middle()) if self.now else ("", "", "")
                 when = self._times(when) if self.now else ""
-                self._spots = self.menu.draw(cr, title or f"Channel {self.n}", " · ".join(x for x in (about, when) if x), self.w)
+                self._spots = self.menu.draw(cr, title or ("Your weather" if self.mode == "weather" else f"Channel {self.n}"), " · ".join(x for x in (about, when) if x), self.w)
             elif self.offer and "offer" in self.until:
                 yes, no = self._labels()[:2]
                 m = self.offer

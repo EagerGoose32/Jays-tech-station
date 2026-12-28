@@ -5,6 +5,7 @@ import time
 import mpvlib
 import sysutil as su
 import tube
+import tunes
 import tvlook
 import ui
 
@@ -34,7 +35,7 @@ class Menu:
         """As it is now. The next show can start behind it, and then you stay on the same row if it's still there."""
         page, p = self.page, self.page.player
         here = self.rows[self.at][0] if self.rows else ""
-        self.video = bool(p and page.mode == "video")
+        self.video, self.weather = bool(p and page.mode == "video"), page.mode == "weather"
         self.some, self.tracks = [], mpvlib.heard_as(p.tracks) if self.video else []
         self.rows = {"": self._top, "subs": self._subs, "picture": self._picture, "sound": self._sound, "set": self._set}[self.where]()
         which = [r[0] for r in self.rows]
@@ -44,7 +45,9 @@ class Menu:
 
     def _top(self):
         page = self.page
-        return [("subs", "Subtitles", "On" if page._subs() else "Off"), ("picture", "Picture", tvlook.called(page.n)), ("sound", "Sound", tvlook.VOICES[tvlook.voices()][0]),
+        rows = [("sound", "Sound", tunes.WHICH[tunes.which()])] if self.weather else [
+            ("subs", "Subtitles", "On" if page._subs() else "Off"), ("picture", "Picture", tvlook.called(page.n)), ("sound", "Sound", tvlook.VOICES[tvlook.voices()][0])]
+        return [*rows,
                 ("sleep", "Sleep timer", f"{page.sleep} minutes" if page.sleep else "Off"), ("set", "The set", None),
                 *[("over", "Start it from the beginning", None)] * self.video, ("keys", "Show the controls", None), ("setup", "All TV settings…", None)]
 
@@ -73,11 +76,11 @@ class Menu:
 
     def _sound(self):
         page = self.page
-        return [("voices", "Voices", tvlook.VOICES[tvlook.voices()][0]),
+        return [("music", "Music", tunes.WHICH[tunes.which()]) if self.weather else ("voices", "Voices", tvlook.VOICES[tvlook.voices()][0]),
                 *[("track", "Language", next((name for k, name in self.tracks if k == page.player.track), ""))] * (len(self.tracks) > 1),
                 *((k, what, tvlook.signed(tvlook.tone(k))) for k, what in tvlook.TONES),
                 ("speaker", "Speaker", "Like a TV's own" if su.conf_get("tv_speaker", False) else "All there is"),
-                ("late", "Lip sync", tvlook.said_late(tvlook.late(page.sink)))]
+                *[("late", "Lip sync", tvlook.said_late(tvlook.late(page.sink)))] * (not self.weather)]
 
     def _set(self):
         page, on = self.page, ("Off", "On")
@@ -114,7 +117,7 @@ class Menu:
         elif key == "back":
             self.out()
         elif key in ("l1", "r1"):
-            all_ = list(INTO)
+            all_ = [k for k in INTO if not self.weather or k in ("sound", "set")]
             self.into(all_[(all_.index(self.where) + (1 if key == "r1" else -1)) % len(all_)] if self.where else all_[0 if key == "r1" else -1])
         elif key in ("up", "down"):
             self._go(1 if key == "down" else -1)
@@ -172,7 +175,7 @@ class Menu:
 
     def change(self, which, way):
         page, p = self.page, self.page.player
-        which = FIRST.get(which, which)
+        which = "music" if self.weather and which == "sound" else FIRST.get(which, which)
         turn = lambda all_, now: all_[((all_.index(now) if now in all_ else 0) + way) % len(all_)]  # noqa: E731
         if which == "subs":
             page.captions(quiet=True)
@@ -209,6 +212,8 @@ class Menu:
         elif which == "whose":
             tvlook.only_here(page.n, not tvlook.own(page.n))
             page.repaint()
+        elif which == "music":
+            page.weather.want_music(turn([k for k in tunes.WHICH if k not in ("mine", "both") or tunes.folder()], tunes.which()))
         elif which == "voices":
             page.want_sound("tv_voices", turn(list(tvlook.VOICES), tvlook.voices()))
         elif which in ("bass", "treble"):
