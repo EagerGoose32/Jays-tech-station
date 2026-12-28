@@ -21,7 +21,9 @@ import mpvlib  # noqa: E402
 import sysutil as su  # noqa: E402
 import tube  # noqa: E402
 import tv  # noqa: E402
+import tvlook  # noqa: E402
 import tvmine  # noqa: E402
+import volume  # noqa: E402
 
 if T.SCREEN:
     from gi.repository import Gdk, Gtk
@@ -100,6 +102,20 @@ class Fake:
 def tvset_tube():
     import tube
     return tube
+
+
+def tvmenu_into():
+    from pages import tvmenu
+    return tvmenu.INTO
+
+
+def tvsetup_light():
+    from pages import tvlight
+    return tvlight.Light
+
+
+def soon(fn, secs=0.3):
+    threading.Timer(secs, fn).start()
 
 
 @unittest.skipUnless(T.SCREEN, "needs a screen")
@@ -456,13 +472,20 @@ class Set(V.Home):
         rows = lambda: [r[0] for r in p.menu.rows]  # noqa: E731
         value = lambda k: next(r[2] for r in p.menu.rows if r[0] == k)  # noqa: E731
         go = lambda k: setattr(p.menu, "at", rows().index(k))  # noqa: E731
+        top = ["subs", "picture", "sound", "sleep", "set", "over", "keys", "setup"]
         p.remote("west")
-        self.assertEqual((rows(), value("subs")), (["subs", "timing", "line", "sleep", "over", "keys", "setup"], "On"))
+        self.assertEqual((rows(), value("subs"), value("picture"), value("sound")), (top, "On", "Standard", "Normal"))
         p.compose()
+        p.remote("left")                                 # from outside
+        self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", top, False))
         p.remote("open")
-        self.assertEqual((p.cc, value("subs"), rows(), "message" in p.until), (False, "Off", ["subs", "sleep", "over", "keys", "setup"], False))
+        self.assertEqual((rows(), p.menu.at), (["subs", "tv_sub_size", "tv_sub_look"], 0))  # off: that's what you came for
         p.remote("left")
-        p.remote("down")
+        p.remote("back")
+        self.assertEqual((rows(), p.menu.at), (top, 0))
+        p.remote("open")
+        self.assertEqual((rows()[:3], p.menu.rows[p.menu.at][0]), (["subs", "timing", "line"], "timing"))
+        p.compose()
         p.remote("left")
         p.remote("left")
         self.assertEqual((value("timing"), self.store["tv_subs"]["/m/a.mkv"]["shift"], p.level), ("0.2 s sooner", -0.2, 60))  # (not the volume)
@@ -473,11 +496,8 @@ class Set(V.Home):
                       {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
         self.win.full = True
         p._second()
-        self.assertEqual(rows(), ["subs", "which", "timing", "line", "track", "shape", "sleep", "over", "keys", "setup"])
+        self.assertEqual(rows(), ["subs", "timing", "line", "which", "tv_sub_size", "tv_sub_look"])
         self.assertEqual(p.menu.rows[p.menu.at][0], "timing")  # you stay where you were
-        go("track")
-        p.remote("right")
-        self.assertEqual((mpv.track, value("track")), (2, "English"))
         go("which")
         p.remote("right")
         p.remote("right")                                # before the first one is there
@@ -485,9 +505,20 @@ class Set(V.Home):
         self.assertTrue(T.until(lambda: p.menu._going is None and self.store["tv_subs"]["/m/a.mkv"].get("pick") == 2))
         p.remote("right")
         self.assertEqual(value("which"), "Automatic")
+        go("tv_sub_size")
+        p.remote("right")
+        self.assertEqual((self.store["tv_sub_size"], value("tv_sub_size"), ("sub-font-size", 54) in mpv.did), ("large", "Large", True))
+        p.remote("r1")                                   # the next category
+        p.remote("r1")
+        go("track")
+        p.remote("right")
+        self.assertEqual((mpv.track, value("track")), (2, "English"))
+        p.remote("l1")
         go("shape")
         p.remote("right")
         self.assertEqual((self.store["tv_fit"], value("shape")), ("zoom", "Zoomed in"))
+        p.compose()
+        p.remote("back")
         go("sleep")
         p.remote("right")
         p.remote("right")
@@ -511,6 +542,16 @@ class Set(V.Home):
         p.remote("west")
         p.remote("back")
         self.assertTrue(p.menu is None and p.on)
+        self.win.full = True
+        p.remote("back")                                 # one too many: that isn't "leave the full screen"
+        self.assertTrue(self.win.full)
+        p._closed -= 1
+        p.remote("back")
+        self.assertFalse(self.win.full)
+        p.remote("west")
+        p.remote("open")
+        p.remote("west")                                 # from inside too
+        self.assertIsNone(p.menu)
         p.remote("west")
         p.pressed -= 100
         p._second()
@@ -519,7 +560,7 @@ class Set(V.Home):
         p.tune(5)                                        # nothing plays yet
         p.menu.fill()
         p.compose()
-        self.assertEqual(rows(), ["subs", "sleep", "keys", "setup"])
+        self.assertEqual(rows(), [k for k in top if k != "over"])
 
     def test_the_mouse_on_the_screen(self):
         p = self.p
@@ -552,10 +593,27 @@ class Set(V.Home):
         button("guide")
         self.assertIsNone(p.guide)
         button("menu")
+        button("menu")
+        self.assertIsNone(p.menu)
+        button("menu")
         on((0, 1))
         self.assertFalse(p.cc)
         on((0, -1))
         self.assertTrue(p.cc)
+        on((1, 0))
+        self.assertEqual(p.menu.where, "picture")
+        on((1, 1))                                       # the second half of a double click
+        self.assertEqual((p.menu.bar, "tv_picture" in self.store), (False, False))
+        p.menu._opened -= 1
+        on((1, 1))
+        self.assertEqual((p.menu.bar, p.menu.rows[1][2]), (True, "+1"))
+        on((1, 1))
+        on((1, -1))
+        self.assertEqual(p.menu.rows[1][2], "+1")
+        click(300, 50)                                   # next to the bar: the menu again
+        self.assertTrue(p.menu and not p.menu.bar)
+        button("menu")
+        button("menu")
         click(p.w - 5, tube.H - 5)                       # next to it
         self.assertTrue(p.menu is None and p.on and not self.win.full)
 
@@ -570,6 +628,226 @@ class Set(V.Home):
             self.store["tv_fit"] = "zoom"                # that's only for a full screen
             p._fit()
             self.assertIn(("panscan", 0), p.player.did[-2:])
+
+    # ------------------------------------------------------------ 3.74.0: how it looks and sounds
+    def go(self, where, which):
+        """The menu, in that category, on that row."""
+        self.p.open_menu(where)
+        self.p.menu.at = [r[0] for r in self.p.menu.rows].index(which)
+
+    def shows(self, which):
+        return next(r[2] for r in self.p.menu.rows if r[0] == which)
+
+    def test_the_picture(self):
+        p, mpv = self.p, self.on()
+        self.assertNotIn("vf", [x[0] for x in mpv.did])  # nothing to do is nothing in between
+        p.remote("west")
+        p.remote("down")
+        p.remote("right")
+        self.assertEqual((self.shows("picture"), mpv.did[-1]), ("Movie", ("vf", tvlook.picture_chain(4))))
+        p.remote("open")
+        self.assertEqual((p.menu.where, p.menu.rows[p.menu.at][0]), ("picture", "bright"))
+        p.remote("right")
+        self.assertTrue(p.menu.bar and ("sub-pos", self.m.LIFT) in mpv.did)  # only the slider, and the subtitles make room
+        p.compose()
+        for _ in range(15):
+            p.remote("right")
+        self.assertEqual(self.shows("bright"), "+10")    # and that's the end
+        p.remote("up")                                   # past the rest, to the last slider
+        self.assertEqual((p.menu.rows[p.menu.at][0], p.menu.bar), ("warm", True))
+        p.remote("left")
+        p.remote("back")
+        self.assertEqual((p.menu.bar, p.menu.where, mpv.did[-1]), (False, "picture", ("sub-pos", 100)))
+        self.assertEqual(self.store["tv_picture"], {"all": {"look": "movie", "by": {"movie": {"bright": 10, "warm": -1}}}})
+        p.remote("back")
+        self.assertEqual(self.shows("picture"), "Movie, adjusted")
+        p.remote("right")                                # another look has its own
+        self.assertEqual((self.shows("picture"), tvlook.moved(4)["bright"]), ("Cartoon", 0))
+        p.remote("left")
+        self.assertEqual(self.shows("picture"), "Movie, adjusted")
+        # one channel only, and it moves along with it
+        self.go("picture", "whose")
+        p.remote("right")
+        self.go("picture", "look")
+        p.remote("right")
+        self.assertEqual((tvlook.look(4), tvlook.look(5), tvlook.own(4), tvlook.own(5)), ("cartoon", "movie", True, False))
+        p.remote("west")
+        here = mpv.did[-1]
+        p.remote("up")
+        self.plays()
+        self.assertEqual(p.n, 5)
+        self.assertIn(("vf", tvlook.picture_chain(5)), mpv.did[mpv.did.index(here):])
+        with mock.patch.object(tv, "ours", lambda n: {5: 4, 4: 5}.get(n, n)):
+            self.assertEqual((tvlook.look(5), tvlook.look(4)), ("cartoon", "movie"))
+        self.go("picture", "normal")
+        p.remote("open")
+        self.assertTrue(p.menu)                          # you want to see that
+        self.assertEqual((tvlook.called(5), tvlook.called(4)), ("Movie", "Cartoon"))
+        p.n = 4
+        self.go("picture", "whose")
+        p.remote("left")
+        self.assertEqual((tvlook.own(4), tvlook.called(4)), (False, "Movie"))
+        p.switch_off()
+        self.assertIn(("vf", tvlook.picture_chain(4)), self.on().did)  # and the next time
+
+    def test_the_sound(self):
+        p, mpv = self.p, self.on()
+        p.remote("west")
+        p.remote("down")
+        p.remote("down")
+        p.remote("right")
+        self.assertEqual((self.shows("sound"), mpv.did[-1], "equalizer=f=2500" in p._chain()), ("Clear voices", ("af", p._chain()), True))
+        n = len(mpv.did)
+        self.go("sound", "bass")
+        for _ in range(6):
+            p.remote("right")
+        self.assertEqual((self.shows("bass"), mpv.did[n:]), ("+4", []))  # not six times: the sound stops for a moment each time
+        self.assertTrue(T.until(lambda: mpv.did[n:] == [("af", p._chain())]))
+        self.assertTrue("bass=g=6:" in p._chain() and tvlook.LIMIT in p._chain())
+        p.remote("right")
+        p._snow()                                        # the next channel already: the hiss stays as it is
+        n = len(mpv.did)
+        T.until(lambda: not p._resting)
+        self.assertNotIn("af", [x[0] for x in mpv.did[n:]])
+        p.remote("left")
+        p.switch_off()
+        self.assertEqual(p._resting, 0)
+
+    def test_lips(self):
+        p, out = self.p, [("bluez_output.x", "Accentum")]
+        with mock.patch.object(volume, "goes_to", lambda: out[0]):
+            mpv = self.on()
+            self.go("sound", "late")
+            self.assertTrue(T.until(lambda: p.sink))
+            for _ in range(3):
+                p.remote("left")
+            self.assertEqual((self.shows("late"), mpv.did[-1], self.store["tv_lips"]), ("0.15 s sooner", ("audio-delay", -0.15), {"bluez_output.x": -150}))
+            p.compose()
+            out[0] = ("alsa_output.tv", "TV")            # another one isn't late
+            p._looked -= 10
+            p._second()
+            self.assertTrue(T.until(lambda: mpv.did[-1] == ("audio-delay", 0)))
+            self.assertEqual(self.shows("late"), "As it is")
+            p._second()
+            out[0] = ("bluez_output.x", "Accentum")
+            p._looked -= 10
+            p._second()
+            self.assertTrue(T.until(lambda: mpv.did[-1] == ("audio-delay", -0.15)))
+            for _ in range(3):
+                p.remote("right")
+            self.assertEqual(self.store["tv_lips"], {})
+
+    def test_the_light_behind_the_screen(self):
+        from pages import display, tvlight
+        p, light, slow = self.p, [80], threading.Event()
+        slow.set()
+
+        def to(pct):
+            slow.wait(3)
+            light[0] = pct
+            return True
+        for obj, name, new in ((display, "backlight", lambda: ("x", light[0], 100)), (display, "set_backlight_pct", to), (tvlight.Light, "there", staticmethod(lambda _w: True))):
+            m = mock.patch.object(obj, name, new)
+            m.start()
+            self.addCleanup(m.stop)
+        self.on()
+        self.go("picture", "glow")
+        self.assertEqual(self.shows("glow"), "80%")
+        for _ in range(20):
+            p.remote("left")
+        self.assertEqual((self.shows("glow"), p.menu.bar), ("10%", True))  # never so dark that you can't find the menu
+        p.compose()
+        self.assertTrue(T.until(lambda: light[0] == 10 and not p.glow._send.busy))
+        self.win.full = True
+        p.switch_off()
+        self.assertEqual((p.night, light[0]), (True, 10))                 # it doesn't light up your bedroom
+        p.wake()
+        self.assertTrue(T.until(lambda: light[0] == 80 and self.store["tv_glow_was"] is None))
+        self.on()
+        self.assertTrue(T.until(lambda: light[0] == 10 and not p.glow._send.busy))
+        light[0] = 50                                    # you used the keys on your keyboard: that stays
+        p.hidden()
+        self.assertEqual((light[0], self.store["tv_glow_was"]), (50, None))
+        p.shown()
+        self.on()
+        self.assertTrue(T.until(lambda: light[0] == 10 and not p.glow._send.busy))
+        tvlight.Light().back()                           # it crashed, and this is the next start
+        self.assertTrue(T.until(lambda: light[0] == 50 and self.store["tv_glow_was"] is None))
+        p.glow.on()
+        slow.clear()                                     # quitting right after you moved it, on a slow PC
+        soon(slow.set)
+        p.glow.quit()
+        self.assertTrue(T.until(lambda: light[0] == 50 and self.store["tv_glow_was"] is None))
+        self.go("picture", "normal")
+        p.remote("open")
+        self.assertIsNone(self.store["tv_glow"])
+
+    def test_no_light_to_change(self):
+        self.on()
+        self.p.open_menu("picture")
+        self.assertNotIn("glow", [r[0] for r in self.p.menu.rows])  # a screen on a cable, or a PC without one
+        self.p.glow.back()
+        self.assertNotIn("tv_glow_was", self.store)
+
+    def test_a_row_that_goes_away(self):
+        p, mpv = self.p, self.on()
+        mpv.tracks = [{"type": "audio", "id": 1, "lang": "spa"}, {"type": "audio", "id": 2, "lang": "eng"}]
+        self.go("sound", "track")
+        mpv.tracks = []                                  # the next episode has one
+        p._second()
+        before = dict(self.store)
+        p.remote("right")                                # you were still holding it
+        p.remote("open")
+        self.assertEqual({k: v for k, v in self.store.items() if before.get(k) != v}, {})
+        p.remote("down")
+        p.remote("right")
+        self.assertNotEqual(self.store, before)
+
+    def test_every_row(self):
+        """Each of them changes something and back, draws, says what it does, and has a name."""
+        p, mpv = self.p, self.on()
+        mpv.tracks = [{"type": "audio", "id": 1, "lang": "spa"}, {"type": "audio", "id": 2, "lang": "eng"}, {"type": "sub", "id": 1, "lang": "eng"}, {"type": "sub", "id": 2, "lang": "eng", "title": "SDH"}]
+        self.win.full = True
+        with mock.patch.object(tvsetup_light(), "there", staticmethod(lambda _w: True)), mock.patch.object(p.glow, "_send"), mock.patch("pages.tvlight.now", lambda: 60):
+            for where in tvmenu_into():
+                p.open_menu(where)
+                rows = [r[0] for r in p.menu.rows]
+                self.assertEqual((len(set(rows)), len(rows) <= 11), (len(rows), True))  # there's no room for more
+                for which in rows:
+                    self.go(where, which)
+                    p.compose()
+                    if which in ("line", "normal"):
+                        continue
+                    was = self.shows(which)
+                    p.remote("right")
+                    T.until(lambda: not p.menu._going)
+                    self.assertNotEqual(self.shows(which), was, which)
+                    p.compose()
+                    self.assertTrue(p.hint(("X", "O", "S", "T"), "Options"))
+                    p.remote("left")
+                    T.until(lambda: not p.menu._going)
+                    self.assertEqual(self.shows(which), was, which)
+
+    def test_looks_in_tv_setup(self):
+        from pages import tvsetup
+        p, mpv = self.p, self.on()
+        with mock.patch.object(volume, "goes_to", lambda: ("", "")):
+            s = tvsetup.TvSetup(None, p, "picture")
+        self.addCleanup(s.d.destroy)
+        s.slides["color"].set_value(4)
+        self.assertEqual((self.store["tv_picture"], mpv.did[-1]), ({"all": {"look": "", "by": {"": {"color": 4}}}}, ("vf", tvlook.picture_chain(4))))
+        s.look.set_active_id("worn")
+        self.assertEqual((s.slides["color"].get_value(), tvlook.moved(4)["color"]), (0, 0))  # its own ones, and nothing got copied
+        s.look.set_active_id(tvsetup.AS_IS)
+        self.assertEqual((s.slides["color"].get_value(), self.store["tv_picture"]["all"]), (4, {"look": "", "by": {"": {"color": 4}}}))
+        s.normal.clicked()
+        self.assertEqual((s.slides["color"].get_value(), mpv.did[-1]), (0, ("vf", "")))
+        s.only.set_active(True)
+        self.assertTrue(tvlook.own(4))
+        s.voices.set_active_id("night")
+        self.assertIn("acompressor", mpv.did[-1][1])
+        s._on_the_tv()
+        self.assertTrue(T.until(lambda: p.menu and p.menu.where == "sound"))
 
     # ------------------------------------------------------------ 3.62.1
     def click(self, x, y, twice=False):
@@ -617,7 +895,7 @@ class Set(V.Home):
         self.plays()
         p.remote("west")
         p.compose()
-        self.click_on(([r[0] for r in p.menu.rows].index("over"), 1), twice=True)
+        self.click_on(([r[0] for r in p.menu.rows].index("over"), 0), twice=True)
         self.assertEqual((p.menu, self.win.full), (None, False))
         self.plays()
         self.click(300, 200)
@@ -630,7 +908,7 @@ class Set(V.Home):
         self.on().sub = None
         p._nothing("Nothing here.")
         p.remote("west")
-        p.remote("open")
+        p.remote("right")
         self.assertEqual((p.cc, p.menu.rows[0][2], p._hunter), (True, "On", 0))
 
     def test_why_there_is_nothing_stays(self):
@@ -963,6 +1241,7 @@ class Set(V.Home):
         self.assertTrue(T.until(lambda: s.pick_said.get_text() == "Done: they come 0.3 s later now."))
         self.assertEqual((mpv.delay(), s.shift_said.get_text(), self.store["tv_subs"]), (0.3, "0.3 s later", {}))
         p.remote("west")
+        p.remote("open")
         p.menu.at = [r[0] for r in p.menu.rows].index("line")
         says[0] = 0
         p.remote("open")
@@ -1042,7 +1321,7 @@ class Set(V.Home):
         s.lang.set_active_id("es")
         self.assertEqual(mpv.did[-1], ("read", {"want": "es", "first": "file", "sounds": True}))
         s.size.set_active_id("huge")
-        s.look.set_active_id("yellow")
+        s.sub_look.set_active_id("yellow")
         self.assertTrue({("sub-font-size", 70), ("sub-color", "#FFE14D")} <= {x for x in mpv.did if isinstance(x, tuple) and x[0].startswith("sub-")})
         p.switch_off()
         again = self.on()
@@ -1731,6 +2010,34 @@ class Drawing(unittest.TestCase):
                 self.assertTrue(some[0][0] <= end - 1800 and some[-1][1] >= end + 3600)
 
 
+class Look(unittest.TestCase):
+    def setUp(self):
+        self.store = {}
+        for name, new in (("conf_get", lambda k, d=None: self.store.get(k, d)), ("conf_set", self.store.__setitem__)):
+            m = mock.patch.object(su, name, new)
+            m.start()
+            self.addCleanup(m.stop)
+
+    def test_a_damaged_setting(self):
+        for bad in ("x", 3, [], {"all": "x"}, {"all": {"look": ["x"], "by": 3}}, {"all": {"look": "x]; quit", "by": {"x]; quit": {"color": 2}}}}, {"all": {"by": {"": {"color": "2,foo=1", "warm": float("nan")}}}}):
+            self.store["tv_picture"] = bad
+            self.assertEqual((tvlook.look(4), tvlook.picture_chain(4)), ("", ""), bad)
+            tvlook.move(4, "color", 3)                   # and it works again
+            self.assertEqual(tvlook.moved(4)["color"], 3)
+        self.store["tv_picture"] = {"all": {"by": {"": {"color": 1e9}}}}
+        self.assertEqual(tvlook.moved(4)["color"], tvlook.MOST)
+        self.store.update(tv_bass="9", tv_treble=99, tv_voices=["x"], tv_lips=7)
+        self.assertEqual((tvlook.tone("bass"), tvlook.tone("treble"), tvlook.voices(), tvlook.late("x")), (0, tvlook.TONE, "", 0))
+
+    def test_where_the_sound_goes(self):
+        sink = lambda name, state="SUSPENDED": {"name": name, "description": name, "state": state}  # noqa: E731
+        for cur, sinks, want in (("tv", [sink("tv"), sink("bluez_output.x", "RUNNING")], "tv"),
+                                 ("jamesdsp_sink", [sink("jamesdsp_sink", "RUNNING"), sink("tv", "RUNNING"), sink("bluez_output.x", "RUNNING")], "bluez_output.x"),
+                                 ("jamesdsp_sink", [sink("jamesdsp_sink", "RUNNING"), sink("tv", "RUNNING"), sink("bluez_output.x")], "tv"), ("gone", [], "gone")):
+            with mock.patch.object(volume, "pj", lambda _k, s=sinks: s), mock.patch.object(volume, "default", lambda _k, c=cur: c):
+                self.assertEqual(volume.goes_to()[0], want)
+
+
 class Subtitles(unittest.TestCase):
     def pick(self, *tracks):
         some = [{"type": "video", "id": 1}] + [dict(type="sub", id=i + 1, **t) for i, t in enumerate(tracks)]
@@ -1819,6 +2126,59 @@ class Chips(unittest.TestCase):
 
 @unittest.skipUnless(mpvlib.lib(), "needs libmpv")
 class RealMpv(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and T.SCREEN, "needs ffmpeg")
+    def test_every_look_and_sound_plays(self):
+        """mpv takes a filter it doesn't understand, and then nothing plays any more. So here's every choice, and both ends of every slider."""
+        from pages import tvset
+        top, store = tempfile.mkdtemp(), {}
+        self.addCleanup(shutil.rmtree, top)
+        f = os.path.join(top, "a.mkv")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=0x806040:size=96x54:duration=30", "-f", "lavfi", "-i", "sine=300:duration=30", f], check=True)
+        news, page = [], types.SimpleNamespace()
+        p = mpvlib.Player(96, 54, lambda: None, lambda *a: news.append(a), ao="null")
+        self.addCleanup(p.close)
+
+        def until(ok):
+            end = time.time() + 10
+            while not ok() and time.time() < end:
+                time.sleep(0.01)
+            return ok()
+
+        def middle():
+            into = bytearray(96 * 54 * 4)
+            until(lambda: p.take(into) and any(into))
+            return tuple(into[96 * 27 * 4 + 192:][:3])[::-1]
+        with mock.patch.object(su, "conf_get", lambda k, d=None: store.get(k, d)):
+            seen = {}
+            by = [{}] + [{k: v} for k, *_x in tvlook.SLIDERS for v in (-10, 10)] + [{k: v for k, *_x in tvlook.SLIDERS} for v in (-10, 10)]
+            for look, some in [(k, {}) for k in tvlook.LOOKS] + [("", x) for x in by] + [("night", by[-2]), ("worn", by[-1])]:
+                store["tv_picture"] = {"all": {"look": look, "by": {look: some}}}
+                p.put("vf", tvlook.picture_chain(4))
+                n = p.play(f)
+                self.assertTrue(until(lambda n=n: any(x[1] == n for x in news)))
+                self.assertIn(("playing", n), news, (look, some))
+                time.sleep(0.05)
+                seen[look, tuple(some.items())] = middle()
+                self.assertAlmostEqual(p.aspect, 96 / 54, 2)
+            plain = seen["", ()]
+            self.assertGreater(seen["", (("bright", 10),)][0], plain[0] + 20)
+            self.assertLess(seen["", (("bright", -10),)][0], plain[0] - 20)
+            grey = seen["", (("color", -10),)]
+            self.assertLess(max(grey) - min(grey), 8)
+            warm, cold = seen["", (("warm", 10),)], seen["", (("warm", -10),)]
+            self.assertTrue(warm[0] - warm[2] > plain[0] - plain[2] > cold[0] - cold[2])
+            p.put("vf", "")
+            for voices in tvlook.VOICES:
+                for tone in ({}, {"tv_bass": 4, "tv_treble": 4}, {"tv_bass": -4, "tv_treble": -4}):
+                    for speaker in (False, True):
+                        store.clear()
+                        store.update(tone, tv_voices=voices, tv_speaker=speaker)
+                        p.put("af", tvset.TvPage._chain(page))
+                        n = p.play(f)
+                        self.assertTrue(until(lambda n=n: any(x[1] == n for x in news)))
+                        self.assertIn(("playing", n), news, store)
+                        self.assertTrue(until(lambda: "lavfi" in p._get("af") and float(p._get("audio-pts") or 0) > 0), store)
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
     def test_english_comes_out(self):
         top = tempfile.mkdtemp()

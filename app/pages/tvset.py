@@ -16,8 +16,10 @@ import tube
 import tv
 import ui
 import weather
+import tvlook
 import tvmine
-from pages import tvmenu, tvsetup
+import volume
+from pages import tvlight, tvmenu, tvsetup
 from pages.watchbox import quiet_music
 
 HISS = "anoisesrc=color=white:amplitude=0.065:r=48000,highpass=f=120,aemphasis=type=75fm:mode=reproduction,lowpass=f=12000"
@@ -69,6 +71,9 @@ GEARS = ((0, 20), (2, 60), (5, 180))  # held for so many seconds: so many times 
 SHAKE = 120                  # ms between two pictures of a tape on pause
 DIM = 5 * 60                 # seconds on pause without a button: the picture goes dark, and your screen may switch off
 HUNT = 4                     # seconds on an episode without subtitles before we look for them online. (Flipping past isn't watching)
+REST = 300                   # ms without another press before mpv hears about more bass: every time, the sound stops for a moment
+WHERE = 5                    # seconds between two looks at where the sound goes, if that matters
+BOUNCE = 0.5                 # seconds after the menu closed in which another ○ does nothing: that was one too many, and not "leave the full screen"
 LISTEN = 8                   # seconds of an episode before we listen if its subtitles are on time. (The same reason)
 LANDS = 3                    # seconds a jump gets, before we ask for the next one anyway
 SURE = 3                     # seconds in which a second ○ switches it off
@@ -145,6 +150,12 @@ class TvPage(ui.Page):
         self._ending = None               # (the last picture, where the show is in it), while it goes off
         self._soft = 1.0                  # how much of the sound is left at the end of the sleep timer
         self._hissing = False             # is the hiss of an empty channel what mpv plays
+        self._painted = ""                # what mpv does to the picture now
+        self._resting = 0                 # the timer before the sound changes
+        self.sink = self.sink_name = ""   # where the sound goes: what the PC calls it, and what we do
+        self._looked = self._closed = 0   # when we looked at that, and when the menu closed with ○
+        self.glow = tvlight.Light()       # the light behind the laptop's own screen
+        self.glow.back()                  # (if the last time ended before we could)
         self._closing = None              # (its thread, what makes it hurry): mpv, while it still crackles
         self.light = su.conf_get("tv_light", True)
         self.lit = self._seen = ((0.0, 0.0, 0.0),) * 2  # the light of the left and right of the picture, and as it was last drawn
@@ -170,6 +181,7 @@ class TvPage(ui.Page):
     def hidden(self):
         self.visible = self.night = False
         self.switch_off(quick=True)
+        self.glow.back()
         if self._tick:
             GLib.source_remove(self._tick)
             self._tick = 0
@@ -181,6 +193,7 @@ class TvPage(ui.Page):
             self.putting.stop()  # (your video stays as it was)
             self.putting.over.wait(3)
         self._hush()
+        self.glow.quit()
         p, self.player, self.on = self.player, None, False
         if self._closing:
             self._closing[1].set()
@@ -267,6 +280,10 @@ class TvPage(ui.Page):
             print("tv:", e)
             return self._nothing("One thing is missing: libmpv. Get it in Settings → Tools, then restart Tech Station")
         self._fit()
+        self._painted, self._looked = "", 0
+        self.repaint()
+        if self.glow.there(self.area):
+            self.glow.on()
         self._hiss(CLICK_ON if su.conf_get("tv_clicks", True) else NOISE)
         self._light_up()
         self._waits = self._reading and not self.lib
@@ -292,10 +309,10 @@ class TvPage(ui.Page):
         if not self.on:
             return
         self.on, self.guide, self.menu, self.until, self._playing, self._ask, self._late = False, None, None, {}, 0, self._ask + 1, 0
-        for src in (self._flip, self._held):
+        for src in (self._flip, self._held, self._resting):
             if src:
                 GLib.source_remove(src)
-        self._flip = self._held = 0
+        self._flip = self._held = self._resting = 0
         self.night = self._full() and self.visible and not quick
         where = self._room() if self.player and self.mode == "video" and not (self.guide or self.menu) else None
         self._ending = self.screen, where
@@ -316,6 +333,8 @@ class TvPage(ui.Page):
             GLib.timeout_add(STEP, self._moving)
         su.conf_set("tv_last", self.n)
         su.conf_set("tv_volume", self.level)
+        if not self.night:  # (or it lights up your bedroom. Then it's when you come back: wake() or hidden())
+            self.glow.back()
         self._redraw(True)
         nav = getattr(self.app, "nav", None)
         if nav and self.visible:
@@ -337,6 +356,7 @@ class TvPage(ui.Page):
     def wake(self):
         """The screen was black after it went off. You pressed something: there's the room again."""
         self.night, self._anim = False, None
+        self.glow.back()
         self._bars()
         self._redraw(True)
         nav = getattr(self.app, "nav", None)
@@ -439,13 +459,62 @@ class TvPage(ui.Page):
 
     def _chain(self):
         """What the sound of a show goes through."""
-        return f"lavfi=[{LEVEL}{',' + SPEAKER if su.conf_get('tv_speaker', False) else ''}]"
+        return f"lavfi=[{','.join([LEVEL, *tvlook.sound_chain(), *[SPEAKER] * bool(su.conf_get('tv_speaker', False))])}]"
 
     def want_speaker(self, on):
         """Like the speaker of a TV, or all there is."""
-        su.conf_set("tv_speaker", on)
-        if self.player and self.mode == "video":
+        self.want_sound("tv_speaker", on)
+
+    def want_sound(self, key, value, soon=False):
+        """A setting of how it sounds. soon: you may press again, and it's one change then."""
+        su.conf_set(key, value)
+        if self._resting:
+            GLib.source_remove(self._resting)
+            self._resting = 0
+        if soon:
+            self._resting = GLib.timeout_add(REST, self._resound)
+        else:
+            self._resound()
+
+    def _resound(self):
+        self._resting = 0
+        if self.player and self.now and not self._hissing:  # (or it's for the next show, which starts with it)
             self.player.put("af", self._chain())
+        return False
+
+    # ------------------------------------------------------------ how it looks
+    def repaint(self):
+        """The look of this channel, if it isn't what mpv does already."""
+        want = tvlook.picture_chain(self.n)
+        if self.player and want != self._painted:
+            self._painted = want
+            self.player.put("vf", want)
+
+    def glow_now(self):
+        """The light behind the screen in percent, if the TV is on the laptop's own screen."""
+        return (self.glow.want() or tvlight.now()) if self.glow.there(self.area) else None
+
+    # ------------------------------------------------------------ sound and picture together
+    def look_where(self):
+        """Which speakers or headphones it comes out of. Bluetooth is later than a cable, so that's kept for each."""
+        self._looked = time.monotonic()
+
+        def found(r):
+            if not isinstance(r, Exception) and r[0] != self.sink:
+                self.sink, self.sink_name = r
+                self._relate()
+                if self.menu:
+                    self.menu.fill()
+                self._redraw()
+        su.background(volume.goes_to, found)
+
+    def _relate(self):
+        if self.player:
+            self.player.put("audio-delay", tvlook.late(self.sink) / 1000)
+
+    def want_late(self, ms):
+        tvlook.want_late(self.sink, ms)
+        self._relate()
 
     def tune(self, n, over=None):
         """over: a time. Then it's what the guide has there, from its beginning."""
@@ -486,6 +555,7 @@ class TvPage(ui.Page):
         if self._baked:
             self.player.own, self._baked = self._settled(self.player.own), {}
         self._hissing = False
+        self.repaint()
         self.player.put("af", self._chain())
         self._playing = self.player.play(row[i][2]["file"], min(at, 0.97))
 
@@ -569,6 +639,8 @@ class TvPage(ui.Page):
             self._again = now + AGAIN
             self._find()
         self._line_soon(now)
+        if now - self._looked > WHERE and su.conf_get("tv_lips", {}):
+            self.look_where()
         if self._dim() != self._dark:
             self._dark = not self._dark
             self._stay_awake(not self._dark)
@@ -612,7 +684,8 @@ class TvPage(ui.Page):
             if key in ("north", "guide"):
                 self.open_guide()
             elif not menu.press(key) and self.menu is menu:
-                self.menu = None
+                self.menu, self._closed = None, now if key == "back" else 0
+            self._lift()
             self._redraw()
             return True
         if self.guide:
@@ -638,7 +711,9 @@ class TvPage(ui.Page):
         elif key in ("open", "pause"):
             self.pause()
         elif key == "back":
-            if self._full():
+            if now - self._closed < BOUNCE:
+                pass
+            elif self._full():
                 self.app.win.toggle_full()
             elif self.words.startswith("PRESS") and self.until.get("message", 0) > now:
                 self.switch_off()
@@ -725,8 +800,11 @@ class TvPage(ui.Page):
         self._hello = True
         self.tune(n, over=t + 1)
 
-    def open_menu(self):
-        self.guide, self.menu = None, tvmenu.Menu(self)
+    def open_menu(self, where=""):
+        """where: go straight to that category."""
+        self.pressed, self.guide, self.menu = time.monotonic(), None, tvmenu.Menu(self)
+        if where:
+            self.menu.into(where)
         for what in ("message", "banner", "volume"):
             self.until.pop(what, None)
         self.menu.say()
@@ -768,8 +846,8 @@ class TvPage(ui.Page):
         self._lift()
 
     def _lift(self):
-        """The subtitles go up for the controls, and down again."""
-        up = self.until.get("controls", 0) > time.monotonic()
+        """The subtitles go up for the controls or a slider, and down again."""
+        up = self.until.get("controls", 0) > time.monotonic() or bool(self.menu and self.menu.bar)
         if up != self._lifted and self.player:
             self._lifted = up
             self.player.put("sub-pos", LIFT if up else 100)
@@ -1361,7 +1439,7 @@ class TvPage(ui.Page):
         if not self.on:
             return f"{yes} Switch it on" if self.night else None
         if self.menu:
-            return f"▲ ▼ Choose     ◀ ▶ Change     {yes} OK     {no} Close     {north} Guide"
+            return self.menu.hint(labels)
         if self.guide:
             cell = self._cell()
             later = bool(cell and cell[0] > time.time())
@@ -1468,7 +1546,7 @@ class TvPage(ui.Page):
         elif what == "menu" and not self.on:
             self.setup()
         elif self.on and what in ("menu", "guide"):
-            self.remote("back" if (self.menu if what == "menu" else self.guide) else what)
+            self.remote("back" if what == "guide" and self.guide else what)
         elif self.on and what == "subs":
             self.pressed = time.monotonic()
             self.captions()
@@ -1499,8 +1577,9 @@ class TvPage(ui.Page):
         what = next((what for (sx, sy, sw, sh), what in self._spots if sx <= x < sx + sw and sy <= y < sy + sh), None)
         self.pressed = time.monotonic()
         if self.menu:
-            if what is None or not self.menu.click(*what):
+            if not (self.menu.beside() if what is None else self.menu.click(*what)):
                 self.menu = None
+            self._lift()
         elif self.guide and what:
             g, (at, start) = self.guide, what
             t = max(time.time(), start or 0)

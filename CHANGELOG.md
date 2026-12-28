@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.74.0
+- **The TV's own menu has categories now**: Subtitles, Picture, Sound and The set. ◀ ▶ still changes the main thing of each without going in, ✕ opens it, ○ goes back, and L1 and R1 go from one to the next. With the mouse: click a row to open it, and its arrows to change it
+- **How the picture looks**: Standard, Movie, Cartoon, Night, or a worn-out tube with colors that run. With sliders for brightness, contrast, color and warmth. While you move one, the menu becomes a bar at the bottom, so you see what you do. Each look keeps its own sliders, and a channel can have a picture of its own
+- **How it sounds**: clear voices, or late night, where the loud parts stay down and the quiet ones come up. Bass and treble. And lip sync, kept for each pair of speakers or headphones, because Bluetooth is later than a cable
+- **The light behind a laptop's own screen**, if the TV is on that one. It goes back to what it was when you leave the TV, also after a crash. Not for a screen on a cable: there, brightness changes the picture
+- The size and look of the subtitles, the light in the room, the logo and the sounds of the set are in that menu too. All of it is also in **TV setup**
+- One ○ too many after closing the menu doesn't leave the full screen any more
+
 ## 3.73.0
 - **The TV picks on purpose now.** Every subject in the news has episodes and movies picked by hand, and those go first. AI in the news gets machines that turn on people, like The Twilight Zone's *A Thing About Machines*, also when the description never says "robot". After that comes what has it in its title, and then in its description
 - **The last 30 days of news count**, not just today and yesterday. What's new, or in there again and again, goes first, and the guide says how long ago it was: "In the news: AI, 12 days ago". Your own **Play this when…** rules look 30 days back too, and still count each day of news once

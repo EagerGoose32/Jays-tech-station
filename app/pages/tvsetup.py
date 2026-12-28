@@ -10,6 +10,7 @@ import privacy
 import subhunt
 import sysutil as su
 import tv
+import tvlook
 import tvmine
 import ui
 from pages import tvchannel, tvwhen
@@ -54,11 +55,21 @@ class TvSetup:
         self.now, self.holder = None, Gtk.Box()
         self.row = ui.hideable(ui.setting_row("What's on now", self.holder, "Still the wrong language? Then its tracks are mixed up. Pick another, and it's kept for this file."))
         area.add(self.row)
-        area.add(ui.setting_row("How it sounds", ui.combo([("full", "All there is"), ("speaker", "Like a TV's own speaker")], "speaker" if su.conf_get("tv_speaker", False) else "full",
+        self.voices = ui.combo([(k or AS_IS, name) for k, (name, _f) in tvlook.VOICES.items()], tvlook.voices() or AS_IS, lambda k: page.want_sound("tv_voices", "" if k == AS_IS else k))
+        area.add(ui.setting_row("Voices", self.voices, "Clear voices lifts them out of the music. Late night keeps the loud parts down and what people say up."))
+        for k, what in tvlook.TONES:
+            area.add(ui.setting_row(what, ui.slider(tvlook.tone(k), -tvlook.TONE, tvlook.TONE, 1, lambda v, k=k: page.want_sound(f"tv_{k}", round(v), soon=True))))
+        page.look_where()
+        lips = ui.button("On the TV…", self._on_the_tv)
+        area.add(ui.setting_row("Lip sync", lips, "Do the lips move too early or too late? That's in the TV's own menu, under Sound, so you see it while you change it. "
+                                "It's kept for each pair of speakers or headphones." + " Switch the TV on first." * (not page.on)))
+        lips.set_sensitive(page.on)
+        area.add(ui.setting_row("Speaker", ui.combo([("full", "All there is"), ("speaker", "Like a TV's own speaker")], "speaker" if su.conf_get("tv_speaker", False) else "full",
                                                           lambda k: page.want_speaker(k == "speaker")), "A TV's own speaker had no real bass, no real treble and hardly any stereo. Just as loud."))
         area.add(ui.setting_row("Sounds of the set", ui.switch(su.conf_get("tv_clicks", True), lambda on: su.conf_set("tv_clicks", on)), "A click and a hum when it goes on, "
                                 "a click and a crackle when it goes off. As loud as the TV is."))
         area.add(ui.label("Picture", "h"))
+        self._looks(area)
         area.add(ui.setting_row("The picture lights the room", ui.switch(page.light, page.want_light), "The wall and the set catch its colors, slowly, so nothing flashes."))
         area.add(ui.setting_row("Next to old shows too, on a full screen", ui.switch(su.conf_get("tv_light_full", False), page.want_beside), "A faint light where it's black now."))
         self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS,
@@ -107,6 +118,39 @@ class TvSetup:
             return True
         return False
 
+    def _on_the_tv(self):
+        """The TV's own menu, at Sound."""
+        self.d.response(Gtk.ResponseType.CANCEL)
+        page = self.page
+        GLib.idle_add(lambda: (page.on and page.open_menu("sound"), False)[1])
+
+    # ------------------------------------------------------------ how it looks
+    def _looks(self, area):
+        """What the look and its sliders are, for the channel that's on. You see what you do, behind the window."""
+        page, self.slides, self.filling = self.page, {}, False
+        self.look = ui.combo([(k or AS_IS, name) for k, (name, *_x) in tvlook.LOOKS.items()], tvlook.look(page.n) or AS_IS,
+                             lambda k: self._paint(lambda: tvlook.want_look(page.n, "" if k == AS_IS else k)))
+        area.add(ui.setting_row("Look", self.look, "Each one keeps its own sliders."))
+        for k, what, more in tvlook.SLIDERS:
+            self.slides[k] = ui.slider(tvlook.moved(page.n)[k], -tvlook.MOST, tvlook.MOST, 1, lambda v, k=k: self._paint(lambda: tvlook.move(page.n, k, v)))
+            area.add(ui.setting_row(what, self.slides[k], more))
+        self.normal = ui.button("Put them back", lambda: self._paint(lambda: tvlook.back_to_normal(page.n)))
+        area.add(ui.setting_row("The sliders of this look", self.normal))
+        self.only = ui.switch(tvlook.own(page.n), lambda on: self._paint(lambda: tvlook.only_here(page.n, on)))
+        if page.on:
+            area.add(ui.setting_row(f"Only for channel {page.n}", self.only, "The channel that's on now gets a picture of its own. Off again, and it's like the others."))
+
+    def _paint(self, do):
+        if self.filling:
+            return
+        do()
+        self.page.repaint()
+        self.filling = True  # (now the rest of the window says it too, and that isn't you)
+        self.look.set_active_id(tvlook.look(self.page.n) or AS_IS)
+        for k, to in tvlook.moved(self.page.n).items():
+            self.slides[k].set_value(to)
+        self.filling = False
+
     @staticmethod
     def _logo_folder():
         os.makedirs(tv.logos(), exist_ok=True)
@@ -131,8 +175,8 @@ class TvSetup:
         area.add(ui.setting_row("Describe sounds too", self.sounds, "Who's talking, and things like [DOOR CREAKS]. Made for deaf and hard of hearing people. Only if there are any like that."))
         self.size = ui.combo([(k, name) for k, (name, _n) in page.sub_sizes.items()], su.conf_get("tv_sub_size", "normal"), lambda k: page.restyle("tv_sub_size", k))
         area.add(ui.setting_row("Size", self.size, "On the TV tab. Kodi has its own size and look, in its settings."))
-        self.look = ui.combo([(k, name) for k, (name, _n) in page.sub_looks.items()], su.conf_get("tv_sub_look", "box"), lambda k: page.restyle("tv_sub_look", k))
-        area.add(ui.setting_row("Look", self.look))
+        self.sub_look = ui.combo([(k, name) for k, (name, _n) in page.sub_looks.items()], su.conf_get("tv_sub_look", "box"), lambda k: page.restyle("tv_sub_look", k))
+        area.add(ui.setting_row("Look", self.sub_look))
         # what's on now
         area.add(ui.label("What's on now", "h"))
         self.pick, self.pick_holder = None, Gtk.Box()
