@@ -90,6 +90,8 @@ class TvPage(ui.Page):
         self.menu = None                  # tvmenu.Menu while that's open
         self._spots = []                  # what the mouse can press on the screen: [((x, y, w, h), what)]
         self._presses = [False, False]    # the last two presses of the mouse: were they for something on the screen?
+        self.new = set()                  # {(kind, id)} of what came on your drive in the last few days
+        self._stories = None              # does your library say what things are about? (None: haven't looked)
         self._reading = self._waits = False  # are we looking at your library, and is the TV on and waiting for that
         self._named = (0, None, "")       # (when we looked, a channel, its name)
         self._baked = {}                  # {video: (which subtitles, how much later, their number inside it now)}, until it's started again
@@ -161,12 +163,34 @@ class TvPage(ui.Page):
             if isinstance(r, Exception):
                 print("tv:", r)
             else:
-                self.lib = r
+                self.lib, self._stories, self.new = r, None, tv.new_ones()
+                if self.guide:  # it changed while you were looking at it
+                    n = self.guide["rows"][self.guide["at"]][0]
+                    self._fill_guide()
+                    self.guide["at"] = next((i for i, x in enumerate(self.guide["rows"]) if x[0] >= n), len(self.guide["rows"]) - 1)  # on the same channel
+                    if not self.guide["rows"]:
+                        self.guide = None
             if self.on and self._waits:
                 self._begin()
             self._redraw()
         self._reading = True
         su.background(kodi.read, done)
+
+    def library_changed(self, ids, placed=(), moves=None):
+        """fresh.py brought it up to date. ids: {(kind, id): (kind, its new id)}. placed, moves: what's new on TV today, and what moved for it (tv.welcome)."""
+        for m in self.marks:
+            m["id"] = ids.get((m.get("kind"), m["id"]), (0, m["id"]))[1]
+            at = (moves or {}).get((m["n"], m.get("kind"), m["id"], m["at"]))  # (those have the new ids)
+            if at is not None:
+                m["at"], m["to"] = at, m["to"] + at - m["at"]
+        if (ids or moves) and self.marks:
+            su.conf_set("tv_reminders", self.marks)
+        if self.visible:  # (or it reads it when you come back)
+            self._read()
+            if self.on and placed and not self.offer:
+                n, name, at = placed[0]
+                said = f"NEW ON {n} AT {tube.clock(at, weather.fahrenheit())}: {name.split(' · ')[0].upper()}"
+                self.say(said if len(said) < 39 else said[:37].rstrip() + "…")
 
     # ------------------------------------------------------------ on and off
     def switch_on(self):
@@ -546,7 +570,8 @@ class TvPage(ui.Page):
         if key in ("up", "down"):
             g["at"] = (g["at"] + (1 if key == "down" else -1)) % many
         elif key in ("l1", "r1"):
-            g["at"] = max(0, min(many - 1, g["at"] + (tube.ROWS if key == "r1" else -tube.ROWS)))
+            page = tube.ROWS - (self._story(None) is not None)
+            g["at"] = max(0, min(many - 1, g["at"] + (page if key == "r1" else -page)))
         elif key == "right":
             to = cell[1] + 1 if cell else g["t"] + tube.HALF
             if to < g["first"] + 27 * tube.HALF:
@@ -563,7 +588,7 @@ class TvPage(ui.Page):
                 self.play_later(n, cell[0])
             elif n != self.n or self.mode == "blue":
                 self._to(n)
-            elif cell and self.now and self.now[0][self.now[1]][2] is not cell[2] and self.shifted:  # you'd skipped to something else
+            elif cell and self.now and self.now[0][self.now[1]][2]["file"] != cell[2]["file"] and self.shifted:  # you'd skipped to something else
                 self.tune(n)
         elif key in ("back", "north", "guide"):
             self.guide = None
@@ -652,7 +677,7 @@ class TvPage(ui.Page):
         if m:
             self.marks.remove(m)
         else:
-            self.marks.append({"n": n, "at": a, "to": b, "id": x["id"], "title": (show or x)["title"], "about": f"{kodi.number(x)} · {x['title']}" if show else str(x.get("year") or "")})
+            self.marks.append({"n": n, "at": a, "to": b, "id": x["id"], "kind": x["kind"], "title": (show or x)["title"], "about": f"{kodi.number(x)} · {x['title']}" if show else str(x.get("year") or "")})
         ui.announce(self.area, "No reminder" if m else "Reminder set")
         self._keep_marks()
 
@@ -1372,6 +1397,12 @@ class TvPage(ui.Page):
         twelve = weather.fahrenheit()
         return (show or what)["title"], f"{kodi.number(what)} · {what['title']}" if show else what.get("year", ""), tube.span(a, b, twelve)
 
+    def _story(self, cell):
+        """What it's about: that episode, or else the show. None if Kodi has no descriptions at all."""
+        if self._stories is None:
+            self._stories = bool(self.lib) and any(t["about"] for t in self.lib["movies"] + self.lib["shows"] + [e for s in self.lib["shows"] for e in s["episodes"]])
+        return (cell[2]["about"] or (cell[3] or cell[2])["about"] if cell else "") if self._stories else None
+
     def _times(self, when):
         """When what you're watching is on. Or how far in you are, if you skipped: then the guide's time isn't yours any more."""
         return f"{tube.length(self._where())} / {tube.length(self.player.long)}" if self.shifted and self.player else when
@@ -1469,12 +1500,12 @@ class TvPage(ui.Page):
         if self.guide:
             g, t, cell = self.guide, time.time(), self._cell()
             yes, no, west, north = self._labels()
-            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s, bool(self.marks and self._marked(n, a))) for a, b, x, s in some]) for n, title, some in g["rows"]]
+            rows = [(n, title, [(a, b, tv.called(x, s).split(" · ")[0], not s, bool(self.marks and self._marked(n, a)), (x["kind"], x["id"]) in self.new) for a, b, x, s in some]) for n, title, some in g["rows"]]
             later, n = bool(cell and cell[0] > t), g["rows"][g["at"]][0]
             keys = [(yes, "PLAY IT NOW"), ("R" if west == "I" else west, "NO REMINDER" if self._marked(n, cell[0]) else "REMIND ME")] if later else [(yes, "WATCH")]
             title, about, when = self._about([cell], cell[0]) if cell else ("", "", "")
             self._spots = tube.guide(cr, self._inside, rows, g["at"], g["start"], t, (title, str(about), f"{when}  ·  {self._until(cell)}" if cell else ""),
-                                     [*keys, (no, "CLOSE")], weather.fahrenheit(), self.w, cell and cell[0], self._playing_now())
+                                     [*keys, (no, "CLOSE")], weather.fahrenheit(), self.w, cell and cell[0], self._playing_now(), self._story(cell))
         else:
             shaky = self.paused and not self._wound and not ui.calm() and not self._dim()
             cr.save()

@@ -62,7 +62,7 @@ With the mouse, press the buttons on the set and the cable box, or click right o
 
 </details>
 
-**What you need:** your shows and movies in [Kodi](https://kodi.tv)'s library, as files on this PC or a drive plugged into it. That's where the TV gets their names and genres. The TV plays them itself, so Kodi doesn't have to be open, and it never changes how far you are in a show there. It doesn't come with anything to watch.
+**What you need:** your shows and movies in [Kodi](https://kodi.tv)'s library, as files on this PC or a drive plugged into it. That's where the TV gets their names, genres and descriptions. The installer gets Kodi if you don't have it. In there, once: Videos → Files → Add videos…, pick the folder, and say if it's movies or TV shows. After that, what's new on your drive gets into Kodi, Home and the TV guide by itself. The TV plays them itself, so Kodi doesn't have to be open, and it never changes how far you are in a show there. It doesn't come with anything to watch.
 
 ---
 
@@ -72,7 +72,7 @@ The pages are grouped the way they are on **Home**, the first thing you see. (Yo
 
 Click a category and its pages open below it. At the top is **what's playing**, with the cover, album and buttons, from Spotify, your browser or almost any other player. Give the song a heart or stars, and shuffle by them later. When nothing's on, a few albums from your own music folder wait there instead: click one to put it on. Below that is what's connected over Bluetooth or a USB sound cable, with battery levels, one-click connecting, and noise cancelling / transparency for [headphones that have a driver](docs/headphone-drivers.md).
 
-Got a [Kodi](https://kodi.tv) library? Keep going down: **Keep watching**, what's **on TV now**, your shows and your movies, with their posters. Press one and Kodi plays it from where you left off, and you're back here when it's over.
+Your [Kodi](https://kodi.tv) library is there too. Keep going down: **Keep watching**, what's **on TV now**, your shows and your movies, with their posters and what they're about. Press one and Kodi plays it from where you left off, and you're back here when it's over.
 
 ![Further down on Home: what's on TV now, your shows and your movies](docs/screenshots/home-watch.png)
 

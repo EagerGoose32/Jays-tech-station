@@ -27,13 +27,13 @@ NOON = dt.datetime(2026, 12, 26, 12).timestamp()
 
 def show(i, title, genre, n, folder="/nowhere", long=1300, networks=()):
     eps = [{"kind": "episode", "id": i * 1000 + k, "show": i, "season": 1, "episode": k, "title": f"Part {k}", "file": f"{folder}/{i}-{k}.mkv", "plays": 0,
-            "last": "", "at": 0, "of": 0, "added": "", "long": long} for k in range(1, n + 1)]
-    return {"kind": "show", "id": i, "title": title, "genres": {genre} if genre else set(), "networks": list(networks), "episodes": eps, "next": eps[0], "last": "", "added": "", "poster": ""}
+            "last": "", "at": 0, "of": 0, "added": "", "long": long, "about": ""} for k in range(1, n + 1)]
+    return {"kind": "show", "id": i, "title": title, "genres": {genre} if genre else set(), "networks": list(networks), "episodes": eps, "next": eps[0], "last": "", "added": "", "poster": "", "about": ""}
 
 
 def movie(i, genre="", file=None):
     return {"kind": "movie", "id": i, "title": f"Movie {i}", "year": "1999", "file": file or f"/nowhere/m{i}.mkv", "plays": 0, "last": "", "at": 0, "of": 0, "added": "",
-            "long": 0, "genres": {genre}, "poster": ""}
+            "long": 0, "genres": {genre}, "poster": "", "about": ""}
 
 
 def library(**more):
@@ -472,7 +472,7 @@ class Tiles(T.Home):
         w = self.w
         self.assertEqual([p.text.get_text() for p in w.tv.shown], ["Cartoons", "Comedy"])
         p = w.tv.shown[0]
-        self.assertRegex(p.get_tooltip_text(), "min left$")
+        self.assertRegex(p.get_tooltip_text(), "min left\n\n")
         self.assertIs(w.title_at(p), p.t["on"])  # □: that one from the start, and then it counts as watching it
         later = p.t["to"] + 1
         with mock.patch.object(time, "time", lambda: later):

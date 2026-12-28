@@ -555,12 +555,53 @@ class Set(V.Home):
         self.plays()
         self.assertEqual((p.now[0][p.now[1]][2]["id"], p.shifted), (live["id"], False))
 
+    def test_the_guide_says_what_it_is_about(self):
+        p = self.p
+        self.on()
+        def more():
+            with mock.patch.object(tube, "guide", return_value=[]) as drawn:
+                p.compose()
+            return drawn.call_args[0][12], drawn.call_args[0][2]
+        p.remote("north")
+        self.assertIsNone(more()[0])                      # nothing in the whole library: no empty strip
+        cell = p._cell()
+        cell[3]["about"], p._stories = "Neighbours in Texas.", None
+        self.assertEqual(more()[0], "Neighbours in Texas.")
+        cell[2]["about"] = "A propane tank goes missing. " * 20
+        self.assertEqual(more()[0], cell[2]["about"])
+        self.assertFalse(any(new for _n, _t, some in more()[1] for *_x, new in some))
+        p.new = {("episode", cell[2]["id"])}
+        self.assertTrue(any(new for _n, _t, some in more()[1] for *_x, new in some))
+        self.assertTrue(p.compose())
+
+    def test_you_stay_on_your_channel_in_the_guide(self):
+        """A channel that wasn't there comes in above the one you're on."""
+        p = self.p
+        self.on()
+        p.remote("north")
+        while p.guide["rows"][p.guide["at"]][0] != 8:
+            p.remote("down")
+        rows = tv.listing(self.lib, p.guide["start"], p.guide["start"] + 3 * tube.HALF)
+        with mock.patch.object(tv, "listing", return_value=[(6, "New here", rows[0][2]), *rows]):
+            p._read()
+            self.assertTrue(T.until(lambda: p.guide["rows"][0][0] == 6))
+        self.assertEqual(p.guide["rows"][p.guide["at"]][0], 8)
+
+    def test_something_new_comes_in(self):
+        p = self.p
+        self.on()
+        p.marks = [{"n": 4, "kind": "episode", "id": 1005, "at": 1000.0, "to": 2300.0, "title": "Hill", "about": ""}]
+        p.library_changed({("episode", 1005): ("episode", 77)}, [(11, "A show with a very long name indeed · S1 E1", 5000.0)], {(4, "episode", 77, 1000.0): 3600.0})
+        self.assertEqual((p.marks[0]["id"], p.marks[0]["at"], p.marks[0]["to"]), (77, 3600.0, 4900.0))
+        self.assertTrue(p.words.startswith("NEW ON 11 AT ") and len(p.words) < 40)
+        self.assertEqual(self.store["tv_reminders"], p.marks)
+
     def test_the_guide_says_what_is_playing(self):
         p, mpv = self.p, self.on()
         def strip():
             with mock.patch.object(tube, "guide", return_value=[]) as drawn:
                 p.compose()
-            return drawn.call_args[0][-1], drawn.call_args[0][6]
+            return drawn.call_args[0][11], drawn.call_args[0][6]
         row, i = p.now
         mpv.at, mpv.long = 325.0, 1300.0
         p.remote("north")

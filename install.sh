@@ -71,6 +71,8 @@ command -v xdotool >/dev/null || NEED+=(xdotool)              # keyboard shortcu
 command -v xset >/dev/null || NEED+=(x11-xserver-utils)       # Scroll Lock backlight trick
 command -v tcpdump >/dev/null || NEED+=(tcpdump)              # save .pcap captures for Wireshark
 command -v fping >/dev/null || NEED+=(fping)                  # fast "who is on my network" scan
+command -v Xvfb >/dev/null || NEED+=(xvfb)                    # the screen Kodi hides on while it updates its library
+command -v xauth >/dev/null || NEED+=(xauth)
 /usr/bin/python3 -c 'import bip_utils' 2>/dev/null || PIP_WANT+=(bip-utils)   # Wallet tab (key math)
 if ((${#NEED[@]})); then
   if command -v apt-get >/dev/null; then
@@ -87,6 +89,14 @@ fi
 if ! ldconfig -p | grep -qE 'libmpv\.so\.[12]' && command -v apt-get >/dev/null; then
   sudo apt-get install -y libmpv2 2>/dev/null || sudo apt-get install -y libmpv1 2>/dev/null || echo "     (no libmpv, so the TV tab stays dark)"
 fi
+# Kodi: movies, shows and TV channels need it. Also on its own, and from Flathub if your distro doesn't have it. One you have already stays
+have_kodi() { command -v kodi >/dev/null || { command -v flatpak >/dev/null && flatpak info tv.kodi.Kodi >/dev/null 2>&1; }; }
+if ! have_kodi; then
+  echo "     Installing: kodi"
+  command -v apt-get >/dev/null && sudo apt-get install -y kodi
+  have_kodi || { command -v flatpak >/dev/null && flatpak install -y --noninteractive --system flathub tv.kodi.Kodi; }
+fi
+have_kodi && KODI=yes || KODI=no
 if ((${#PIP_WANT[@]})); then
   echo "     Wallet library: ${PIP_WANT[*]} (pip, user space — optional)"
   /usr/bin/python3 -m pip install --user --break-system-packages "${PIP_WANT[@]}" 2>/dev/null \
@@ -246,3 +256,4 @@ Done! Jay's Tech Station is in your app menu, and its icon sits in the tray (cli
   • Add-ons later: Settings → Add-ons, or  bash install.sh --with ds4-hub
   • Update: Settings → Updates (it can also check once a day).  Remove:  bash uninstall.sh
 EOF
+[[ $KODI == yes ]] || printf '\n\033[1;31m✗ Kodi is missing\033[0m and it could not be installed. Movies, shows and the TV need it.\n  Try:  sudo apt update && sudo apt install kodi    and then run this again.\n'
