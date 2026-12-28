@@ -12,11 +12,11 @@ from gi.repository import GLib, Gtk
 
 import claudecode
 import daily
-import kodi
 import layout
 import longterm
 import places
 import sysutil as su
+import tools
 import tv
 import ui
 import updates
@@ -26,11 +26,6 @@ APP_DIR = os.path.join(su.HOME, ".local", "share", "jays-tech-station", "app")
 AUTOSTART = os.path.join(su.HOME, ".config", "autostart", "jays-tech-station.desktop")
 SECRETS = {"wigle": "WiGLE API token", "watch_last": "Watch pairing address", "safety_gw": "Router fingerprint "
            "(Network safety)", "wd_home": "Saved 'I'm here' spot (wardriving)"}
-TOOLS = [("smartctl", "Drive health"), ("f3probe", "Fake USB check"), ("adb", "Phone, watch, Quest"),
-         ("scrcpy", "Mirroring"), ("ddrescue", "Drive rescue"), ("qrencode", "Hotspot QR code"),
-         ("efibootmgr", "Restart into Windows"), ("iw", "Wi-Fi details"), ("nmcli", "Wi-Fi & hotspot"),
-         ("ffmpeg", "Capture"), ("mpv", "Capture preview"), ("rsync", "Backups"), ("ufw", "Firewall"),
-         ("timeshift", "System snapshots")]
 NOTIFY_KINDS = [("backup", "Backups started / finished"), ("hotspot", "Hotspot on / off / problems"),
                 ("scanlab", "Scan Lab: something spotted nearby"), ("memory", "Memory is almost full"),
                 ("space", "Drive is getting full, and what's filling it"),
@@ -325,11 +320,12 @@ class SettingsPage(ui.Page):
         b.pack_start(c, False, False, 0)
 
         # ---- tools
-        c, x = ui.card("Tools Tech Station uses")
-        self.tools_grid = Gtk.Grid(column_spacing=16, row_spacing=4)
-        x.pack_start(self.tools_grid, False, False, 0)
-        x.pack_start(ui.hbox(ui.button("Run the installer", lambda: self.run_installer(), tip="Opens a terminal: "
-                                                                                    "installs anything missing"),
+        c, x = ui.card("Tools Tech Station uses", "Kodi, FFmpeg, ADB, Nmap and the rest: see what you have, install, update, reinstall or remove them, and find "
+                                                  "Kali Linux tools.")
+        self.tools_l = ui.label("", wrap=True)
+        x.pack_start(self.tools_l, False, False, 0)
+        x.pack_start(ui.hbox(ui.button("Manage tools", lambda: self.app.open_page("toolbox"), "go"),
+                             ui.button("Run the installer", lambda: self.run_installer(), tip="Opens a terminal: puts Tech Station and everything it needs in place again"),
                              ui.button("Restart Tech Station", self.app.restart)), False, False, 0)
         b.pack_start(c, False, False, 0)
 
@@ -381,6 +377,7 @@ class SettingsPage(ui.Page):
                                                (f" › {p.tabs.child_get_property(parts[x].widget, 'title')}"
                                                 if x in parts else ""))
             self.start_page.append("settings", "Settings")
+            self.start_page.append("toolbox", "Settings › Tools")
             self.start_page.set_active_id(cur if cur else "home") or self.start_page.set_active_id("home")
             self._loading = False
             self.fill_fresh()
@@ -393,7 +390,7 @@ class SettingsPage(ui.Page):
         self._show_everyday()
         self._fill_secrets()
         self._fill_addons()
-        self._fill_tools()
+        su.background(lambda: tools.scan(), self._fill_tools)
         su.background(lambda: [(n, p, os.path.exists(p), du(p) if os.path.exists(p) else 0)
                                for n, p in data_places()], self._fill_data)
         self._about()
@@ -463,8 +460,7 @@ class SettingsPage(ui.Page):
                                          "planes overhead", embed.scanlab_installed())):
             row = ui.hbox(ui.label("✔" if ok else "○", "ok" if ok else "dim"),
                           ui.vbox(ui.label(name, "b"), ui.label(what, "dim", "small", wrap=True), gap=0))
-            if not ok:
-                row.pack_end(ui.button("Install…", lambda k=key: self.run_installer(f"--with {k}")), False, False, 0)
+            row.pack_end(ui.button("Reinstall…" if ok else "Install…", lambda k=key: self.run_installer(f"--with {k}")), False, False, 0)
             self.addon_box.pack_start(row, False, False, 0)
         self.addon_box.show_all()
 
@@ -497,19 +493,14 @@ class SettingsPage(ui.Page):
                 return False
             self._asks_fresh = GLib.timeout_add_seconds(2, again)
 
-    def _fill_tools(self):
-        for ch in self.tools_grid.get_children():
-            self.tools_grid.remove(ch)
-        helper = os.path.exists(su.HELPER)
-        rows = [("Root helper", "Drives, firewall, boot, power", helper)] + \
-            [("kodi", "Movies, shows and TV", bool(kodi.installed()) or bool(su.FAKE))] + \
-            [(cmd, what, bool(shutil.which(cmd)) or bool(su.FAKE)) for cmd, what in TOOLS]
-        for i, (cmd, what, ok) in enumerate(rows):
-            col, row = (i % 2) * 3, i // 2
-            self.tools_grid.attach(ui.label("✔" if ok else "✖", "ok" if ok else "bad"), col, row, 1, 1)
-            self.tools_grid.attach(ui.label(cmd, "b" if ok else "dim"), col + 1, row, 1, 1)
-            self.tools_grid.attach(ui.label(what, "dim", "small"), col + 2, row, 1, 1)
-        self.tools_grid.show_all()
+    def _fill_tools(self, states):
+        if isinstance(states, Exception):
+            return self.tools_l.set_text("Couldn't look at what you have.")
+        have, lost, new = tools.summary(states)
+        said = [f"{have} of {sum(t['id'] in states for t in tools.CATALOG)} installed", *([f"{len(new)} with an update"] if new else []), *([f"missing: {', '.join(lost)}"] if lost else [])]
+        if not os.path.exists(su.HELPER) and not su.FAKE:
+            said.append("the part that runs as administrator is missing too: run the installer")
+        self.tools_l.set_text(" · ".join(said))
 
     def _about(self):
         import techstation
@@ -579,7 +570,7 @@ class SettingsPage(ui.Page):
                                                             "its installer, which asks for your password. Tech Station closes "
                                                             "and comes back by itself, so finish anything it's in the middle "
                                                             "of first. Your settings are kept.", ok="Update"):
-            self._terminal(updates.command(), "Updating in a terminal.")
+            self.in_terminal(updates.command(), "Updating in a terminal.")
 
     # ------------------------------------------------------------ actions
     def _set_login(self, on):
@@ -719,9 +710,9 @@ class SettingsPage(ui.Page):
                                "from GitHub, or run install.sh from wherever you put it.")
         if not self.app.may_stop("Run the installer now?", "Run it anyway"):  # it restarts Tech Station
             return
-        self._terminal(f"cd {shlex.quote(src)} && bash install.sh {extra}", "The installer is running in a terminal.")
+        self.in_terminal(f"cd {shlex.quote(src)} && bash install.sh {extra}", "The installer is running in a terminal.")
 
-    def _terminal(self, cmd, said):
+    def in_terminal(self, cmd, said):
         by_hand, cmd = cmd, cmd + "; echo; read -p 'Press Enter to close…' _"
         for term in (["x-terminal-emulator", "-e", "bash", "-c", cmd], ["gnome-terminal", "--", "bash", "-c", cmd]):
             if shutil.which(term[0]):

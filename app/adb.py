@@ -140,7 +140,7 @@ def push(serial, paths, remote="/sdcard/Download/"):
 
 def mirror(serial, title, extra=()):
     if not shutil.which("scrcpy") and not su.FAKE:
-        return False, "scrcpy isn't installed yet. Run Tech Station's install.sh again."
+        return False, "scrcpy isn't installed yet. Get it in Settings → Tools."
     import subprocess
     subprocess.Popen(["scrcpy", "-s", serial, "--window-title", title, "--stay-awake", *extra],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

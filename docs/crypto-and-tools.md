@@ -1,10 +1,10 @@
-# Encryption, Security tools and Wallet
+# Encryption, Tools and Wallet
 
-Three pages under **Security** for working with encryption and the other security tools on your PC.
+Two pages under **Security**, and the Tools tab in **Settings**.
 
 ## Encryption (PGP)
 
-A friendly front end for **GnuPG** (`gpg`). If gpg isn't installed, the page says so and points you at Security tools.
+A friendly front end for **GnuPG** (`gpg`). If gpg isn't installed, the page says so and points you at Settings → Tools.
 
 - **Encrypt / Decrypt** — type or paste a message, pick who it's for (you need their public key), and get a PGP block
   back. Decrypt does the reverse. Tick *sign it too* to prove it came from you.
@@ -16,22 +16,33 @@ A friendly front end for **GnuPG** (`gpg`). If gpg isn't installed, the page say
 Tech Station never asks for, shows, or stores your passphrase. When gpg needs it — to decrypt, sign, or create a key —
 **gpg's own pin dialog** asks you. Exporting a private key warns you first, because that key *is* the secret.
 
-## Security tools
+## Tools (Settings → Tools)
 
-The standard, dual-use security tools this PC can run. For each one it shows whether it's installed and its version,
-and lets you:
+Every program from outside that Tech Station uses, plus the security tools, in one list. For each one you see what it's for, whether you
+have it and which version, and you can:
 
-- **Launch** it — the graphical version if there is one (e.g. Wireshark, Zenmap, Johnny), otherwise it opens in a
-  terminal.
-- **Check for updates** — compares the installed version against what your package manager has.
-- **Install / Update / Reinstall** — through apt, with a password prompt.
+- **Open** it, if it's something to open. Tools without a window open in a terminal.
+- **Install**, **Update** or **Reinstall** it. From apt, or from Flathub if that's where yours came from.
+- **Remove** it, if nothing in Tech Station needs it. If another program needs it, nothing happens and it says which one.
 
-The tools: **Nmap**, **Wireshark**, **tcpdump**, **Aircrack-ng**, **John the Ripper**, **Hashcat**, and **GnuPG**.
-These are things you point at your own network or your own data — scanning, analysis, and password-hash auditing.
+**Check for updates** asks your software sources, and Flathub, GitHub (Ventoy) and PyPI (the wallet's library) for what apt doesn't know about.
+**Update all** takes everything that's behind, with one password. **Install what's missing** gets what Tech Station needs and can't find.
 
-The installer is deliberately narrow: the root helper will only ever install the exact packages on this page (a fixed
-allowlist), nothing else, whatever the app asks it to. Attack frameworks whose purpose is to deceive or break into
-other people are not offered here.
+### Kali Linux tools
+
+Search over 240 tools from Kali by name or by what they do ("wifi", "forensics", "password").
+
+- If your own software sources have it, there's an **Install** button.
+- If not, like Maltego, Burp Suite or Ghidra, **Get it** opens the maker's site.
+- The ones you have are under **Kali tools you have**. For one you got from its maker, Check for updates compares it with the version Kali has now.
+
+Tech Station never adds Kali's own software source. Mixing it into Mint or Ubuntu [breaks them](https://wiki.debian.org/DontBreakDebian) sooner or later.
+
+### What it won't install
+
+The root helper has a fixed list of packages, and refuses anything else, whatever the app asks. Phishing kits, backdoors, exploit frameworks, login
+guessers and jammers aren't on it. If you already have one, like Metasploit or Hydra, it shows up and can be updated or removed. Point all of these at
+your own network and your own data.
 
 ## Wallet
 

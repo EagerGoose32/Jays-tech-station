@@ -32,7 +32,7 @@ ASKS = {
     "sniffer": "what is my pc sending apps talking to",
     "pentest": "open ports exposed check my router",
     "crypto": "encrypt email file secret message password protect",
-    "toolbox": "hacking tools install wireshark nmap",
+    "toolbox": "hacking tools kali linux install wireshark nmap maltego something is missing update tools",
     "wallet": "bitcoin seed phrase coins",
     "wardrive": "map wifi around me drive around",
     "scanlab": "hidden camera cameras being followed tracker on my car airtag following drone overhead plane police near",

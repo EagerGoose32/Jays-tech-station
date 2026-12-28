@@ -100,7 +100,7 @@ def verify(text):
 def _io(cmd, text):
     """Run a gpg command that reads stdin and writes stdout. Returns (ok, output_or_error)."""
     if not have_gpg():
-        return False, "GnuPG isn't installed. Install it from Security tools, or: sudo apt install gnupg"
+        return False, "GnuPG isn't installed. Install it from Settings → Tools, or: sudo apt install gnupg"
     rc, out, err = su.run(cmd, input=text, timeout=120)
     if rc == 0 and out.strip():
         return True, out

@@ -35,6 +35,8 @@ SERVICES = {  # id: (name, who answers, what they get, the setting that switches
                 "The names of new videos on your drive, so Kodi can get their description and poster. Kodi asks, not Tech Station: what's counted here is that "
                 "it was sent looking.", "lib_fresh", True),
     "updates": ("Look for updates every day", "GitHub", "Nothing about you or this PC.", "update_check", False),
+    "tools": ("Updates for your tools", "Your software sources, Flathub, GitHub (Ventoy), PyPI (the wallet's library) and kali.org (tools you got from their maker)",
+              "Which of them you have, when you press Check for updates on Settings → Tools, or install something there.", None, None),
     "town": ("Finding a town you type", "OpenStreetMap", "The town or ZIP you type for the weather or a map, once.", None, None),
     "wigle": ("WiGLE account", "WiGLE", "Your runs and token, when you press Upload or Load my stats.", None, None),
     "downloads": ("Rescue disk downloads", "Linux Mint, Ubuntu, SystemRescue", "Which file you want.", None, None),

@@ -209,7 +209,7 @@ class TvPage(ui.Page):
                                         mine=su.conf_get("tv_tracks", {}), read=tv.reading(), own=su.conf_get("tv_subs", {}), **SOUND, **CC, **self._sub_style())
         except OSError as e:
             print("tv:", e)
-            return self._nothing("One thing is missing. In a terminal: sudo apt install libmpv2")
+            return self._nothing("One thing is missing: libmpv. Get it in Settings → Tools, then restart Tech Station")
         self._fit()
         self._waits = self._reading and not self.lib
         if self._waits:  # you were faster than your library: static until it's there

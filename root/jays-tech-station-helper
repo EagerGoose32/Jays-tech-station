@@ -57,7 +57,9 @@ to a shell:
                                    in (udev rule), so it's free for scanning and never joins a network
   net-set IP watch|pause|throttle [KBPS]   manage one device (writes the control file)
   net-clear                        stop managing every device
-  tool-install PKG [reinstall]     apt-get install (or --reinstall) one of a fixed list of security tools
+  tool-install PKG… [reinstall|upgrade]   apt-get install from a fixed list of tools. Never removes anything for it
+  tool-remove PKG…                 apt-get remove from a shorter list, and only if nothing else has to go with it
+  tool-refresh                     apt-get update: ask your software sources what's new
   timeshift-list                   list system snapshots
   timeshift-create COMMENT         take a system snapshot now
 Drive actions only ever touch a USB disk whose path, serial and exact size all
@@ -77,8 +79,53 @@ import time
 PSTATE = "/sys/devices/system/cpu/intel_pstate"
 SAVE_DIR = "/etc/jays-tech-station"
 NETMON = "/usr/local/libexec/jays-tech-station-netmon"
-# the ONLY packages this helper will ever install — must match app/tools.py INSTALLABLE
-TOOL_PKGS = {"aircrack-ng", "gnupg", "hashcat", "john", "johnny", "nmap", "tcpdump", "wireshark", "zenmap"}
+# The ONLY packages this helper will ever install or remove. app/tools.py has the same lists (INSTALLABLE, REMOVABLE, UPDATABLE), and a
+# test compares them. The first ones stay once they're here: Tech Station or your desktop needs them
+TOOL_KEEP = set("""
+    adb alsa-utils bluez curl earlyoom efibootmgr espeak-ng exfatprogs f3 ffmpeg flatpak fping gcc gddrescue
+    gir1.2-gtk-3.0 gir1.2-xapp-1.0 git gnupg ieee-data iw kodi libc6-dev libmpv1 libmpv2 libnotify-bin mpv
+    network-manager ntfs-3g nvidia-settings parted pipewire-bin pkexec policykit-1 power-profiles-daemon
+    pulseaudio-utils python3-dbus python3-evdev python3-gi python3-gi-cairo python3-hivex python3-psutil qrencode
+    rsync sbc-tools scrcpy smartmontools sox systemd-zram-generator tcpdump timeshift udisks2 ufw v4l-utils x11-utils
+    x11-xkb-utils x11-xserver-utils xauth xdotool xvfb zram-tools
+""".split())
+TOOL_REMOVE = set("""
+    aesfix aeskeyfind afl++ aircrack-ng altdns amass apktool arjun arp-scan arping arpwatch asleap assetfinder autopsy
+    bettercap binwalk binwalk3 bluelog braa bruteforce-luks btscanner bulk-extractor bully burpsuite bytecode-viewer
+    cadaver caido ccrypt cewl chainsaw cherrytree chirp chkrootkit chntpw clamav cowpatty crackle crunch cutecom
+    darkstat dc3dd dcfldd detect-it-easy dex2jar dirb dirbuster dirsearch dislocker dmitry dnsenum dnsmap dnsrecon
+    dnstracer dnstwist dnswalk dradis dumpzilla easyeffects edb-debugger emailharvester enum4linux enum4linux-ng
+    ettercap-graphical ewf-tools exiflooter exifprobe exiv2 exploitdb ext3grep ext4magic extundelete eyewitness fatcat
+    fcrackzip feroxbuster ffuf fierce firewalk flashrom fooyin foremost galleta gdb gdb-peda gef ghidra gitleaks
+    gnuradio gobuster gowitness gpart gqrx-sdr guymager gvm h8mail hackrf hash-identifier hashcat hashcat-utils
+    hashdeep hashid hcxdumptool hcxtools hexwalk horst hping3 httprobe httpx-toolkit httrack hurl i2c-tools ike-scan
+    imhex inspectrum instaloader ipv6toolkit ivre jadx jamesdsp jd-gui john johnny kalibrate-rtl katana kismet legion
+    libimage-exiftool-perl libnfc-bin lynis mac-robber macchanger magicrescue maltego maryam maskprocessor masscan
+    mdbtools memdump metacam metagoofil mfcuk mfoc minicom mitmproxy multimon-ng naabu name-that-hash nasm nbtscan
+    ncat netdiscover netmask netsniff-ng ngrep nikto nmap nmapsi4 nuclei oletools onesixtyone openocd openrgb ophcrack
+    osrframework p0f pasco pdf-parser pdfcrack pdfid photon pipal pixiewps plaso polenum princeprocessor proxmark3
+    proxychains4 pst-utils qflipper radare2 rarcrack readpe reaver recon-ng recoverjpeg reglookup regripper rfcat
+    rifiuti2 rizin rizin-cutter rkhunter ropper rtl-sdr rustscan safecopy samdump2 scalpel scrounge-ntfs sdrangel
+    seclists sherlock skipfish sleuthkit smbmap snort socat sparrow-wifi spiderfoot sqlitebrowser sqlmap ssdeep
+    sshuttle ssldump sslscan sslyze statsprocessor stegcracker steghide stegosuite stegsnow subfinder sublist3r swaks
+    syft tcpflow tcpick tcpreplay testdisk testssl.sh theharvester tiger traceroute trivy trufflehog ubertooth
+    uhd-host undbx unhide unicornscan upx-ucl vinetto wafw00f wapiti waybackpy wfuzz whatweb whois wifite wireshark
+    wordlists wpscan xmount yara zaproxy zenmap
+""".split())
+# never installed from here. If you have one, it can be updated and removed
+TOOL_UPGRADE = set("""
+    adaptixc2 airgeddon armitage b374k beef-xss berate-ap bloodhound bluesnarfer brutespray caldera certipy-ad chisel
+    coercer commix covenant-kbx crackmapexec creddump7 crowbar cymothoa dbd dhcpig dns2tcp dnscat2 dnschef driftnet
+    dsniff eaphammer evil-ssdp evil-winrm evil-winrm-py evilginx2 exe2hexbat fern-wifi-cracker ferret-sidejack fluxion
+    goldeneye gophish hamster-sidejack havoc hoaxshell hostapd-mana hostapd-wpe hydra hydra-gtk impacket-scripts
+    iodine isr-evilgrade jboss-autopwn kerberoast koadic laudanum legba ligolo-ng linux-exploit-suggester mdk3 mdk4
+    medusa merlin metasploit-framework mfterm mimikatz mitm6 msfpc ncrack netexec nishang padbuster patator peass
+    poshc2 powercat powershell-empire powersploit ptunnel pwnat pwncat redfang responder routersploit sbd set shellter
+    siege silenttrinity sipvicious sliver slowhttptest spooftooph sqlninja sslsniff sslsplit sslstrip starkiller
+    sucrack t50 termineter thc-ipv6 thc-pptp-bruter thc-ssl-dos udptunnel unix-privesc-check veil villain webacoo
+    webshells websploit weevely wifiphisher wifipumpkin3 xsser xsstrike yersinia
+""".split())
+TOOL_PKGS = TOOL_KEEP | TOOL_REMOVE
 RUN_DIR = "/run/jays-tech-station"
 LISTEN_RULES = "/etc/udev/rules.d/90-jays-tech-station-listen-only.rules"  # also read by app/wardrive.py and Wi-Fi Hub
 LISTEN_NM = "/etc/NetworkManager/conf.d/90-jays-tech-station-listen-only.conf"
@@ -132,7 +179,7 @@ class Alone:
         self._try(self.out.flush)
 
 
-FINISH = ("write-iso", "ventoy", "format", "wipe", "f3probe", "timeshift-create", "tool-install")
+FINISH = ("write-iso", "ventoy", "format", "wipe", "f3probe", "timeshift-create", "tool-install", "tool-remove")
 
 
 def run(*cmd, check=True):
@@ -186,6 +233,39 @@ def set_epp(v):
 def apt_install(*pkgs):
     p = run("apt-get", "install", "-y", "-q", *pkgs, check=False)
     return p.returncode == 0
+
+
+APT = ["apt-get", "-y", "-q", "-o", "DPkg::Lock::Timeout=120",  # Update Manager may be busy
+       "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]  # settings you changed stay yours
+APT_WHY = [(r"remove is disabled", "Your PC would have to remove other programs for this, so nothing was changed."),
+           (r"Could not get lock|is another process using it", "Another program is installing something. Try again when it's done."),
+           (r"dpkg was interrupted", "An earlier install stopped halfway. In a terminal: sudo dpkg --configure -a"),
+           (r"Unable to locate package|has no installation candidate", "Your software sources don't have that one."),
+           (r"404 |Unable to fetch|Failed to fetch|Could not resolve", "Couldn't download it. Are you online? If so, press Check for updates and try again."),
+           (r"No space left|enough free space", "There isn't enough room on your drive.")]
+
+
+def apt(*args):
+    """Run apt-get, pass on what it says, and stop with the reason in plain words if it doesn't work out."""
+    p = subprocess.Popen([*APT, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
+    said = []
+    for line in p.stdout:
+        if line.strip():
+            print(line.rstrip(), flush=True)
+            said = (said + [line.strip()])[-200:]
+    if p.wait() != 0:
+        errors = [x for x in said if x.startswith(("E: ", "dpkg: error"))]
+        why = next((text for pat, text in APT_WHY if any(re.search(pat, x) for x in errors)), None)
+        die(why or f"apt couldn't finish: {(errors or said or ['no reason given'])[-1]}")
+    return said
+
+
+def goes_too(names):
+    """What apt would remove along with these."""
+    p = run("apt-get", "-s", "remove", *names, check=False)
+    if p.returncode != 0:
+        die("apt couldn't work out what that would remove, so nothing was changed.")
+    return sorted(set(re.findall(r"^Remv ([^ :]+)", p.stdout, re.M)) - set(names))
 
 
 BIG = 512 * 10**9
@@ -1277,15 +1357,28 @@ def main(argv):
         write(ctl, "{}")
         print("Not managing any devices.")
 
-    elif verb == "tool-install" and len(args) in (1, 2) and args[0] in TOOL_PKGS and args[1:] in ([], ["reinstall"]):
-        cmd = ["apt-get", "install", "-y"] + (["--reinstall"] if args[1:] == ["reinstall"] else []) + [args[0]]
-        print(f"Running: {' '.join(cmd)}", flush=True)
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
-        for line in p.stdout:
-            if line.strip():
-                print(line.rstrip(), flush=True)
-        rc = p.wait()
-        die(f"apt couldn't finish ({rc}).") if rc != 0 else print(f"{args[0]} is ready.")
+    elif verb == "tool-install" and args and args[0] in TOOL_PKGS and set(args[1:-1]) <= TOOL_PKGS \
+            and args[-1] in TOOL_PKGS | {"reinstall", "upgrade"}:
+        how = args.pop() if args[-1] not in TOOL_PKGS else ""
+        apt("install", "--no-remove", *{"reinstall": ["--reinstall"], "upgrade": ["--only-upgrade"]}.get(how, []), *args)
+        print(f"{args[0]} is ready." if len(args) == 1 else "All of them are ready.")
+
+    elif verb == "tool-install" and len(args) > 1 and args[-1] == "upgrade" and set(args[:-1]) <= TOOL_PKGS | TOOL_UPGRADE:
+        apt("install", "--no-remove", "--only-upgrade", *args[:-1])  # (that never installs one you don't have)
+        print("Updated.")
+
+    elif verb == "tool-remove" and args and set(args) <= TOOL_REMOVE | TOOL_UPGRADE:
+        more = goes_too(args)
+        if more:
+            die("Nothing was removed, because these need it: " + ", ".join(more[:6]) + ("…" if len(more) > 6 else "") + ".")
+        apt("remove", *args)
+        print(f"Removed {', '.join(args)}. Its settings are kept.")
+
+    elif verb == "tool-refresh" and not args:
+        # apt calls it a success when it couldn't reach a source, and carries on with the old list
+        if any(x.startswith(("W: Failed to fetch", "Err:")) for x in apt("update")):
+            die("Some of your software sources didn't answer. Are you online?")
+        print("Your software sources are up to date.")
 
     elif verb == "timeshift-list" and not args:
         p = run("timeshift", "--list", "--scripted", check=False)

@@ -178,7 +178,7 @@ class KeyboardPage(ui.Page):
 
     def install_openrgb(self):
         if not su.have("flatpak"):
-            return self.status("Flatpak isn't installed. In a terminal: sudo apt install flatpak")
+            return self.status("Flatpak isn't installed. Get it in Settings → Tools.")
         self.status("Installing OpenRGB from Flathub (it may ask for your password)…")
 
         def line(t):
@@ -302,7 +302,7 @@ class KeyboardPage(ui.Page):
             value_box.pack_start(w, True, True, 0)
             value_box.show_all()
             needs_xdo = k in ("type", "keys") and not su.have("xdotool")
-            say("Typing and key presses need xdotool: sudo apt install xdotool" if needs_xdo else "")
+            say("Typing and key presses need xdotool. Get it in Settings → Tools." if needs_xdo else "")
         does.connect("changed", lambda w: show_value(w.get_active_id()))
         show_value(kind)
 

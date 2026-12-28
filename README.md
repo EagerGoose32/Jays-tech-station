@@ -147,7 +147,6 @@ More on Scan Lab: **[addons/scan-lab](addons/scan-lab/README.md)**.
 | **Security scan** | Look‑only security tools for a network you own or may test, behind a "This is mine / I'm allowed" checkbox: **scan for open ports** and flag risky or unencrypted services, **check a site's TLS** certificate and encryption, and **read your Wi‑Fi's security**. It connects and reads — never logs in or attacks. |
 | **Network safety** | "Is this Wi-Fi safe?" for cafés, hotels and dorms: VPN, fake login pages, DNS tricks, copycat networks, firewall, what your PC has open. Fix buttons included. |
 | **Encryption (PGP)** | A friendly face on GnuPG: **encrypt, decrypt, sign and verify** text, and **manage keys** — make, import, export, delete. Your passphrase stays between you and gpg. |
-| **Security tools** | The well‑known security tools on this PC — **spot what's installed, launch it, check for updates, and install or reinstall** (Nmap, Wireshark, tcpdump, Aircrack‑ng, John the Ripper, Hashcat, GnuPG). Dual‑use tools for your own network and data. |
 | **Wallet** | Make or import a cryptocurrency **recovery phrase** and see its addresses and watch‑only key (Bitcoin, Ethereum, Litecoin, Dogecoin). Built on the vetted `bip_utils` library; **offline, and it never sends or spends** — it only makes and reads keys. Saved wallets are encrypted on disk with GnuPG. |
 | **Privacy** | A **score for how private this PC is**, what to fix first, and Linux's own privacy settings as switches: firewall, made-up Wi-Fi address, screen lock, recent files and more. **Going online** shows what Tech Station itself may send and what it did, with **only while my VPN is on** or **never** for the whole app. It knows where you are from the Wi-Fi around you **without asking anyone**, and one button forgets where you've been. |
 
@@ -161,14 +160,14 @@ More on Scan Lab: **[addons/scan-lab](addons/scan-lab/README.md)**.
 </p>
 <p>
   <img src="docs/screenshots/safety.png" width="49%" alt="Network safety on a café's Wi-Fi">
-  <img src="docs/screenshots/toolbox.png" width="49%" alt="Security tools: what's installed, and updates">
+  <img src="docs/screenshots/toolbox.png" width="49%" alt="Settings, Tools: what's installed, and updates">
 </p>
 <p>
   <img src="docs/screenshots/crypto.png" width="49%" alt="Encryption: an encrypted PGP message">
   <img src="docs/screenshots/wallet.png" width="49%" alt="Wallet: addresses from a well-known test phrase">
 </p>
 
-More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch, Packet sniffer, Security scan) and **[docs/crypto-and-tools.md](docs/crypto-and-tools.md)** (Encryption, Security tools, Wallet).
+More on these: **[docs/network-tools.md](docs/network-tools.md)** (Network watch, Packet sniffer, Security scan) and **[docs/crypto-and-tools.md](docs/crypto-and-tools.md)** (Encryption, Tools, Wallet).
 
 ### Devices
 
@@ -234,7 +233,7 @@ More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 | Page | What it does |
 |---|---|
-| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, strong contrast, less movement, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. |
+| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, strong contrast, less movement, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. **Tools**: every outside program Tech Station uses and the security tools (Nmap, Wireshark…), to **install, update, reinstall or remove**, and a **search through Kali Linux tools**. |
 
 Search (Ctrl+K) finds any setting on any page.
 
@@ -300,7 +299,7 @@ bash install.sh --with phone-keys    # use your Android phone as a keyboard + to
 - **Scan Lab only listens** too. In monitor mode it reads Wi-Fi announcements only; the kernel drops people's actual traffic before the app sees it, and the card goes back to normal when you stop. Its plane list is off until you switch it on, because it asks adsb.fi / adsb.lol over the internet (they see your IP address and a box about 15 miles wide that you're somewhere inside).
 - **Encryption (PGP)** never asks for or stores your passphrase — when gpg needs it, gpg's own pin dialog does the asking. Exporting a private key warns you first.
 - **The Wallet** never goes online and never sends or spends — it only creates and reads keys. The key math is the well‑tested `bip_utils` library, not anything hand‑rolled. Saved wallets are gpg‑encrypted on disk and the passphrase is gpg's to ask for, never Tech Station's. A recovery phrase is irrecoverable if lost, so the tab says so loudly.
-- **Security tools** can only install the handful of tools listed on it (the root helper has a fixed allowlist); it will never install anything else, and it uses your normal package manager with a password prompt.
+- **Settings → Tools** can only install what's listed there (the root helper has a fixed list of its own). It uses your normal package manager with a password prompt, never adds a software source, and never removes another program to make room.
 - **Scan Lab names things, not people.** It reads what a gadget broadcasts to tell what it is and who made it. Phones and trackers change their address so they can't be followed, and Tech Station doesn't try to link one address to the next.
 - **One door to the internet.** Everything Tech Station requests itself goes through `app/privacy.py` (or asks it first, for name lookups and port scans), and a test fails if any other file opens its own connection. A VPN that leaks name lookups or IPv6 doesn't count as on. The **Privacy** page shows each thing that may go out, what went out since you opened the app, and lets you allow it always, only while your VPN is on, or never. It isn't a firewall: links open in your browser, updates and add-on installs run in a terminal, and other programs make their own connections.
 - **No tracking, no accounts.** Your Wardriving logs are only uploaded if you press the WiGLE upload button yourself. The parts that go online are the ones you'd expect: the position lookup and plane list above, map tiles from OpenStreetMap, album covers for players that stream (from wherever the player says, like Spotify), the weather on Home, missing subtitles for the TV (Gestdown gets the show, season and episode), what you type on the Ask tab, ISO updates you ask for, and the update check below. **Privacy → Going online** lists every one of them, and most are off until you switch them on.

@@ -1421,7 +1421,7 @@ class Set(V.Home):
     def test_without_the_library(self):
         with mock.patch.object(mpvlib, "Player", side_effect=OSError("no")):
             self.p.remote("open")
-        self.assertIn("libmpv2", self.p.wrong)
+        self.assertIn("libmpv", self.p.wrong)
         self.p.compose()
         self.assertTrue(self.p.remote("up") and self.p.on)
         self.p.switch_off()

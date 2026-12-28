@@ -198,7 +198,7 @@ class CapturePage(ui.Page):
             return None
         for prog in ("mpv", "ffmpeg"):
             if not su.have(prog):
-                self.status(f"{prog} isn't installed (run install.sh).")
+                self.status(f"{prog} isn't installed. Get it in Settings → Tools.")
                 return None
         return d, f
 

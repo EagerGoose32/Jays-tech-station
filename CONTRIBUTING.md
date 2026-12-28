@@ -46,6 +46,7 @@ python3 app/techstation.py
 | `app/usbaudio.py`, `app/pages/cablebox.py` | Headphones, dongles and DACs on a USB cable: finding them, what they can do, and their card on the Audio page |
 | `app/airwaves.py`, `app/pages/airbox.py` | The Wi-Fi around you, in the Lab: what you're on, who else is there and how strong |
 | `app/claudecode.py`, `app/pages/ask.py` | The Ask tab: starting your own Claude Code and reading its answers. It gets no tools that touch the PC, and the app never handles a sign-in or key. Tests use `tests/fake_claude.py`, so they cost nothing |
+| `app/tools.py`, `app/kali.json`, `app/pages/toolbox.py` | Settings → Tools: every outside program we use, and Kali's to search in. Use a new program somewhere? Add a line, and its package in the root helper's list (a test compares them) |
 | `app/space.py` | When a drive counts as low, and what's filling it. To teach it a new app, add a line to `KNOWN` |
 | `app/isosync.py` | Copying the ISO library to the toolkit stick, and when it may delete from it |
 | `app/eqapps.py` | The equalizer apps the Audio page can work with. Adding one is a small class |

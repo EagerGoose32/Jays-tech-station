@@ -2,6 +2,16 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.67.0
+- **Every outside tool in one place: Settings → Tools.** Everything Tech Station uses, from Kodi and FFmpeg to ADB, Ventoy and the driver bits, with what it's for, which version you have, and buttons to install, update, reinstall, open or remove it. The Security tools page moved in there too, so it's gone from the Security category
+- **Update all** does everything with a newer version in one go, with one password. **Install what's missing** does the same for things Tech Station needs and can't find
+- **Check for updates** really asks now. Before, it only showed what your PC already knew. It also checks Flathub apps, Ventoy and the wallet's library, and goes by what you picked on the Privacy page
+- **Find Kali Linux tools**: search over 240 of them by name or by what they do. If Linux Mint has it too, it installs from here. If not, like Maltego, you get the maker's site. Kali's own software source is never added, because that breaks Mint
+- **Kali tools you have** are listed with their updates. Got Maltego from its own site? It compares yours with the version Kali has now
+- Phishing kits, exploit frameworks, login guessers and the like still can't be installed from here. But if you have one already, like Metasploit or Hydra, it shows up and you can update or remove it
+- Installing or updating never removes another program to get its way, and removing one stops if something else needs it. If it doesn't work out, it says why in plain words
+- Settings has two tabs now, General and Tools, and add-ons you have got a Reinstall button
+
 ## 3.66.0
 - **See what your last 3 updates changed**, in **Settings → Updates**. The newest is open, and the two before it fold out. They come from your own PC, so it works without internet and asks GitHub nothing
 - What's new in a version you don't have yet shows its bold words as bold there, and no longer has stars around them
