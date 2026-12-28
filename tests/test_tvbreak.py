@@ -147,6 +147,33 @@ class Stories(unittest.TestCase):
         self.assertTrue(breaking.fresh(other, told, NOW + 60))
         self.assertFalse(breaking.fresh({**x, "key": ["pope"]}, told + [{"kind": "news", "key": other["key"], "at": NOW}], NOW + 60))
 
+    def test_the_same_story_in_other_words(self):
+        x, = breaking.big(self.CUBA, [], NOW)
+        told = [{"kind": "news", "key": x["key"], "words": x["words"], "id": "", "at": NOW}]
+        later = [head(who, t, 0.1) for who, t in (("NPR", "Havana calls the strikes a crime"), ("CBS News", "Markets shaken by strikes, Havana vows a reply"), ("BBC News", "Havana after the strikes, in pictures"),
+                                                  ("PBS News", "What the strikes on Havana mean"))]
+        y, = breaking.big(later, [], NOW)
+        self.assertNotEqual(y["big"], x["big"])
+        self.assertFalse(breaking.fresh(y, told, NOW + 600))
+        # none of what it was most about, but two of what they had in common
+        self.assertFalse(breaking.fresh({**y, "key": ["embargo"], "words": ["embargo", "miami", "revel"]}, [{**told[0], "words": ["cuba", "miami", "revel"]}], NOW + 600))
+        self.assertTrue(breaking.fresh({**y, "key": ["embargo"], "words": ["embargo", "miami"]}, [{**told[0], "words": ["cuba", "miami", "revel"]}], NOW + 600))
+
+    def test_it_stays_told_while_they_go_on_about_it(self):
+        x, = breaking.big(self.CUBA, [], NOW)
+        told, day = [{"kind": "news", "key": x["key"], "id": "", "at": NOW}, {"kind": "weather", "key": "Flood Warning", "id": "A", "at": NOW}], 86400  # (the first as 3.82.0 kept it)
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+        with mock.patch.object(breaking, "KEPT", os.path.join(top, "b.json")):
+            for d in range(1, 20):
+                self.assertFalse(breaking.fresh(x, told, NOW + d * day))
+                told = breaking.still(told, [x], NOW + d * day)
+            self.assertNotIn("seen", told[1])
+            self.assertIs(breaking.still(told, [], NOW + 20 * day)[0], told[0])
+            self.assertFalse(breaking.fresh(x, told, NOW + 20 * day))
+            self.assertTrue(breaking.fresh(x, told, NOW + 22 * day))     # it was quiet, and there it is again
+            self.assertTrue(breaking.fresh({**x, "key": ["quake"], "words": []}, told, NOW + 19 * day))
+
     def test_asking_and_remembering(self):
         def get(url, _most, service):
             self.assertEqual(service, "bignews")

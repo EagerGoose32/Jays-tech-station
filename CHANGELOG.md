@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.82.1
+- **The TV's news says every story once.** The headlines page had the same story over and over, in the words of each newsroom: on 28 December 5 of its 18 headlines were about Cuba, and 4 about one storm. Now it's one of each, and the room goes to other news.
+- **The headlines go on where they were.** Every 10 minutes it reads the news again, and if they had reworded the headline you were on, it started over at the first one. What's new comes next now.
+- **We interrupt this program:** a big story stays told for as long as the newsrooms go on about it, also when it's worded differently. It used to be allowed back after two days.
+
 ## 3.82.0
 - **We interrupt this program.** When there's a dangerous warning for your town, your show stops, the TV counts down from 10 and goes to the live news. ✕ goes right away and ○ stays. On the news ○ brings you back, to the second your show stopped. Don't touch anything for 10 minutes, and it goes back by itself
 - **Weather warnings** come from the National Weather Service, for within a few miles of your town (US only). Tornadoes, flash floods, blizzards and the like cut in. Slower ones, like a river that's rising, are a note on the screen. The same kind counts once a day, and at night only the worst cut in

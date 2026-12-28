@@ -39,6 +39,16 @@ EACH, ALL = 5, 18          # so many headlines from one feed, and together
 FRESH = 48 * 3600          # older than this isn't news. (Unless there's nothing else)
 # What isn't news: opinions, ads, newsletters, and videos you can't see here
 OTHER = re.compile(r"^(op-?ed|opinion|commentary|editorial|sponsored|watch|listen|early addition|photos?)\b|\b(deals|discounts|promo codes?|newsletter)\b", re.I)
+# Words that say nothing about which story it is
+STOP = set("""after with from that this says said say have will over their about into what when were been they more than amid year years people first could would trump president white house
+news update updates live report reports video state states city york jersey where which while your just being against before during under between there here near man woman police and for the
+new his her hers its out who how why are was has had not but all can may now get gets one two three launched launch american americans u.s day days week month time make makes take takes
+christmas monday tuesday wednesday thursday friday saturday sunday morning night""".split())
+# and names that are in a lot of stories that have nothing to do with each other
+AROUND = {"nyc", "new york", "brooklyn", "queen", "manhattan", "bronx", "staten", "island", "nassau", "suffolk", "newark", "connecticut", "princeton", "hudson", "north", "south", "east", "west",
+          "america", "congress", "senate", "house", "supreme", "court", "democrat", "republican", "gov", "governor", "mayor", "january", "february", "march", "april", "june",
+          "july", "august", "september", "october", "november", "december", "jan", "feb", "aug", "sept", "oct", "nov", "dec"}
+HOT = 3                    # a name in so many headlines is a story of its own
 OWN = "own"
 ABC = "https://abc7ny.com/watch/live/"  # free too, but locked to their own player. So that one is for your browser
 
@@ -168,27 +178,66 @@ def read(some, name, local, now):
     return out
 
 
-def _same(a, b):
-    """Is that about the same thing? Everybody writes about the big ones."""
-    a, b = ({w for w in re.findall(r"[a-z0-9']+", t.lower()) if len(w) > 3} for t in (a, b))
-    return len(a & b) >= max(2, 0.6 * min(len(a), len(b)))
+def words(title):
+    """What a title is about: its words without the ones that are in every title, and floods, flooded and flooding are the same."""
+    some = {re.sub(r"'s?$", "", w) for w in re.findall(r"[a-z][a-z']{2,}", title.lower().replace("’", "'"))} - STOP
+    return {re.sub(r"(?<=[a-z]{4})(ing|ed)$|(?<=[a-z]{3})(?<!s)s$", "", w) for w in some} - STOP
+
+
+def alike(titles, many=HOT):
+    """How to tell if two of them are about the same thing: same(a, b). Newsrooms all word it their own way, so two words in common is enough, and for a name
+    that's in a lot of them today (Cuba, say) that one."""
+    names, titles = {}, set(titles)
+    for t in titles:
+        for w in {w for x in re.findall(r"\b[A-Z][\w'’]{2,}", t) for w in words(x)} - AROUND:
+            names[w] = names.get(w, 0) + 1
+    hot = {w for w, n in names.items() if n >= many}
+
+    def same(a, b):
+        both = words(a) & words(b)
+        return a == b or len(both) >= 2 or bool(both & hot)
+    return same
 
 
 def mix(feeds, now):
-    """All of them as one list: around here and the rest of the world in turn, each feed in turn, and no story twice."""
-    fresh = [[s for s in some if now - s["at"] < FRESH][:EACH] for some in feeds]
+    """All of them as one list: around here and the rest of the world in turn, each feed in turn, and every story once, however they word it."""
+    fresh = [[s for s in some if now - s["at"] < FRESH] for some in feeds]
     if not any(fresh):  # (a quiet week)
-        fresh = [some[:EACH] for some in feeds]
+        fresh = feeds
+    same = alike(s["title"] for some in fresh for s in some)
     turns = {which: [s for row in itertools.zip_longest(*(some for some in fresh if some and some[0]["local"] is which)) for s in row if s] for which in (True, False)}
-    out = []
+    out, many = [], {}
     while any(turns.values()) and len(out) < ALL:
         for which in (True, False):
-            while turns[which]:
+            while turns[which] and len(out) < ALL:
                 s = turns[which].pop(0)
-                if not any(_same(s["title"], o["title"]) for o in out):
+                if many.get(s["from"], 0) < EACH and not any(same(s["title"], o["title"]) for o in out):
+                    many[s["from"]] = many.get(s["from"], 0) + 1
                     out.append(s)
                     break
-    return out[:ALL]
+    return out
+
+
+def onward(old, at, new):
+    """The feeds were read again while you were at old[at]. (the list from now on, where you are in it). It goes on where it was, also if they reworded that one:
+    what's new comes next, and what you had already keeps its turn."""
+    if not old:
+        return new, 0
+    same, there, kept = alike((s["title"] for s in [*old, *new]), 2), {s["title"]: s for s in new}, []  # (2: a story is in each of them only once by now)
+    had = {s["title"] for s in old}
+    left = [s for s in new if s["title"] not in had]
+    for i, o in enumerate(old):
+        s = there.get(o["title"])
+        if s:
+            kept.append((i, s))
+            continue
+        s = next((s for s in left if same(s["title"], o["title"])), None)
+        if s:
+            left.remove(s)
+            kept.append((i, s))
+    before, after = [s for i, s in kept if i <= at], [s for i, s in kept if i > at]
+    here = before and kept[len(before) - 1][0] == at  # (or it's gone, and then you get the next one)
+    return before + left + after, (len(before) - 1 if here else len(before) % max(1, len(new)))
 
 
 def headlines():

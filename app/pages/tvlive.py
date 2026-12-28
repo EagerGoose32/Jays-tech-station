@@ -251,9 +251,7 @@ class Live:
                     print("tv, headlines:", repr(r))
                 self.newer, self.trouble = time.monotonic() + RETRY, not self.stories
             else:
-                on = self.stories[self.item % len(self.stories)]["title"] if self.stories else ""
-                self.stories, self.trouble = r, False
-                self.item, self.was = next((i for i, s in enumerate(r) if s["title"] == on), 0), None
+                (self.stories, self.item), self.trouble, self.was = livenews.onward(self.stories, self.item % max(1, len(self.stories)), r), False, None
             self._fresh()
         su.background(livenews.headlines, found)
 

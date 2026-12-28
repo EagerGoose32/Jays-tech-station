@@ -109,6 +109,8 @@ class Break:
         self.checked[kind] = True, time.time(), where
         if self.told is None:
             self.told = breaking.told()
+        if kind == "news":
+            self.told = breaking.still(self.told, some)
         self.waits = [x for x in self.waits if x["kind"] != kind]  # (as it is now)
         if self.page.on and how(kind) != "off":
             self.waits += [x for x in some if breaking.fresh(x, self.told)]
