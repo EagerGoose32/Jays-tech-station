@@ -21,6 +21,7 @@ import mpvlib  # noqa: E402
 import sysutil as su  # noqa: E402
 import tube  # noqa: E402
 import tv  # noqa: E402
+import tvmine  # noqa: E402
 
 if T.SCREEN:
     from gi.repository import Gdk, Gtk
@@ -31,7 +32,7 @@ class Fake:
 
     def __init__(self, _w, _h, _picture, told, **options):
         self.options = options
-        self.told, self.asked, self.did, self.files, self.sub = told, 0, [], [], 1
+        self.told, self.asked, self.did, self.files, self.sounds, self.sub = told, 0, [], [], [], 1
         self.tracks, self.track, self.path, self.foreign, self.near = [], 1, "/m/a.mkv", False, []
         self.at, self.long, self.aspect = 0.0, 1300.0, 16 / 9
         self.own, self.bad_file = dict(options.get("own") or {}), "/m/no.srt"
@@ -40,7 +41,7 @@ class Fake:
     def play(self, path, at=0.0):
         self.asked += 1
         self.at = 0.0
-        self.files.append((path, at))
+        (self.sounds if path.startswith("av://lavfi:aevalsrc") else self.files).append((path, at))  # (the click of the set isn't something you watch)
         return self.asked
 
     def seek(self, secs, rough=False):
@@ -146,6 +147,129 @@ class Set(V.Home):
         p.hidden()                                       # another tab: it goes off
         self.assertFalse(p.on)
         p.shown()
+
+    def test_goodnight(self):
+        p, mpv = self.p, self.on()
+        self.win.full = True
+        p.rearrange()
+        self.assertTrue(p._form().bare)
+        p.compose()
+        p.remote("north")                                # with the guide open too
+        p.remote("back", held=True)
+        self.assertEqual((p.on, p.night, p._form().bare), (False, True, True))   # it goes off on the full screen, and stays black
+        self.assertTrue(p._anim and p._ending)
+        p.compose()
+        self.assertEqual(mpv.sounds[-1][0], self.m.CLICK_OFF)
+        self.assertNotIn("closed", mpv.did)              # (it still crackles)
+        self.assertTrue(T.until(lambda: "closed" in mpv.did))
+        p._anim = None
+        p.compose()
+        self.assertFalse(any(p.screen.get_data()[i] for i in range(0, 4000, 4)))
+        self.assertTrue(p.remote("down"))                # anything: the room is back, and it's off
+        self.assertEqual((p.on, p.night, p._form().bare), (False, False, False))
+        self.assertFalse(p.remote("down"))
+        self.on()
+        p.remote("back", held=True)
+        self.assertTrue(p.night and p.remote("open") and p.on)                    # and ✕ switches it on again
+        self.plays()
+        p.key(types.SimpleNamespace(state=0, keyval=Gdk.KEY_q))
+        self.assertTrue(p.night)
+        self.click(300, 200)
+        self.assertEqual((p.on, p.night), (False, False))
+        self.on()
+        p.remote("back", held=True)
+        p.hidden()
+        self.assertFalse(p.night)
+        p.shown()
+        self.win.full = False
+        self.on()
+        p.remote("back", held=True)
+        self.assertEqual((p.on, p.night), (False, False))
+
+    def test_the_sleep_timer(self):
+        p, mpv = self.p, self.on()
+        p.sleep, p.sleep_at = 30, time.monotonic() + 90
+        p._second()
+        self.assertEqual(mpv.did[-1][0], "volume")
+        self.assertAlmostEqual(mpv.did[-1][1], 30, delta=1)                       # half of 60 is left
+        p.sleep_at = time.monotonic() + 40
+        p._second()
+        self.assertNotEqual(p.words, self.m.WARN)                                 # you said when, so it doesn't ask
+        with mock.patch.object(tube, "sleepy") as said:
+            p.compose()
+        self.assertTrue(said.called)
+        at = p.sleep_at
+        p.remote("right")
+        self.assertEqual((p.level, p.sleep_at), (64, at))                         # louder works, and it still goes off
+        p.sleep = self.m.SLEEP[-1]
+        p.sleepy()                                                                # no timer: all of the sound again
+        self.assertEqual((p.sleep_at, mpv.did[-1]), (0, ("volume", 64)))
+        p.sleep, p.sleep_at = 30, time.monotonic() - 1
+        p._second()
+        self.assertFalse(p.on)
+
+    def test_the_light_it_gives(self):
+        p = self.p
+        self.on()
+        p._form()
+        self.assertTrue(p._shapes and p._lamp)
+        data = p.video.get_data()
+        data[:] = bytes((255, 0, 0, 0)) * (len(data) // 4)                        # all blue
+        p.video.mark_dirty()
+        p.lit = ((0, 0, 0),) * 2
+        p._shine()
+        first = p.lit[0][2]
+        self.assertTrue(0 < first < 0.2)                                          # slowly
+        for _ in range(60):
+            p._shine()
+        self.assertAlmostEqual(p.lit[1][2], 1, delta=0.01)
+        self.assertLess(p.lit[1][0], 0.01)
+        ends = []
+        for i in range(240):                                                      # a scene that flashes 3 times a second
+            data[:] = bytes((255 * (int(i * self.m.LAMP / 1000 * 6) % 2),) * 4) * (len(data) // 4)
+            p._shine()
+            ends.append(p.lit[0][0])
+        self.assertLess(max(ends[120:]) - min(ends[120:]), 0.2)
+        with mock.patch.object(self.m.ui, "calm", lambda: True):
+            p._shine()
+            self.assertAlmostEqual(p.lit[0][2], self.m.GLOW[2])                          # nothing moves
+        self.assertIsNot(p._in_light(), p._set)
+        p.switch_off()
+        for _ in range(80):
+            p._shine()
+        self.assertEqual((p._lamp, max(map(max, p.lit))), (0, 0))
+        p.want_light(False)
+        self.on()
+        self.assertEqual((p._form().lit, p._shapes, self.store["tv_light"]), (False, None, False))
+        self.assertIs(p._in_light(), p._set)
+
+    def test_what_the_set_sounds_like(self):
+        p, mpv = self.p, self.on()
+        self.assertEqual(mpv.sounds, [(self.m.CLICK_ON, 0.0)])
+        self.assertNotIn("highpass", p._chain())
+        p.want_speaker(True)
+        self.assertEqual((mpv.did[-1], "highpass" in p._chain()), (("af", p._chain()), True))
+        p.switch_off()
+        self.store["tv_clicks"] = False
+        mpv = self.on()
+        self.assertEqual((mpv.sounds, mpv.files[0][0]), ([], self.m.NOISE))
+        p.switch_off()
+        self.assertTrue(T.until(lambda: "closed" in mpv.did))
+        self.assertEqual(mpv.sounds, [])
+
+    def test_other_rules_while_you_watch(self):
+        p = self.p
+        tvmine.save({"id": None, "name": "Mine", "rules": [["genre", "is", "comedy"]], "order": ""})
+        self.on()
+        p.tune(14)
+        self.plays()
+        was = p._rules()
+        self.assertFalse(p.rechannel(was))
+        self.assertEqual(p.mode, "video")
+        tvmine.save({"id": 14, "name": "Mine", "rules": [["genre", "is", "animation"]], "order": ""})
+        p.rechannel(was)
+        self.plays()
+        self.assertIn(p.now[0][p.now[1]][3]["title"], ("Hill", "Toon"))
 
     def test_flipping(self):
         p, mpv = self.p, self.on()
@@ -521,7 +645,8 @@ class Set(V.Home):
         p = self.p
         self.on()
         def last_minute():
-            p.sleep, p.sleep_at = 30, time.monotonic() + 30
+            p.pressed = time.monotonic() - tv.AWAKE + 30
+            p.menu and setattr(p.menu, "at", 0)
             p._second()
         for open_ in ("north", "west"):
             p.remote(open_)
@@ -530,7 +655,7 @@ class Set(V.Home):
                 p.compose()
             self.assertEqual(said.call_args[0][1], self.m.WARN)
             p.remote("down")
-            self.assertEqual((p.sleep, p.sleep_at), (0, 0))
+            self.assertEqual((p.words, p.pressed > time.monotonic() - 5), ("", True))
             p.remote("back")
         level, cc = p.level, p.cc
         x, y, w, h = p._form().keys["louder"]
@@ -539,7 +664,7 @@ class Set(V.Home):
                       lambda: p._wheel(None, types.SimpleNamespace(direction=Gdk.ScrollDirection.UP))):
             last_minute()
             press()
-            self.assertEqual((p.sleep, p.sleep_at, p.level, p.cc), (0, 0, level, cc))
+            self.assertEqual((p.words, p.level, p.cc), ("", level, cc))
 
     def test_back_to_what_is_on(self):
         p, mpv = self.p, self.on()
@@ -694,7 +819,7 @@ class Set(V.Home):
                 p.compose()
             return d.call_args and [k for k, _does in d.call_args[0][1]]
         mpv = self.on()
-        self.assertEqual((drawn(), self.store["tv_taught"], mpv.did[-1]), (["Space", "G", "O", "▲ ▼", "◀ ▶", "Esc"], 1, ("sub-pos", self.m.LIFT)))
+        self.assertEqual((drawn(), self.store["tv_taught"], mpv.did[-1]), (["Space", "G", "O", "▲ ▼", "◀ ▶", "Q"], 1, ("sub-pos", self.m.LIFT)))
         p.compose()
         p.remote("up")                                   # you know them: gone, and the button does what it does
         self.assertEqual((drawn(), p.n), (None, 5))
@@ -706,7 +831,7 @@ class Set(V.Home):
         mpv = self.on()
         self.assertEqual(drawn()[:3] + drawn()[-1:], ["✕", "△", "□", "○"])
         self.win.full = True
-        self.assertEqual(p._controls()[-1], ("○", "Leave full screen"))
+        self.assertEqual(p._controls()[-1], ("○", "Hold: off"))
         self.win.full = False
         p.until["controls"] = 0                          # they go by themselves
         p._second()
@@ -1765,6 +1890,21 @@ class RealMpv(unittest.TestCase):
                 self.assertAlmostEqual(p.at, to, delta=11 if rough else 0.2)
             p.put("pause", "no")
             self.assertTrue(until(lambda: p.at > 4))
+        finally:
+            p.close()
+
+    @unittest.skipUnless(T.SCREEN, "needs a screen")
+    def test_the_sounds_of_the_set(self):
+        from pages import tvset
+        news = []
+        p = mpvlib.Player(64, 48, lambda: None, lambda *a: news.append(a), ao="null")
+        try:
+            for what in (tvset.CLICK_ON, tvset.NOISE, tvset.CLICK_OFF):
+                n = p.play(what)
+                end = time.time() + 10
+                while not any(x[1] == n for x in news) and time.time() < end:
+                    time.sleep(0.02)
+                self.assertEqual([x for x in news if x[1] == n][:1], [("playing", n)], what[:40])
         finally:
             p.close()
 

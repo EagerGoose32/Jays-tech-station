@@ -65,6 +65,7 @@ class Guide(Home):
     def test_drama(self):
         some = [show(5, "Mob", "drama", 86, long=3300), show(6, "Street", "crime", 60, long=3500), show(7, "Office", "comedy", 9), show(8, "Diner", "comedy", 9)]
         some[2]["genres"].add("drama")
+        some[1]["genres"].add("drama")
         lib = library(shows=some)
         on = {n: (name, [s["title"] for s, _eps in x]) for n, name, x in tv.channels(lib) if n < 8}
         self.assertEqual(on, {5: ("Comedy", ["Office", "Diner"]), 6: ("Drama", ["Mob", "Street"])})
@@ -193,6 +194,22 @@ class Guide(Home):
         self.assertEqual([c["id"] for c in tv.guide(lib, NOON)], [4, 5, 8, 9, 11])  # what's new since is there today
         self.assertEqual(tv.guide(lib, NOON)[0]["row"], was)
 
+    def test_the_version_before(self):
+        """It shuffled each day. You see the habits the day you update, and not only tomorrow."""
+        lib = self.many()
+        was = tv.guide(lib, NOON)[0]["row"]
+        path = os.path.join(tv._folder(), "2026-12-26.json")
+        with open(path) as f:
+            old = json.load(f)
+        old["picks"] = {"ours": 2, "off": [], "nets": [], "shows": []}
+        del old["parts"], old["gone"]
+        old["4"][1].reverse()
+        os.remove(tv._mind_file())
+        with open(path, "w") as f:
+            json.dump(old, f)
+        self.assertEqual(tv.guide(lib, NOON)[0]["row"], was)
+        self.assertTrue(tv.kind_of(4, NOON))
+
     def test_a_day(self):
         name, start, end = tv.day_of(NOON)
         self.assertEqual((name, tv.day_of(dt.datetime(2026, 12, 27, 4, 59).timestamp())[0]), ("2026-12-26", "2026-12-26"))
@@ -207,7 +224,85 @@ class Guide(Home):
         hill = [i for _a, _b, _k, i in day[11][1]]
         self.assertTrue(all(b - a in (1, -59) for a, b in zip(hill, hill[1:])))                  # in order, and round again
         self.assertEqual({b - a for a, b, _k, i in day[5][1] if i // 1000 == 4}, {25 * 60})      # nobody knows how long
-        self.assertEqual(len({i for _a, _b, _k, i in day[8][1][:11]}), 11)                       # every movie before one comes back
+        for scary in (True, False):                                                              # every movie of a kind before one comes back
+            first = [i for _a, _b, _k, i in day[8][1] if (i < 7) == scary][:6 if scary else 5]
+            self.assertEqual(len(set(first)), len(first))
+
+    def many(self):
+        def of(i, title, genres, n, long, rated=""):
+            return {**show(i, title, "", n, long=long), "genres": set(genres), "rated": rated}
+        lib = library(shows=[of(1, "Hill", ("animation", "comedy"), 250, 1310, "TV-PG"), of(2, "Pals", ("animation", "comedy"), 90, 680, "TV-PG"), of(3, "Pub", ("animation", "comedy", "sci-fi & fantasy"), 120, 1320, "TV-PG"),
+                             of(4, "Portal", ("animation", "science fiction"), 70, 1350, "TV-PG"), of(5, "Sponge", ("animation", "family"), 200, 670, "TV-Y7"), of(6, "Bench", ("comedy",), 9, 1300),
+                             of(7, "Sofa", ("comedy",), 9, 1300)], movies=[])
+        dice = random.Random(3)
+        for i in range(1, 80):
+            m = movie(i)
+            m["genres"], m["long"] = set(dice.sample(["horror", "comedy", "action", "drama", "thriller", "romance"], 2)), dice.randrange(4800, 8000)
+            lib["movies"].append(m)
+        return lib
+
+    def test_the_same_kind_at_the_same_time(self):
+        lib, genre = self.many(), {}
+        for d in range(12):
+            t = NOON + d * 86400 + 9.5 * 3600                                         # well into the part that starts at 8 PM
+            for c in tv.guide(lib, t):
+                a, _b, x, s = c["row"][c["i"]]
+                kind = tv.kind_of(c["ours"], a + tv.LATE_FOR[s is None])
+                if c["id"] in (4, 9):  # (few enough kinds for every day to be the same)
+                    self.assertEqual(genre.setdefault(c["id"], kind), kind)
+                word = {"Sci-fi": "science fiction"}.get(kind.split()[0], kind.split()[0].lower()) if kind else ""
+                if word and word not in ("cartoons", "movies"):
+                    self.assertIn(word, tv._genres_of(s or x), (kind, x["title"]))
+        self.assertEqual(set(genre), {4, 9})
+        self.assertEqual(tv.kind_name(("science fiction", False, True, "Kids")), "Sci-fi cartoons for kids")
+        self.assertEqual((tv.kind_name(("horror", True, False, "")), tv.kind_name(("", False, True, ""))), ("Horror movies", "Cartoons"))
+        kids = [k for k in tv.kinds(next(x for n, _t, x in tv.channels(lib) if n == 4)) if k[3] == "Kids"]
+        self.assertEqual(kids, [("family", False, True, "Kids")])                  # those don't mix with the others
+
+    def test_shows_go_on_the_next_day(self):
+        lib, last, seen = self.many(), {}, set()
+        for d in range(9):
+            if d == 5:
+                continue                                                             # the PC was off that day
+            for c in tv.guide(lib, NOON + d * 86400):
+                for _a, _b, x, s in c["row"]:
+                    if s:
+                        k = s["episodes"].index(x)
+                        if (c["id"], s["id"]) in last:
+                            self.assertEqual(k, (last[c["id"], s["id"]] + 1) % len(s["episodes"]), (d, c["title"], s["title"]))
+                        last[c["id"], s["id"]] = k
+                    else:
+                        seen.add(x["id"])
+        self.assertGreater(len(seen), 70)                                            # and the movies take turns
+        self.assertLessEqual(len(tv._mind()), tv.MINDS)
+        ids = {("episode", e["id"]): ("episode", e["id"] + 50000) for s in lib["shows"] for e in s["episodes"]}
+        tv.swap(ids)                                                                 # Kodi numbered them all again
+        for s in lib["shows"]:
+            for e in s["episodes"]:
+                e["id"] += 50000
+        for c in tv.guide(lib, NOON + 9 * 86400):
+            for i, s in {r[3]["id"]: r[3] for r in reversed(c["row"]) if r[3]}.items():
+                first = next(r[2] for r in c["row"] if r[3] is s)
+                self.assertEqual(s["episodes"].index(first), (last[c["id"], i] + 1) % len(s["episodes"]))
+        with open(tv._mind_file(), "w") as f:
+            f.write("[oops")
+        self.assertTrue(tv.guide(lib, NOON + 10 * 86400))
+
+    def test_not_on_two_channels_at_once(self):
+        lib = self.many()
+        for d in range(20):
+            on = {c["id"]: c["row"] for c in tv.guide(lib, NOON + d * 86400)}
+            self.assertFalse([1 for a in on[8] for b in on[9] if a[2] is b[2] and a[0] < b[1] and b[0] < a[1]])
+
+    def test_a_habit_stays(self):
+        lib = self.many()
+        some = next(x for n, _t, x in tv.channels(lib) if n == 4)
+        was = tv._habit("Cartoons", tv.kinds(some), 11)
+        self.assertEqual(len(was), 11)
+        more = [*some, ({**show(9, "New", "", 30), "genres": {"animation", "western"}, "rated": ""}, [])]
+        self.assertEqual(tv._habit("Cartoons", tv.kinds(more), 11, [list(k) for k in was]), was)          # something new: they stay
+        less = tv._habit("Cartoons", tv.kinds([u for u in some if u[0]["title"] != "Sponge"]), 11, was)   # only the kids' hours go to something else
+        self.assertTrue(all((a == b) == (a[3] != "Kids") for a, b in zip(was, less)))
 
     def test_the_clock_changes(self):
         old = os.environ.get("TZ")

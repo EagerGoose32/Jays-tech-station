@@ -10,7 +10,9 @@ import privacy
 import subhunt
 import sysutil as su
 import tv
+import tvmine
 import ui
+from pages import tvchannel
 
 TABS = (("channels", "Channels"), ("subtitles", "Subtitles"), ("picture", "Sound & picture"))
 STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
@@ -21,8 +23,9 @@ AS_IS = "file"  # (a dropdown needs a name for "whatever the file says")
 
 
 class TvSetup:
-    def __init__(self, parent, page, tab="channels"):
-        self.page = page
+    def __init__(self, parent, page, tab="channels", make=False):
+        """make: go straight to making a channel."""
+        self.page, self.make = page, make
         d = self.d = Gtk.Dialog(title="TV setup", transient_for=parent, modal=True, resizable=False)
         d.add_button("Close", Gtk.ResponseType.CANCEL)
         d.get_content_area().set_border_width(18)
@@ -51,7 +54,13 @@ class TvSetup:
         self.now, self.holder = None, Gtk.Box()
         self.row = ui.hideable(ui.setting_row("What's on now", self.holder, "Still the wrong language? Then its tracks are mixed up. Pick another, and it's kept for this file."))
         area.add(self.row)
+        area.add(ui.setting_row("How it sounds", ui.combo([("full", "All there is"), ("speaker", "Like a TV's own speaker")], "speaker" if su.conf_get("tv_speaker", False) else "full",
+                                                          lambda k: page.want_speaker(k == "speaker")), "A TV's own speaker had no real bass, no real treble and hardly any stereo. Just as loud."))
+        area.add(ui.setting_row("Sounds of the set", ui.switch(su.conf_get("tv_clicks", True), lambda on: su.conf_set("tv_clicks", on)), "A click and a hum when it goes on, "
+                                "a click and a crackle when it goes off. As loud as the TV is."))
         area.add(ui.label("Picture", "h"))
+        area.add(ui.setting_row("The picture lights the room", ui.switch(page.light, page.want_light), "The wall and the set catch its colors, slowly, so nothing flashes."))
+        area.add(ui.setting_row("Next to old shows too, on a full screen", ui.switch(su.conf_get("tv_light_full", False), page.want_beside), "A faint light where it's black now."))
         self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS,
                             lambda k: page.fit("" if k == AS_IS else k))
         area.add(ui.setting_row("Old shows on a full screen", self.fit, "They were made for a square TV, so there's black next to them. Zoomed in cuts off a bit "
@@ -271,6 +280,7 @@ class TvSetup:
     # ------------------------------------------------------------ channels
     def _channels(self, lib):
         self.lib = lib
+        self.rows = {}
         for w in self.lists.get_children():
             w.destroy()
         some = tv.choices(lib) if lib else {"own": [], "net": [], "show": []}
@@ -281,6 +291,8 @@ class TvSetup:
                                   "with the one next to it. What's on it moves along.", "dim", "small", wrap=True), gap=2), self.order, self.back, gap=10))
         self.lists.add(self.moving)
         self._lineup()
+        if some["own"] or some["show"]:
+            self._made()
         if some["own"]:
             self.lists.add(ui.vbox(ui.label("Which ones there are", "b"), ui.label("Off doesn't delete anything.", "dim", "small", wrap=True), gap=2))
         if not some["own"] and not some["show"]:
@@ -308,6 +320,34 @@ class TvSetup:
             for k, name, what, n in some[kind]:
                 into.add(self._row(kind, k, name, what, n))
         self.lists.show_all()
+        if self.make and lib:
+            self.make = False
+            GLib.idle_add(lambda: (self.open and self._edit(), False)[1])
+
+    def _made(self):
+        """The channels you made."""
+        self.lists.add(ui.vbox(ui.label("Your own channels", "b"), ui.label("You say what's on them: by genre, year, length, who it's for and more, or by things only you "
+                                                                               "know, like a mood.", "dim", "small", wrap=True), gap=2))
+        on = {n for n, *_x in tv.channels(self.lib)}
+        for ch in tvmine.made():
+            what = " · ".join(tvmine.said(r) for r in ch["rules"]) or "No rules yet"
+            n = f"Channel {tv.place(ch['id'])}" if ch["id"] in on else "Nothing you have fits, so it's off"
+            self.lists.add(ui.setting_row(ch["name"], ui.button("Change…", lambda ch=ch: self._edit(ch)), f"{n}. {what}"))
+        self.trouble = ui.hideable(ui.label("", "small", wrap=True))
+        self.lists.add(ui.hbox(ui.button("Make a channel…", self._edit), ui.button("Your own variables…", self._variables)))
+        self.lists.add(self.trouble)
+
+    def _edit(self, ch=None):
+        n = tvchannel.Channel(self.d, self.lib, ch).run()
+        if n is not None:
+            self._channels(self.lib)
+        if n == -1:
+            self.trouble.set_text(NO_ROOM)
+            self.trouble.show()
+
+    def _variables(self):
+        tvchannel.Variables(self.d, self.lib).run()
+        self._channels(self.lib)
 
     def _row(self, kind, k, name, what, n):
         said = lambda n: f"{what} · channel {n}" if n else what  # noqa: E731

@@ -2,6 +2,17 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.69.0
+- **Make your own TV channels.** **Settings → TV channels of your own**, or **TV setup → Channels → Make a channel**. Give it rules: genre, movie or show, cartoon or live action, who it's made for, year, length, network or studio, watched or not, the fans' rating, how new it is on your drive, words in the title or description, or one title. It says right away what that puts on it
+- **And your own variables**, for what Kodi can't know, like a mood or who you watch it with. Say what it can be (chill, loud, weird), tick which shows and movies are what, and use it in your rules. With numbers as values you can say "at least"
+- **Channels have habits.** The same part of the day has the same kind of thing every day: sci-fi cartoons at 8, horror movies at midnight. The same genre and the same style, so kids' cartoons and those for grown-ups don't mix. The guide says which. If a channel has too many kinds for one day, the weekend gets its own
+- **Shows go on the next day** with the next episode, instead of somewhere at random. The same movie isn't on Movies and Late Night at the same time any more
+- **The picture lights the room.** The wall and the set catch its colors, slowly, so a scene that flashes doesn't flash the wall. Can also be next to old shows on a full screen (off until you switch it on)
+- **A proper goodnight.** Hold ○ (Q on a keyboard) and it's off, from anywhere. The picture shrinks to a line and the glass glows a moment. On a full screen it goes off right there and stays black until you press something: before, it jumped to the small set first
+- **The sleep timer lets you sleep.** It doesn't ask if you're still watching any more, the sound goes down bit by bit in the last 3 minutes, and changing the volume doesn't cancel it
+- **It sounds like one**: a click and a hum when it goes on, a click and a crackle when it goes off, and softer static that doesn't stop when you flip fast. In **TV setup → Sound & picture** you can switch the clicks off, and make shows sound like they come from a TV's own speaker
+- Today's guide is made again once, because of all this
+
 ## 3.68.0
 - **The TV lines subtitles up by itself.** It listens when people talk, and moves the subtitles if they come too early or too late, up to half a minute. That starts after 8 seconds of an episode, takes a few seconds more, and happens once: it remembers
 - **It'd rather do nothing than guess.** Subtitles of another episode, or made for another cut, stay where they are. If you moved them yourself, it never touches them. Your files stay as they are too, and all of it happens on your PC
