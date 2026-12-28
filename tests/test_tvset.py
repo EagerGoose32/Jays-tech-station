@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -416,6 +417,195 @@ class Set(V.Home):
             self.store["tv_fit"] = "zoom"                # that's only for a full screen
             p._fit()
             self.assertIn(("panscan", 0), p.player.did[-2:])
+
+    # ------------------------------------------------------------ 3.62.1
+    def click(self, x, y, twice=False):
+        """The mouse, on the picture (640 by 480). twice: a double click, the way GTK tells it."""
+        p = self.p
+        a, b, w, h = p._form().tube
+        for kind in [Gdk.EventType.BUTTON_PRESS] + [Gdk.EventType.BUTTON_PRESS, Gdk.EventType._2BUTTON_PRESS] * twice:
+            p._click(None, types.SimpleNamespace(x=a + x * w / p.w, y=b + y * h / tube.H, type=kind, button=1))
+
+    def click_on(self, what, **more):
+        self.p.compose()
+        x, y, w, h = next(r for r, k in self.p._spots if k == what)
+        self.click(x + w / 2, y + h / 2, **more)
+
+    def test_a_reminder_with_the_mouse(self):
+        p = self.p
+        self.on()
+        def offered():
+            p._offer({"n": 5, "at": time.time() - 1, "to": time.time() + 999, "id": 1, "title": "Bench", "about": ""})
+        offered()
+        self.click_on("back")
+        self.assertEqual((p.offer, p.n), (None, 4))
+        offered()
+        p.compose()
+        self.click(p.w - 8, tube.H - 8)                  # next to it
+        self.assertTrue(p.offer)
+        self.click_on("open")
+        self.assertEqual((p.offer, p.n), (None, 5))
+
+    def test_a_reminder_that_is_a_bit_early(self):
+        p, mpv = self.p, self.on()
+        ch = next(c for c in tv.guide(self.lib) if c["id"] == 5)
+        a, b, x, show = ch["row"][ch["i"] + 1]
+        p._offer({"n": 5, "at": a, "to": b, "id": x["id"], "title": show["title"], "about": ""})
+        p.remote("open")
+        self.plays()
+        self.assertEqual((mpv.files[-1], p.n, p.before), ((x["file"], 0.0), 5, 4))  # not the end of what's before it
+
+    def test_two_quick_clicks(self):
+        p = self.p
+        self.on()
+        p.remote("north")
+        self.click_on((1, p.guide["rows"][1][2][-1][0]), twice=True)
+        self.assertEqual((p.guide, p.n, self.win.full), (None, 5, False))
+        self.plays()
+        p.remote("west")
+        p.compose()
+        self.click_on(([r[0] for r in p.menu.rows].index("over"), 1), twice=True)
+        self.assertEqual((p.menu, self.win.full), (None, False))
+        self.plays()
+        self.click(300, 200)
+        self.click(300, 200, twice=True)                 # and on the picture it's still the full screen
+        self.assertTrue(self.win.full)
+
+    def test_subtitles_on_without_a_signal(self):
+        p = self.p
+        self.store["tv_sub_get"], p.cc = True, False
+        self.on().sub = None
+        p._nothing("Nothing here.")
+        p.remote("west")
+        p.remote("open")
+        self.assertEqual((p.cc, p.menu.rows[0][2], p._hunter), (True, "On", 0))
+
+    def test_why_there_is_nothing_stays(self):
+        p = self.p
+        with mock.patch.object(tv, "guide", lambda *_a, **_k: []):
+            p.remote("open")
+            why = p.wrong
+            self.assertIn("no channels yet", why)
+            p._again = 0
+            p._second()
+            T.until(lambda: p.wrong != why, 1)
+            self.assertEqual((p.mode, p.wrong), ("blue", why))
+        p._again = 0
+        p._second()                                      # and once there are some
+        self.plays()
+        self.assertEqual(p.n, 4)
+
+    def test_on_before_the_library_is_there(self):
+        p, wait = self.p, threading.Event()
+        p.lib = None
+        with mock.patch.object(kodi, "read", lambda: (wait.wait(5), self.lib)[1]):
+            p._read()
+            p.remote("open")
+            self.assertEqual((p.mode, p.wrong), ("snow", ""))  # static, and not "no channels"
+            p.compose()
+            wait.set()
+            self.plays()
+        self.assertEqual(p.n, 4)
+        p.switch_off()
+        p.lib = None
+        with mock.patch.object(kodi, "read", lambda: 1 / 0):
+            p._read()
+            p.remote("open")
+            self.assertTrue(T.until(lambda: p.mode == "blue"))
+
+    def test_still_watching_over_the_guide(self):
+        p = self.p
+        self.on()
+        def last_minute():
+            p.sleep, p.sleep_at = 30, time.monotonic() + 30
+            p._second()
+        for open_ in ("north", "west"):
+            p.remote(open_)
+            last_minute()
+            with mock.patch.object(tube, "message") as said:
+                p.compose()
+            self.assertEqual(said.call_args[0][1], self.m.WARN)
+            p.remote("down")
+            self.assertEqual((p.sleep, p.sleep_at), (0, 0))
+            p.remote("back")
+        level, cc = p.level, p.cc
+        x, y, w, h = p._form().keys["louder"]
+        for press in (lambda: p.key(types.SimpleNamespace(state=0, keyval=Gdk.KEY_c)), lambda: self.click(300, 200),
+                      lambda: p._click(None, types.SimpleNamespace(x=x + w / 2, y=y + h / 2, type=Gdk.EventType.BUTTON_PRESS, button=1)),
+                      lambda: p._wheel(None, types.SimpleNamespace(direction=Gdk.ScrollDirection.UP))):
+            last_minute()
+            press()
+            self.assertEqual((p.sleep, p.sleep_at, p.level, p.cc), (0, 0, level, cc))
+
+    def test_back_to_what_is_on(self):
+        p, mpv = self.p, self.on()
+        live = p.now[0][p.now[1]][2]
+        p.pause()
+        p.remote("north")
+        p.remote("open")                                 # you're on it: only the guide closes, and you don't lose your place
+        self.assertEqual((p.guide, p.paused, len(mpv.files)), (None, True, 1))
+        p.remote("north")
+        p.remote("right")
+        p.remote("right")
+        p.remote("open")
+        self.plays()
+        self.assertIsNot(p.now[0][p.now[1]][2], live)
+        p.remote("north")
+        p.remote("open")
+        self.plays()
+        self.assertEqual((p.now[0][p.now[1]][2]["id"], p.shifted), (live["id"], False))
+
+    def test_the_guide_is_not_made_for_every_picture(self):
+        p = self.p
+        self.on()
+        self.assertTrue(T.until(lambda: p._logo))
+        p.until, p._named = {}, (0, None, "")
+        with mock.patch.object(tv, "guide", wraps=tv.guide) as made:
+            for _ in range(30):
+                p.compose()
+            self.assertLess(made.call_count, 4)
+        self.assertEqual(p._name(), "Cartoons")
+
+    def test_timing_goes_inside_once(self):
+        import subhunt
+        p, mpv = self.p, self.on()
+        path = mpv.path
+        said = []
+        def inside(job):
+            job.number = 2
+        with mock.patch.object(subhunt.PutInside, "run", inside):
+            mpv.own = {path: {"shift": 3}}
+            p.put_inside(said.append)
+            self.assertTrue(T.until(lambda: said))
+            self.assertEqual((self.store["tv_subs"][path], mpv.own[path]), ({"pick": 2}, {"shift": 3}))  # what's on still has the old file
+            p.shift_subs(3.5)                            # a bit more, after that
+            self.assertEqual(self.store["tv_subs"][path], {"pick": 2, "shift": 0.5})
+            p.start_over()
+            self.assertEqual((mpv.own[path], p._baked), ({"pick": 2, "shift": 0.5}, {}))
+            self.plays()
+            mpv.own = {path: {"shift": 1}}               # the TV goes off while it's at it
+            said.clear()
+            p.put_inside(said.append)
+            self.store["tv_subs"] = {path: {"shift": 1}}
+            p.switch_off()
+            self.assertTrue(T.until(lambda: said))
+            self.assertEqual((self.store["tv_subs"][path], p._baked), ({"pick": 2}, {}))
+
+    def test_setup_opened_again_while_they_go_inside(self):
+        import subhunt
+        p, mpv = self.p, self.on()
+        mpv.path = p.now[0][p.now[1]][2]["file"]
+        go = threading.Event()
+        with mock.patch.object(subhunt.PutInside, "run", lambda _job: go.wait(5) and None):
+            p.put_inside(lambda _said: None)
+            s = self.m.tvsetup.TvSetup(None, p)
+            self.addCleanup(s.d.destroy)
+            self.assertIn("Stop (0%)", s.inside.get_label())
+            p.putting.far = 0.5
+            self.assertTrue(T.until(lambda: "50%" in s.inside.get_label()))
+            go.set()
+            self.assertTrue(T.until(lambda: "inside the video now" in s.pick_said.get_text()))
+            self.assertNotIn("Stop", s.inside.get_label())
 
     def test_it_says_once_that_the_buttons_changed(self):
         self.store["tv_last"] = 4

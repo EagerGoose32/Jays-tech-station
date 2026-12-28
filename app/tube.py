@@ -282,7 +282,15 @@ def bug(cr, s, room, top=False, drift=0):
     cr.restore()
 
 
-def message(cr, text):
+def message(cr, text, bar=0):
+    """bar: how wide the screen is, if there's something under it to cover."""
+    if bar:
+        cr.set_source_rgb(*NAVY)
+        cr.rectangle(SAFE - 4, SAFE - 4, bar - 2 * SAFE + 8, 62)
+        cr.fill()
+        cr.set_source_rgb(*YELLOW)
+        cr.rectangle(SAFE - 4, SAFE - 4, bar - 2 * SAFE + 8, 3)
+        cr.fill()
     font(cr, 24)
     write(cr, SAFE + 8, 62, text, shadow=3)
 
@@ -321,15 +329,18 @@ def _name(cr, text, room, high):
 
 
 def _keys(cr, x, y, keys, room, sizes=(13, 12, 11, 10)):
-    """What the buttons do, on one line. [(button, what it does)]"""
+    """What the buttons do, on one line. [(button, what it does)]. Returns where each of them starts."""
+    starts = []
     for size in sizes:  # (the names of the keys on a keyboard are longer than ✕ and ○)
         font(cr, size, SANS)
         if sum(cr.text_extents(text).x_advance + 8 for pair in keys for text in pair) - 11 <= room:
             break
     for button, does in keys:
+        starts.append(x)
         for text, color in ((button, YELLOW), (does, (0.75, 0.82, 1))):
             write(cr, x, y, text, color, shadow=0)
             x += cr.text_extents(text).x_advance + (5 if text is button else 11)
+    return starts
 
 
 def guide(cr, small, rows, at, start, now, info, keys, twelve=True, w=W, cell=None):
@@ -474,7 +485,7 @@ def menu(cr, title, about, rows, at, keys, w=W):
 
 
 def offer(cr, title, about, keys, w=W):
-    """What you wanted to be reminded of starts now."""
+    """What you wanted to be reminded of starts now. keys: yes, and no. Returns [((x, y, w, h), "open" or "back")], for the mouse."""
     x, y, wide = SAFE - 4, SAFE - 4, min(w - 2 * SAFE + 8, 588)
     cr.set_source_rgba(*NAVY, 0.94)
     cr.rectangle(x, y, wide, 84)
@@ -486,7 +497,8 @@ def offer(cr, title, about, keys, w=W):
     write(cr, x + 16, y + 31, fit(cr, title, wide - 32), YELLOW, shadow=1)
     font(cr, 14, SANS)
     write(cr, x + 16, y + 51, fit(cr, about, wide - 32), WHITE, shadow=0)
-    _keys(cr, x + 16, y + 73, keys, wide - 32)
+    half = _keys(cr, x + 16, y + 73, keys, wide - 32)[1] - 6
+    return [((half, y + 56, x + wide - half, 28), "back"), ((x, y, wide, 84), "open")]
 
 
 def _box(cr, x, y, w, h, color):
