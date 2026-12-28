@@ -5,6 +5,7 @@ import os
 from gi.repository import Gdk, GLib, Gtk
 
 import kodi
+import livenews
 import mpvlib
 import privacy
 import subhunt
@@ -85,6 +86,9 @@ class TvSetup:
         self.sky = ui.vbox(gap=14)
         channels.add(self.sky)
         self._weather()
+        self.live = ui.vbox(gap=14)
+        channels.add(self.live)
+        self._live()
         self.lists = ui.vbox(gap=14)
         self.lists.add(ui.label("Looking at your Kodi library…", "dim", "small"))
         channels.add(ui.vbox(ui.label("Special days", "b"), ui.label("Something of yours that goes with today, in the evening. The guide says TODAY, and why.", "dim", "small", wrap=True), gap=2))
@@ -394,6 +398,50 @@ class TvSetup:
             su.conf_set("tv_weather_folder", where)
             self.page.weather.want_music(k if k == "both" or tunes.which() != "both" else "both")
         GLib.idle_add(lambda: (self._weathered(), False)[1])  # (the row that asked is in there)
+
+    # ------------------------------------------------------------ live news
+    def _live(self):
+        page = self.page
+        for w in self.live.get_children():
+            w.destroy()
+        page.live.number([c["id"] for c in tv.guide(page.lib)])  # (which one that is)
+        self.live.add(ui.vbox(ui.label("Live news", "b"), ui.label(f"Real local news on channel {page.live.n}, as it's being broadcast. The stations are from New York, and they cover New Jersey and "
+                                                                "Connecticut too. Live somewhere else? Put in an address of your own.", "dim", "small", wrap=True), gap=2))
+        self.live.add(ui.setting_row("On the TV", ui.switch(livenews.on(), self._live_on), "It plays from the internet, 1 to 2 GB an hour. The station and whoever sends its video and ads see your "
+                                     "IP address, like when you watch on their site."))
+        if livenews.on():
+            self.live.add(ui.setting_row("Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get the next one. L1 and R1 switch while you watch."))
+            self.address = Gtk.Entry(text=su.conf_get("tv_live_own", ""), width_chars=26, placeholder_text="https://…/live.m3u8")
+            self.address.connect("activate", lambda *_: self._live_own())
+            self.live.add(ui.setting_row("Your own station", ui.hbox(self.address, ui.button("Use it", self._live_own), gap=8), "The address of a free live stream. Most end in .m3u8. Empty it to be without."))
+            self.said = ui.label("", "small", wrap=True)
+            self.said.set_no_show_all(True)
+            self.live.add(self.said)
+        self.live.add(ui.setting_row("ABC 7 New York", ui.button("Watch in your browser", self._abc), "Free too, around the clock, but it only plays in their own player."))
+        self.live.show_all()
+
+    def _live_on(self, on):
+        su.conf_set("tv_live", on)
+        GLib.idle_add(lambda: (self.open and self._live(), False)[1])  # (the switch that asked is in there)
+
+    def _live_own(self):
+        text = self.address.get_text().strip()
+        if text and not livenews.address(text):
+            self.said.set_text("That doesn't look like the address of a stream. It starts with https://")
+            return self.said.show()
+        was = livenews.station()
+        su.conf_set("tv_live_own", text)
+        if text:
+            self.page.live.want(livenews.OWN)
+        elif was == livenews.OWN:
+            self.page.live.want(livenews.station())
+        GLib.idle_add(lambda: (self.open and self._live(), False)[1])
+
+    def _abc(self):
+        """In the browser, so the TV goes quiet."""
+        if self.page.on and not self.page.paused:
+            self.page.pause()
+        su.background(lambda: su.run(["xdg-open", livenews.ABC], timeout=8), lambda _r: None)
 
     # ------------------------------------------------------------ channels
     def _channels(self, lib):

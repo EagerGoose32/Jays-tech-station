@@ -139,6 +139,15 @@ def subtitles(tracks, path, want="en", first="", sounds=False, near=()):
     return min(best)[-1] if best else None
 
 
+def captions(tracks):
+    """Live TV has its captions inside the picture, and mpv lists them once for every size that picture comes in. Only those of the size that's on have
+    words in them: their number, or None."""
+    pictures = [t for t in tracks if t.get("type") == "video" and not t.get("albumart")]
+    some = [t["id"] for t in tracks if t.get("type") == "sub" and t.get("codec") == "eia_608"]
+    on = next((i for i, t in enumerate(pictures) if t.get("selected")), None)
+    return some[on] if on is not None and len(some) == len(pictures) else None
+
+
 def which(t):
     """What we remember subtitles by: their file, or their number if they're inside the movie."""
     return t and (t.get("external-filename") if t.get("external") else t["id"])
@@ -351,7 +360,10 @@ class Player:
         pick = self.own.get(self.path, {}).get("pick")
         subs = [t for t in self.tracks if t.get("type") == "sub"]
         yours = next((t["id"] for t in subs if pick is not None and pick == (t.get("external-filename") if t.get("external") else t["id"])), None)
-        self.sub = yours if yours is not None else subtitles(self.tracks, self.path, near=self.near, **self.read)
+        inside = captions(self.tracks) if yours is None else None
+        self.sub = next((n for n in (yours, inside) if n is not None), None)
+        if self.sub is None:
+            self.sub = subtitles(self.tracks, self.path, near=self.near, **self.read)
 
     def _pick_audio(self):
         which, self.foreign = audio(self.tracks, self.speak)

@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.79.0
+- **Live local news on the TV**, on channel 3: a real broadcast, around the clock. News 12 New York, FOX 5 New York or CBS News New York, for New York, New Jersey and Connecticut. L1 and R1 go from one to the other, and it's in the guide and the TV's own menu too
+- Is a station off the air? Then you get the next one. Nobody there at all, and it keeps trying by itself
+- **Subtitles work on it**: they're the station's own live captions, with your size and look. Pause works too, and after more than half a minute you're back at live
+- **Live somewhere else?** Put in the address of any free live stream. That's in **TV setup → Channels → Live news**, and there's a button for ABC 7 New York there, which only plays in your browser
+- **It's off until you switch it on**, because it plays from the internet: 1 to 2 GB an hour, and the station sees your IP address. It's on the Privacy page, and if you go online only with your VPN, it stops when that stops
+
 ## 3.78.0
 - **The TV tells you when it's going to rain or snow**, on any channel: "Snow around 3 PM, until around 10 PM", with a little chime. Rain drips down, snow rings like small bells. Once when it's in the forecast for the next 12 hours, and once more shortly before it starts
 - It waits until you're done with the guide or the menu, and it stays quiet when the sound is muted, on pause, or while the sleep timer turns the sound down. At night the chime is softer
