@@ -147,6 +147,10 @@ levelbar.bat.lowbat block.filled { background: #ff5a5f; }
 menu, popover, .background.csd menu { background: #241b1f; color: #f4ebe6; }
 menuitem:hover { background: #c9252d; color: #ffffff; }
 combobox button { padding: 4px 10px; }
+.fold > title { padding: 8px 10px 8px 6px; border-radius: 11px; }
+.fold > title:hover { background: #2b2226; }
+.fold-in { padding: 6px 4px 12px 28px; }
+.tool button { padding: 3px 12px; min-height: 24px; }
 expander combobox arrow { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }
 dialog, messagedialog, dialog .dialog-vbox, messagedialog box { background: #151012; color: #f4ebe6; }
 checkbutton check, radiobutton radio { background: #181114; border: 1px solid #675860; color: #ffffff; }

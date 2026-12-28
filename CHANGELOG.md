@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.75.0
+- **Kali's tools by category.** **Settings → Tools → Find Kali Linux tools** shows what there is before you type anything: Wi-Fi & Bluetooth, Network, Websites, Passwords, Forensics and more. Open one, and what Linux Mint has too comes first, with an **Install** button. Below that are the ones from their maker, with **Get it** for the site. Typing narrows the same list down
+- Nmap, Wireshark, John the Ripper and the others Tech Station knew already are in there too, because Kali has them as well
+- **Your own list folds up too**, by category. Next to each name it says how many you have, what's missing and what has an update. Pick "Updates waiting" or "Not installed", and what fits opens by itself
+- Every tool takes two lines instead of three
+
 ## 3.74.0
 - **The TV's own menu has categories now**: Subtitles, Picture, Sound and The set. ◀ ▶ still changes the main thing of each without going in, ✕ opens it, ○ goes back, and L1 and R1 go from one to the next. With the mouse: click a row to open it, and its arrows to change it
 - **How the picture looks**: Standard, Movie, Cartoon, Night, or a worn-out tube with colors that run. With sliders for brightness, contrast, color and warmth. While you move one, the menu becomes a bar at the bottom, so you see what you do. Each look keeps its own sliders, and a channel can have a picture of its own

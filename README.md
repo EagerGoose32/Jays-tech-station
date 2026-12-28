@@ -236,7 +236,7 @@ More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 | Page | What it does |
 |---|---|
-| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, strong contrast, less movement, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. **Tools**: every outside program Tech Station uses and the security tools (Nmap, Wireshark…), to **install, update, reinstall or remove**, and a **search through Kali Linux tools**. |
+| **Settings** (the gear button, top right) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, strong contrast, less movement, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. **Tools**: every outside program Tech Station uses and the security tools (Nmap, Wireshark…), to **install, update, reinstall or remove**, and a **browse Kali Linux tools by category**. |
 
 Search (Ctrl+K) finds any setting on any page.
 

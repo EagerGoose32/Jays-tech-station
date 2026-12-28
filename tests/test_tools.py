@@ -86,6 +86,21 @@ class TheList(unittest.TestCase):
         self.assertGreater(len(first("wifi")), 5)
         self.assertEqual(first("nik")[0], "Nikto")
         self.assertEqual((first(""), first("   "), first("no such thing")), ([], [], []))
+        self.assertEqual(first("nmap")[0], "Nmap")  # one of ours, and Kali's too
+
+    def test_by_kind(self):
+        def s(have=False, can=""):
+            return {"have": have, "can": can}
+        states = {t["id"]: s() for t in tools.OFFERED} | {"nmap": s(have=True), "kali:masscan": s(can="apt"), "kali:nikto": s(can="apt"), "kali:hydra": s(can="apt")}
+        got = {kind: ([t["id"] for t in here], [t["id"] for t in far]) for kind, here, far in tools.by_kind(states)}
+        self.assertEqual(list(got), tools.KINDS)
+        self.assertNotIn("Left out", got)
+        self.assertEqual((got["Network"][0], got["Websites"][0]), (["kali:masscan", "nmap"], ["kali:nikto"]))
+        self.assertIn("kali:burpsuite", got["Websites"][1])
+        self.assertFalse(any(i in here + far for here, far in got.values() for i in ("johnny", "kali:hydra")))  # nowhere to get it; left out
+        self.assertEqual(sum(len(here) + len(far) for here, far in got.values()), len([t for t in tools.OFFERED if t["group"] == "kali"]) + 1)
+        self.assertEqual([(kind, len(here), len(far)) for kind, here, far in tools.by_kind(states, "nikto")], [("Websites", 1, 0)])
+        self.assertEqual((tools.by_kind({}), tools.by_kind(states, "no such thing")), ([], []))
 
 
 class Looking(unittest.TestCase):
@@ -280,14 +295,61 @@ class ThePage(Looking):
         self.assertEqual(self.steps, [["tool-refresh"]])
         self.assertIn("Checked", self.app.tell.call_args[0][1])
 
+    def listed(self):
+        return {r.tool["id"]: self.buttons(r) for k in self.page.kinds for r in k.rows}
+
+    def test_kali_by_kind(self):
+        kinds = {k.name: k for k in self.page.kinds}
+        self.assertEqual(list(kinds), tools.KINDS)
+        self.assertEqual(self.listed(), {})  # all folded up
+        self.assertEqual(kinds["Websites"].said, f"1 to install · {len(kinds['Websites'].far)} from their maker")
+        self.assertIn("1 you have", kinds["Network"].said)
+        kinds["Websites"].widget.set_expanded(True)
+        got = self.listed()
+        self.assertEqual((got["kali:nikto"], got["kali:burpsuite"], next(iter(got))), (["Install"], ["Get it"], "kali:nikto"))
+        # installing it leaves the list, and your place in it, as it is
+        was = kinds["Websites"].widget
+        self.said["apt"] = self.said["apt"].replace(pol("nikto", "", "2.5"), pol("nikto", "2.5"))
+        self.page.act(tools.ALL["kali:nikto"], "install")
+        self.assertEqual(self.steps, [["tool-install", "nikto"]])
+        self.assertEqual(self.listed()["kali:nikto"], ["Open", "Reinstall", "Remove"])
+        self.assertIn(was, self.page.hits.get_children())
+        self.assertIn("1 you have", kinds["Websites"].said)
+        # looking for something and back: the same ones are open
+        self.find("ghidra")
+        self.assertEqual(self.listed(), {"kali:ghidra": ["Get it"]})
+        self.find("")
+        self.assertEqual([k.name for k in self.page.kinds if k.widget.get_expanded()], ["Websites"])
+
+    def test_yours_by_category(self):
+        g = self.page.groups
+        self.assertFalse(any(f.widget.get_expanded() for f in g.values()))
+        self.assertEqual(g["security"].said, "2 of 10 installed · 2 missing · 1 update")
+        self.assertEqual(g["kali"].said, "1 installed")
+        self.assertFalse(g["addons"].widget.get_visible())  # no add-ons here
+        g["net"].widget.set_expanded(True)
+        self.page.show.set_active_id("new")
+        self.assertEqual([i for i, f in g.items() if f.widget.get_visible() and f.widget.get_expanded()], ["security"])
+        g["security"].widget.set_expanded(False)
+        self.page.refresh()
+        self.assertFalse(g["security"].widget.get_expanded())  # looking again doesn't open what you closed
+        self.page.show.set_active_id("all")
+        self.assertEqual([i for i, f in g.items() if f.widget.get_expanded()], ["net"])
+
+    def find(self, text):
+        self.page.find.set_text(text)
+        self.page._list()
+
     def test_finding_and_filtering(self):
-        self.page.find.set_text("nikto")
-        self.page._search()
-        hits = self.page.hits.get_children()
-        self.assertEqual([self.buttons(h.row) for h in hits], [["Install"]])
-        self.page.find.set_text("ghidra")
-        self.page._search()
-        self.assertEqual([self.buttons(h.row) for h in self.page.hits.get_children()], [["Get it"]])  # Mint doesn't have it
+        self.find("nikto")
+        self.assertEqual(self.listed(), {"kali:nikto": ["Install"]})
+        self.find("e")  # too many to fold out
+        self.assertEqual(self.listed(), {})
+        self.assertGreater(len(self.page.kinds), 5)
+        self.find("hydra")
+        self.assertIn("can't be installed", self.page.none.get_text())
+        self.find("kodi")
+        self.assertIn("further down", self.page.none.get_text())
         self.page.show.set_active_id("new")
         self.assertEqual([i for i, r in self.page.rows.items() if r.widget.get_visible()], ["john"])
 
