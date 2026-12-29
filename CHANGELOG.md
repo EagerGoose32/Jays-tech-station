@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.87.0
+- **The Mob, on channel 7.** Your Mafia shows and movies together, all day: an episode here, a movie there. It finds them by itself, by what Kodi says they're about, and it knows the famous ones by name. It's there if you have a show like that and at least one more, or six movies
+- Did it miss one, or is there one that doesn't belong? **TV setup → Channels → Your lineup → Change…** next to it, and tick what you want. Rather not have it? Switch it off there. They stay on Drama, Movies and Late Night as well
+- Today's guide is made again once after this update, so what's on can be something else than before
+
 ## 3.86.0
 - **Posters play on the TV now**, not in Kodi. Press a movie, an episode or a channel on Home or Media and the TV tab puts it on, full screen, from where you left off. ○ twice and you're back at its poster
 - **The guide is one press away from your movie.** △ opens it while the movie goes on in the corner, and you pick a channel like always. Hold △ (Tab on a keyboard) and you're back in your movie, at the second you left it
