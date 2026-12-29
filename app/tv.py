@@ -660,8 +660,34 @@ def welcome(lib, new, t=None):
         return _welcome(lib, new, t)
 
 
+def mixing():
+    """Do new titles get on at any time today? Or else right after what's up next."""
+    return bool(su.conf_get("tv_mix_new", False))
+
+
+def _spots(n, some, come, row, k, end, dice, room):
+    """Where in what's still to come today (row[k:]) those new ones go, if you want them mixed in: [before which one]. Never two in the same spot, if
+    there's room. In a part of the day that has their kind of thing, if there is one. Episodes of one show stay in order. room: how many seconds they take
+    together, so the last one isn't pushed over the end of the day by the others."""
+    at = [r[0] for r in row] + [row[-1][1]]
+    free = [j for j in range(k, len(at)) if at[j] + room < end] or [j for j in range(k, len(at)) if at[j] < end][:1]
+    if not free:
+        return [k] * len(come)
+    groups, out = kinds(some), []
+    for x, s in come:
+        its = {kind_name(g) for g, units_ in groups.items() if any(u is x if isinstance(u, dict) else u[0] is s for u in units_)}
+        fit = [j for j in free if kind_of(n, row[min(j, len(row) - 1)][0]) in its]
+        out.append(dice.choice([j for j in fit if j not in out] or [j for j in free if j not in out] or free))
+    for show in {s["id"] for _x, s in come if s}:
+        mine = [i for i, (_x, s) in enumerate(come) if s and s["id"] == show]
+        for i, j in zip(mine, sorted(out[i] for i in mine)):
+            out[i] = j
+    return out
+
+
 def _welcome(lib, new, t):
-    """New titles get on today, right after what's coming up next: nothing that's on, or lined up, changes. What was planned after that moves back.
+    """New titles get on today, right after what's coming up next (or somewhere after that, see mixing()): nothing that's on, or lined up, changes. What was
+    planned after them moves back.
     new: {(kind, id)}. Returns ([(channel you see, title, when)], {(channel, kind, id, when it was): when it is now})"""
     t = time.time() if t is None else t
     name, start, end = day_of(t)
@@ -680,18 +706,23 @@ def _welcome(lib, new, t):
         later = {r[2:] for r in row[k:]}
         all_ = [x for u in some for x in ([(u, None)] if isinstance(u, dict) else [(e, u[0]) for e in u[1]])]
         come = [(x, s) for x, s in all_ if (x["kind"], x["id"]) in new and (x["kind"], x["id"]) not in later][:FIRST_IN_LINE]
-        at = first = row[k][0] if k < len(row) else row[-1][1]
-        put = []
-        for x, s in come:
-            if at < end:
-                put.append((at, at + long[x["kind"], x["id"]], x["kind"], x["id"]))
-                placed.append((place(n, seen), called(x, s), at))
-                at = put[-1][1]
-        if put:
-            for a, b, kind, i in row[k:]:
-                if a + at - first < end:
-                    put.append((a + at - first, b + at - first, kind, i))
-                    moves[place(n, seen), kind, i, a] = put[-1][0]
+        spots = [k] * len(come)
+        if come and mixing():
+            spots = _spots(n, some, come, row, k, end, random.Random(f"{name}|{n}|{sorted(new)}"), sum(long[x["kind"], x["id"]] for x, _s in come))
+        by, put, many = 0, [], len(placed)  # by: how much later it all is from here on
+        for j in range(k, len(row) + 1):
+            at = row[j][0] if j < len(row) else row[-1][1]
+            for (x, s), spot in zip(come, spots):
+                if spot == j and at + by < end:
+                    put.append((at + by, at + by + long[x["kind"], x["id"]], x["kind"], x["id"]))
+                    placed.append((place(n, seen), called(x, s), at + by))
+                    by += long[x["kind"], x["id"]]
+            if j < len(row) and at + by < end:
+                a, b, kind, i = row[j]
+                put.append((a + by, b + by, kind, i))
+                if by:
+                    moves[place(n, seen), kind, i, a] = a + by
+        if len(placed) > many:
             day[n] = (title, row[:k] + put)
     mine = _mine()
     if placed or fresh:

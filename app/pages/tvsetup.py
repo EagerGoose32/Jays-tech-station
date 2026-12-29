@@ -86,7 +86,11 @@ class TvSetup:
         self._subtitles(area["subtitles"])
         self._looks(area["picture"])
         self._sounds(area["sound"])
-        self.sky, self.live, self.cuts, self.own_area, self.lists = area["weather"], area["livenews"], area["breaks"], area["own"], area["channels"]
+        self.sky, self.live, self.cuts, self.own_area, self.lists = area["weather"], area["livenews"], area["breaks"], area["own"], ui.vbox(gap=14)
+        self.mix = ui.switch(tv.mixing(), lambda on: su.conf_set("tv_mix_new", on))
+        self._put(area["channels"], "Mix in new titles", self.mix, "What you add to your drive gets on TV the same day. On: at any time today, in between everything else. Off: right "
+                  "after what's up next. It counts for what you add from now on.")
+        area["channels"].add(self.lists)
         self._weather()
         self._live()
         self._breaks()
