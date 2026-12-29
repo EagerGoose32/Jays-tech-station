@@ -1,5 +1,5 @@
 """Your movies and shows, on Home (under the categories) and on Media: what you're in the middle of, your shows, your movies. Posters and all of it
-come from Kodi's own library (kodi.py), and Kodi plays them."""
+come from Kodi's own library (kodi.py). The TV plays them (tvset.py), or Kodi if you'd rather have that."""
 import math
 import subprocess
 import threading
@@ -7,6 +7,7 @@ import threading
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 import kodi
+import mpvlib
 import players
 import shelf
 import sysutil as su
@@ -176,7 +177,7 @@ class More(Gtk.Button):
     def __init__(self, text, count, fn):
         super().__init__(valign=Gtk.Align.START)
         ui.cls(self, "poster", "more")
-        self.area = ui.vbox(ui.label(text, "b", x=0.5), ui.label(str(count), "dim", x=0.5), gap=4)
+        self.area = ui.vbox(ui.label(text, "b", x=0.5), ui.cls(ui.label(str(count), "dim", x=0.5, wrap=True), "small"), gap=4)
         self.area.set_valign(Gtk.Align.CENTER)
         self.face = ui.cls(Gtk.Box(), "more-face")
         self.face.pack_start(self.area, True, True, 0)
@@ -223,13 +224,16 @@ class Section:
         self.items, self.extras = list(all_), list(extras)
         self.row.clear()
         self.shown = [self.tile(self.box, t, self.text(t)) for t in first[:MOST * self.lines]]
-        self.last = More(self.more, len(self.items), lambda: self.box.open_all(self)) if self.more and self.items else None
+        self.last = self._last()
         for p in self.shown + [self.last] * bool(self.last):
             self.row.put(p)
         self.row.show_all()
         self.widget.set_visible(bool(self.shown))
         if self.open:
             self._fill_grid()
+
+    def _last(self):
+        return More(self.more, len(self.items), lambda: self.box.open_all(self)) if self.more and self.items else None
 
     @property
     def open(self):
@@ -285,6 +289,9 @@ class Section:
 
 class Channels(Section):
     tile = Channel
+
+    def _last(self):
+        return More("TV guide", "All channels", self.box.open_guide) if self.shown and self.box.tv_page() else None
 
 
 class Panel:
@@ -389,6 +396,7 @@ class WatchBox:
         self._batch = 0                       # which round of loading pictures this is
         self._near = self._due = self._rest = self._clock = 0
         self._back_to = None                  # (section, show, episode, when you last played that show): where you land once it's over
+        self._land_on = None                  # (section, kind, id): the same for a movie or a channel, from the TV
         self.monitor, self._sigs = None, []
         self.note = ui.hideable(ui.label("", "warnc", "small", wrap=True))
         self.keep, self.tv = Section(self, "keep", "Keep watching"), Channels(self, "tv", "On TV now", lines=3)
@@ -531,7 +539,7 @@ class WatchBox:
             if self.room:
                 self.arrange(self.room)
             self._load()
-            if here and not self._back_to:
+            if here and not self._back_to and not self._land_on:
                 self._land(here)
             self.moved()
         if self._back_to and not self.playing:
@@ -539,6 +547,11 @@ class WatchBox:
         for p in self._posters():
             p.dim(kodi.outside(kodi.plays(p.t)["file"]) in self.off)
         self._now_on()
+        if self._land_on and not self.playing:
+            name, self._land_on = self._land_on, None
+            to = self._spot_of(name) or self._spot_of(("movies", *name[1:]))
+            if to is not None:
+                self._go_to(to, to)
 
     def _ask_for_kodi(self):
         """What to do if there's nothing to show. True if there's something to say about it."""
@@ -584,6 +597,12 @@ class WatchBox:
 
     def _land(self, name):
         """Back to the same title, or to the first of its row if it moved on."""
+        to = self._spot_of(name)
+        if to is not None:
+            GLib.idle_add(lambda: (to.get_mapped() and self._focus(to), False)[1])
+
+    def _spot_of(self, name):
+        """The button of that title, or else the first of its row. None if there's nothing. name: from _name_of()."""
         section = next((s for s in self.sections if s.name == name[0]), None)
         if name[0] == "panel":
             to = self._in_panel(*name[1:]) if self.panel.t else None
@@ -594,8 +613,7 @@ class WatchBox:
         else:
             some = [p for p in section.posters() if p.get_visible()]
             to = next((p for p in some if (p.t["kind"], p.t["id"]) == name[1:]), None) or (some[0] if some else None)
-        if to is not None:
-            GLib.idle_add(lambda: (to.get_mapped() and self._focus(to), False)[1])
+        return to
 
     def _in_panel(self, kind, i):
         """The button of that episode or season in the open show, or else the one to go on with."""
@@ -770,18 +788,27 @@ class WatchBox:
         return next(p for p in s.all if under(p) == to)
 
     # ------------------------------------------------------------ playing
-    def play(self, t, over=False):
+    def tv_page(self):
+        """The TV tab, if it can play things."""
+        page = self.app.page("tv")
+        return page if hasattr(page, "put_on") and mpvlib.lib() is not None else None
+
+    def on_tv(self, t=None):
+        """The TV page, if that's where t plays. Not if you'd rather have Kodi, or if only Kodi can play it (a disc, or something on your network)."""
+        return self.tv_page() if su.conf_get("watch_on", "tv") != "kodi" and (t is None or tv.plain(t)) else None
+
+    def play(self, t, over=False, where=""):
+        """where: "tv" or "kodi", if you say so this time. Or else what's in Settings."""
+        page = self.tv_page() if where == "tv" else None if where == "kodi" else self.on_tv(t)
+        if page:
+            return self._play_on_tv(page, t, over)
         if self.playing:
             return self.app.say("Kodi is still busy with the last one.")
         drive = kodi.outside(t["file"])
         if drive in self.off:
             return self.app.say(f"{t['title']} is on {shelf.folder_name(drive)}. Plug it in and try again.")
-        WatchBox.playing, self._back_to = True, None
-        if t["kind"] == "episode":
-            section = self.panel.section if self.panel.t and self.panel.t["id"] == t["show"] else self._row_you_are_in()
-            last = kodi.latest(next((s for s in self.lib["shows"] if s["id"] == t["show"]), {"episodes": []}))
-            self.seasons[t["show"]] = t["season"]
-            self._back_to = section.name, t["show"], t["id"], last and last["last"]
+        WatchBox.playing = True
+        self._remember(t)
         self.app.say(f"Starting {t['title']} in Kodi…" if not kodi.far(t) or over else f"Continuing {t['title']} in Kodi…")
         if su.FAKE:
             WatchBox.playing, self._back_to = False, None
@@ -801,8 +828,44 @@ class WatchBox:
             su.background(lambda: self._wait(r), self._over)
         su.background(work, done)
 
+    def _remember(self, t):
+        """Where you land when an episode is over."""
+        self._back_to = self._land_on = None
+        if t["kind"] == "episode":
+            section = self.panel.section if self.panel.t and self.panel.t["id"] == t["show"] else self._row_you_are_in()
+            last = kodi.latest(next((s for s in self.lib["shows"] if s["id"] == t["show"]), {"episodes": []}))
+            self.seasons[t["show"]] = t["season"]
+            self._back_to = section.name, t["show"], t["id"], last and last["last"]
+
+    def _play_on_tv(self, page, t, over):
+        """On our own TV. It goes on from where you were, and you can flip to a channel from there."""
+        if self.playing:
+            return self.app.say("Kodi is still busy with the last one.")
+        drive = kodi.outside(t["file"])
+        if drive in self.off:
+            return self.app.say(f"{t['title']} is on {shelf.folder_name(drive)}. Plug it in and try again.")
+        win = self.app.win
+        self._remember(t)
+        if t["kind"] == "movie":
+            here = self._name_of(win.get_focus())
+            self._land_on = here if here and here[1] else ("movies", "movie", t["id"])
+        came = win.stack.get_visible_child_name()
+        win.go("tv")
+        page.put_on(t, next((s for s in self.lib["shows"] if s["id"] == t["show"]), None) if t["kind"] == "episode" else None, over, came)
+
+    def open_guide(self):
+        """What's on now and later, on all channels."""
+        page = self.tv_page()
+        if page and not self.playing:
+            self.app.win.go("tv")
+            page.come_for_guide()
+
     def switch_on(self, ch):
         """The TV, on that channel."""
+        page = self.on_tv()
+        if page and not self.playing:
+            self.app.win.go("tv")
+            return page.put_channel(ch["id"])
         if self.playing:
             return self.app.say("Kodi is still busy with the last one.")
         drive = kodi.outside(ch["on"]["file"])
@@ -880,6 +943,11 @@ class WatchBox:
         for text, over in choices:
             it = Gtk.MenuItem(label=text)
             it.connect("activate", lambda *_a, over=over: self.play(t, over))
+            m.append(it)
+        if self.tv_page() and tv.plain(t):  # the other one, just this time
+            other = "kodi" if self.on_tv(t) else "tv"
+            it = Gtk.MenuItem(label="Play in Kodi" if other == "kodi" else "Play on the TV")
+            it.connect("activate", lambda *_a: self.play(t, False, other))
             m.append(it)
         m.show_all()
         m.attach_to_widget(self.widget)

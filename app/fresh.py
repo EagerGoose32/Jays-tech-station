@@ -22,6 +22,7 @@ import kodi
 import privacy
 import sysutil as su
 import tv
+import watched
 import weather
 
 VIDEO = {"." + x for x in "mkv mp4 avi m4v mov mpg mpeg ts m2ts wmv flv webm ogm ogv divx vob ifo iso rmvb rm asf 3gp strm".split()}
@@ -680,6 +681,7 @@ class Keeper:
                 continue
             if twin:
                 ids[t["kind"], t["id"]] = twin["kind"], twin["id"]
+                watched.moved(t["file"], twin["file"])
                 if t["last"] > twin["last"] or t["plays"] > twin["plays"]:  # the newest place, and the most plays
                     late = t if t["last"] > twin["last"] else twin
                     twin.update(plays=max(t["plays"], twin["plays"]), last=late["last"], at=late["at"], of=late["of"])

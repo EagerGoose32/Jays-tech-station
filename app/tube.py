@@ -127,7 +127,7 @@ def _lines(cr, text, room):
 def number(cr, n, name, w=W):
     """Top right, big and green."""
     font(cr, 52)
-    write(cr, w - SAFE - 6, 74, f"{n:02}", right=True, shadow=3)
+    write(cr, w - SAFE - 6, 74, n if isinstance(n, str) else f"{n:02}", right=True, shadow=3)
     font(cr, 24)
     write(cr, w - SAFE - 6, 106, fit(cr, name.upper(), w - 200), right=True)
 
@@ -1029,7 +1029,7 @@ def draw_set(cr, s):
         cr.show_text(text)
 
 
-SEG = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": ""}
+SEG = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g", " ": ""}
 
 
 def lights(cr, s, on, text, subs=False):

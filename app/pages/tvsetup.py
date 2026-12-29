@@ -270,7 +270,7 @@ class TvSetup:
         self._put(area, "The sliders of this look", self.normal, "All of them back to the middle.")
         self.only = ui.switch(tvlook.own(page.n), lambda on: self._paint(lambda: tvlook.only_here(page.n, on)))
         if page.on:
-            self._put(area, f"Only for channel {page.n}", self.only, "The channel that's on now gets a picture of its own. Off again, and it's like the others.")
+            self._put(area, f"Only for channel {page.n}" if page.n != tv.VIDEO else "Only for what you pick yourself", self.only, "The channel that's on now gets a picture of its own. Off again, and it's like the others.")
         self.fit = ui.combo([(k or AS_IS, name) for k, (name, _said) in page.fits.items()], su.conf_get("tv_fit", "") or AS_IS, lambda k: page.fit("" if k == AS_IS else k))
         self._put(area, "Old shows on a full screen", self.fit, "They were made for a square TV, so there's black next to them. Zoomed in cuts off a bit of the top and bottom. "
                   "Z on a keyboard switches too.")

@@ -1,5 +1,5 @@
 """Your movies and shows, the way Kodi knows them: what there is, what it's about, how far you got, and the posters it saved. Only ever reads
-Kodi's library. Playing, and changing something in there (fresh.py), goes through Kodi itself, over its remote control on this PC. No GTK in here."""
+Kodi's library (and watched.py, for what you watched on the TV here). Playing, and changing something in there (fresh.py), goes through Kodi itself, over its remote control on this PC. No GTK in here."""
 import json
 import math
 import os
@@ -19,6 +19,7 @@ from contextlib import closing
 import psutil
 
 import sysutil as su
+import watched
 
 PORT = 9090          # where Kodi listens, for programs on this PC only. On by default
 START_UP = 45        # seconds to wait for Kodi to start
@@ -66,10 +67,10 @@ def where():
 
 
 def stamp():
-    """Changes when Kodi wrote something down. None: no Kodi."""
+    """Changes when Kodi wrote something down, or our own TV did. None: no Kodi."""
     at = where()
     try:
-        return at and (at[2], os.stat(at[2]).st_mtime_ns)
+        return at and (at[2], os.stat(at[2]).st_mtime_ns, watched.stamp())
     except OSError:
         return None
 
@@ -110,9 +111,12 @@ def number(e):
     return f"S{e['season']} E{e['episode']}" if e["season"] else f"Special {e['episode']}"
 
 
-def _title(r, kind):
-    return {"kind": kind, "id": r["id"], "title": r["title"] or "", "file": r["file"] or "", "plays": r["playCount"] or 0, "last": r["lastPlayed"] or "",
+def _title(r, kind, mine):
+    """mine: watched.known(), or nothing for what Kodi itself knows."""
+    t = {"kind": kind, "id": r["id"], "title": r["title"] or "", "file": r["file"] or "", "plays": r["playCount"] or 0, "last": r["lastPlayed"] or "",
             "about": " ".join((r["plot"] or "").split()), "at": r["at"] or 0, "of": r["of_"] or 0, "added": r["dateAdded"] or "", "long": r["real"] or _seconds(r["told"]) or r["of_"] or 0}
+    watched.onto(t, mine)
+    return t
 
 
 def _seconds(text):
@@ -139,11 +143,11 @@ def _if_there(c, view, **columns):
     return ", ".join(f"{col if col in have else 'NULL'} AS {name}" for name, col in columns.items())
 
 
-def _movies(c):
+def _movies(c, mine=()):
     out = []
     more = _if_there(c, "movie_view", rated="c12", studio="c18", fans="rating")
     for r in c.execute(f"SELECT idMovie AS id, c00 AS title, c01 AS plot, premiered, uniqueid_value AS uid, uniqueid_type AS kind, c14 AS genre, c11 AS told, {more}, {FACTS} FROM movie_view v"):
-        t = _title(r, "movie")
+        t = _title(r, "movie", mine or {})
         t["rated"], t["networks"], t["fans"] = r["rated"] or "", _networks(r["studio"]), r["fans"] or 0  # (its studios)
         t["year"], t["extra"] = (r["premiered"] or "")[:4], bool(EXTRA.search(t["file"]))
         t["genres"] = _genres(r["genre"])
@@ -175,10 +179,10 @@ def up_next(episodes):
     return after[0] if after else None
 
 
-def _shows(c):
+def _shows(c, mine=()):
     episodes = {}
     for r in c.execute(f"SELECT idEpisode AS id, idShow, c00 AS title, c01 AS plot, CAST(c12 AS INTEGER) AS season, CAST(c13 AS INTEGER) AS episode, c09 AS told, {FACTS} FROM episode_view v"):
-        e = _title(r, "episode")
+        e = _title(r, "episode", mine or {})
         e.update(show=r["idShow"], season=r["season"] or 0, episode=r["episode"] or 0)
         episodes.setdefault(r["idShow"], []).append(e)
     out = []
@@ -236,7 +240,8 @@ def read():
         return None
     data, _start, db = at
     with closing(_open(db)) as c:
-        movies, shows, posters, logos = _movies(c), _shows(c), _posters(c, data), _posters(c, data, ("clearlogo",))
+        mine = watched.known()
+        movies, shows, posters, logos = _movies(c, mine), _shows(c, mine), _posters(c, data), _posters(c, data, ("clearlogo",))
     longer = lengths()
     for t in movies + [e for s in shows for e in s["episodes"]] if longer else ():
         t["long"] = longer.get(t["file"], t["long"])
@@ -275,7 +280,7 @@ def folders():
 
 
 def everything():
-    """(movies, shows) with nothing left out: also what you have twice."""
+    """(movies, shows) with nothing left out: also what you have twice. And the way Kodi has it, without our own places."""
     at = where()
     if at is None:
         return [], []
@@ -457,8 +462,10 @@ def play(t, over=False, full=True):
     started for it, or None if it was open already."""
     there(t)
     ours = wake(full)
+    here = t.get("here") and far(t)  # you were last in it on the TV, so Kodi doesn't know. (As a share it wants a number with a point)
     try:
-        ask("Player.Open", 25, item={"movieid" if t["kind"] == "movie" else "episodeid": t["id"]}, options={"resume": not over})
+        ask("Player.Open", 25, item={"movieid" if t["kind"] == "movie" else "episodeid": t["id"]},
+            options={"resume": False if over or t.get("here") and not here else round(here * 100, 3) + 0.0001 if here else True})
     except OSError:
         raise Trouble(HOW_TO) from None
     return ours

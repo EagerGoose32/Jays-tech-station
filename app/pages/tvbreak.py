@@ -6,6 +6,7 @@ import breaking
 import privacy
 import sysutil as su
 import tubenews
+import tv
 import ui
 import weather
 from pages import tvweather
@@ -186,7 +187,7 @@ class Break:
         page, was = self.page, self.back
         self.back = None
         page.before = page.live.n
-        if was["now"] is None or was["n"] not in page.channels():
+        if was["now"] is None or was["n"] != tv.VIDEO and was["n"] not in page.channels():
             return page.tune(was["n"])  # (the weather, or a channel that's gone: then it's where that is now)
         page.tune(was["n"])
         page._hop_off()

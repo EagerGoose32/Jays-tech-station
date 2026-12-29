@@ -172,6 +172,135 @@ class Set(V.Home):
         p.today_changed([(6, "The Sopranos · S6 E19", time.time() + 3600)], {})
         self.assertTrue(p.words.startswith("TODAY ON 6 AT"))
 
+    # ------------------------------------------------------------ what you picked from a poster
+    def pick(self, x, show=None, **more):
+        """From a poster on Home."""
+        self.went = []
+        self.win.go = lambda pid: (self.went.append(pid), self.p.hidden())
+        self.p.put_on(x, show, came="home", **more)
+        self.plays()
+        return self.p.player
+
+    def test_a_movie_you_picked(self):
+        import watched
+        p, m = self.p, dict(self.lib["movies"][0], at=600.0, of=6000.0)
+        self.store["tv_last"] = p.n = 5
+        mpv = self.pick(m)
+        self.assertEqual((p.n, p.chan, self.win.full, mpv.files[-1]), (tv.VIDEO, 5, True, (m["file"], 597.0)))  # a few seconds back
+        self.assertIn("banner", p.until)
+        with mock.patch.object(tvset_tube(), "banner") as drawn:
+            p.compose()
+        self.assertEqual(drawn.call_args[0][1], "VIDEO")
+        p.compose()
+        mpv.at, mpv.long = 700.0, 6000.0
+        p._noted = -99
+        p._second()
+        self.assertEqual(watched.known()[m["file"]]["at"], 700)
+        p.remote("back")
+        self.assertTrue(p.words.startswith("PRESS") and p.words.endswith("TO STOP") and self.win.full)
+        mpv.at = 720.0
+        p.remote("back")
+        self.assertEqual((self.went, p.on, self.win.full, p.n, self.store["tv_last"], watched.known()[m["file"]]["at"]), (["home"], False, False, 5, 5, 720))
+
+    def test_from_your_movie_to_the_guide(self):
+        p, m = self.p, self.lib["movies"][0]
+        p.n = 5
+        mpv = self.pick(m, over=True)
+        mpv.at, mpv.long = 900.0, 6000.0
+        p.remote("north")
+        self.assertEqual(p.guide["rows"][p.guide["at"]][0], 5)  # the channel you were on last
+        self.assertEqual(p._playing_now()[:3], ("NOW PLAYING", "VIDEO", m["title"]))
+        p.compose()
+        p.remote("open")  # that channel, although it's the one it would go on with
+        self.plays()
+        self.assertEqual((p.n, p.before, p.guide), (5, tv.VIDEO, None))
+        self.assertIn("BACK TO YOUR MOVIE", p.words)
+        p.remote("north", held=True)  # the last channel is your movie, where you left it
+        self.plays()
+        self.assertEqual((p.n, mpv.files[-1]), (tv.VIDEO, (m["file"], 900.0)))
+        p.remote("up")
+        self.assertEqual(p.n, 5)
+        self.plays()
+        p.remote("back")  # (a channel is like it always was)
+        self.assertFalse(self.win.full)
+        self.assertEqual(self.went, [])
+
+    def test_an_episode_goes_on_with_the_next(self):
+        import watched
+        p, show = self.p, self.lib["shows"][0]
+        a, b, c = show["episodes"][:3]
+        mpv = self.pick(a, show)
+        mpv.at, mpv.long = 1297.0, 1300.0
+        p._second()
+        mpv.at = mpv.long = 0.0  # (mpv forgets)
+        p._heard("bad", p._playing)  # (a damaged end is an end too)
+        self.plays()
+        self.assertEqual((mpv.files[-1][0], p.tape.i, watched.known()[a["file"]]["at"]), (b["file"], 1, 1300))
+        p.remote("r1")
+        self.assertTrue(T.until(lambda: p.tape.i == 2))
+        self.plays()
+        self.assertEqual(mpv.files[-1][0], c["file"])
+
+    def test_the_end_of_a_movie(self):
+        p, m = self.p, self.lib["movies"][0]
+        mpv = self.pick(m)
+        mpv.at, mpv.long = 5990.0, 6000.0
+        p._second()
+        p._heard("over", p._playing)
+        self.assertTrue(T.until(lambda: self.went))
+        self.assertEqual((self.went, p.on), (["home"], False))
+        self.store["watch_back"] = False  # you'd rather stay
+        mpv = self.pick(m)
+        mpv.at, mpv.long = 5990.0, 6000.0
+        p._second()
+        p._heard("over", p._playing)
+        self.assertTrue(T.until(lambda: not p.on))
+        self.assertEqual(self.went, [])
+
+    def test_the_drive_goes_away_in_your_movie(self):
+        import watched
+        p, m = self.p, self.lib["movies"][0]
+        mpv = self.pick(m)
+        mpv.at, mpv.long = 1000.0, 6000.0
+        p._second()
+        p._note()
+        self.bad.add(m["id"])
+        p._heard("over", p._playing)  # mpv calls that the end
+        self.assertTrue(T.until(lambda: p.mode == "blue"))
+        self.assertEqual((self.went, watched.known()[m["file"]]["at"]), ([], 1000))
+        self.bad.clear()
+        p._again = 0
+        p._second()
+        self.plays()
+        self.assertEqual(mpv.files[-1], (m["file"], 1000.0))
+        p._heard("bad", p._playing)
+        self.assertTrue(T.until(lambda: p.mode == "blue"))
+        self.assertIn("Kodi", p.wrong)
+        p.compose()
+
+    def test_your_movie_without_any_channels(self):
+        p, m = self.p, self.lib["movies"][0]
+        with mock.patch.object(tv, "guide", return_value=[]):
+            self.pick(m)
+            p.remote("guide")
+            self.assertEqual((p.guide, p.words), (None, "NO CHANNELS"))
+            p.rechannel()
+            self.assertEqual((p.n, p.mode), (tv.VIDEO, "video"))
+
+    def test_a_channel_or_the_guide_from_a_poster(self):
+        p = self.p
+        p.put_channel(8)
+        self.plays()
+        self.assertEqual((p.n, self.win.full), (8, True))
+        p.switch_off(quick=True)
+        self.win.full = False
+        p.come_for_guide()
+        self.assertTrue(p.on and p.guide and not self.win.full)
+        p.remote("down")
+        p.remote("open")
+        self.plays()
+        self.assertEqual(p.n, 9)
+
     def test_on_and_off(self):
         p = self.p
         self.assertFalse(p.remote("up") or p.remote("back"))  # off: those are for getting around
