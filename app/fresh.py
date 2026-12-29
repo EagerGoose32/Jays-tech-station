@@ -22,6 +22,7 @@ import kodi
 import privacy
 import sysutil as su
 import tv
+import weather
 
 VIDEO = {"." + x for x in "mkv mp4 avi m4v mov mpg mpeg ts m2ts wmv flv webm ogm ogv divx vob ifo iso rmvb rm asf 3gp strm".split()}
 EVERY = 30             # seconds between two looks if a drive came, or if we can go on. (Costs nothing: it doesn't read the drive)
@@ -35,6 +36,7 @@ ROOM = 1.2 * 2**30     # so much memory has to be free for a Kodi you don't see
 FEW, SHARE = 10, 0.25  # more than this gone at once, and more than this part of the drive: we don't believe it
 CHANCES = 3            # so often Kodi gets to take a new video, or to finish. A sample or a trailer is never one it wants
 AGAIN = 10 * 60        # seconds before the next one
+SAME = 5               # seconds a video can be longer or shorter and still be as long as it was
 MOSTLY = 0.5           # more than this part of your library is new: it's a new library
 BIGGEST = 2 * 2**20    # a description isn't bigger than this
 TAGS = {"movie": "movie", "episodedetails": "episode", "tvshow": "show"}
@@ -134,6 +136,20 @@ def compare(was, now):
     return videos[0] - videos[1], videos[1] - videos[0], {f for f in now if not is_video(f) and now[f] != was.get(f)}
 
 
+def replaced(was, now):
+    """Videos with the same name that aren't the same file any more. By their size: a drive can give all of its files another date when the clock changes."""
+    return {f for f in now if is_video(f) and now[f][0] and was.get(f, [0])[0] not in (0, now[f][0])}
+
+
+def how_long(path):
+    """In seconds. 0 if nobody can tell."""
+    _rc, out, _err = su.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], timeout=30, errors="replace")
+    try:
+        return max(0.0, float(out.strip()))
+    except ValueError:
+        return 0.0
+
+
 def missing(path, top):
     """Is it really gone? Not if we can't tell, or if the whole drive is."""
     try:
@@ -205,7 +221,7 @@ def differs(t, words):
 
 
 # ------------------------------------------------------------------ what we say about it
-def news(new, shows, words=0, gone=0, kept=0):
+def news(new, shows, words=0, gone=0, kept=0, other=0):
     """'New in your library: Hill S1 E3 and Alien. 2 descriptions updated.' "" if there's nothing to say."""
     titles, by_show = {s["id"]: s["title"] for s in shows}, {}
     for t in new:
@@ -220,9 +236,25 @@ def news(new, shows, words=0, gone=0, kept=0):
         out.append(f"{words} description{'s' * (words > 1)} updated")
     if gone:
         out.append(f"{gone} deleted one{'s' * (gone > 1)} taken off")
+    if other:
+        out.append(f"{other} video{'s' * (other > 1)} replaced")
     if kept:
         out.append(f"{kept} files are gone at once, so they're still in Kodi's list to be safe. Kodi can clean that up itself: Settings → Media → Library")
     return ". ".join(out) + "." * bool(out)
+
+
+def puzzled(paths, tries):
+    """About the new videos Kodi did nothing with. tries: those that get another chance. "" if there are none."""
+    def some(which):
+        names = sorted(os.path.basename(p) for p in which)
+        return names[0] + f" and {len(names) - 1} more" * (len(names) > 1)
+    more, no = [p for p in paths if p in tries], [p for p in paths if p not in tries]
+    out = []
+    if more:
+        out.append(f"Kodi doesn't know yet what to do with {some(more)}. It tries again in {AGAIN // 60} minutes.")
+    if no:
+        out.append(f"Kodi couldn't tell what this is: {some(no)}. A name like Show S01E03 or Movie (1999) helps.")
+    return " ".join(out)
 
 
 def _place():
@@ -240,9 +272,11 @@ class Keeper:
         self.ears = Ears()
         self.over = self.asked = False
         self.at, self.wrong, self.doing = 0, "", False  # when it was up to date last, why it isn't now, and are we at it
+        self.found = ""                                 # what came out of the last look
         self._seen, self._tops, self._stamp = {}, [], None
         self._again_at = None                           # when Kodi gets another chance with what it didn't take
         self._fails = 0                                 # so often Kodi went away halfway
+        self._ours = self._port = None                  # the hidden Kodi and where it listens, while there is one
         self._blind, self._sour = {}, ""                # {folder: what isn't ours to read in it}, and what couldn't be read at all
         self._waits = self._online = False              # there's something to do, but not now. And does that need the internet
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -259,6 +293,10 @@ class Keeper:
         self.asked = True
         self.ears.poke()
 
+    def looking(self):
+        """Is it at it, or about to be?"""
+        return self.asked or self.doing
+
     def stop(self):
         """Tech Station closes. The hidden Kodi goes too."""
         self.over = True
@@ -271,11 +309,12 @@ class Keeper:
     def status(self):
         if not kodi.installed():
             return "Kodi isn't installed."
-        if self.doing:
+        if self.looking():
             return "Looking at your drive…"
         if self.wrong:
             return self.wrong
-        return "Up to date, " + time.strftime("%H:%M", time.localtime(self.at)) if self.at else "Off" if not self.on() else "Waiting for a drive with your movies and shows."
+        at = time.strftime("%-I:%M %p" if weather.fahrenheit() else "%H:%M", time.localtime(self.at))
+        return f"Up to date, {at}. {self.found or 'Nothing new.'}" if self.at else "Off" if not self.on() else "Waiting for a drive with your movies and shows."
 
     # -------------------------------------------------------- when
     def _run(self):
@@ -286,7 +325,8 @@ class Keeper:
             try:
                 if self.ears.wait(2 if moved_at else 0 if self.asked else EVERY if here is not None else 0):
                     moved_at = time.monotonic()
-                asked, self.asked = self.asked, False
+                asked = self.doing = self.asked  # (in this order, or it looks done for a moment)
+                self.asked = False
                 if not self.on() and not asked:
                     want, moved_at, here = False, None, {}
                     self._waits, self.wrong = False, ""
@@ -307,6 +347,8 @@ class Keeper:
                 print("library:", repr(e))
                 want, here = False, here or {}
                 self.wrong = "Something went wrong. It tries again when something changes."
+            finally:
+                self.doing = False
 
     def _drives(self):
         """{folder: which drive that is} of Kodi's folders that are there now. Another number: it was unplugged in the meantime."""
@@ -347,7 +389,7 @@ class Keeper:
             if self._fails < CHANCES and all(os.path.isdir(top) for top in tops):  # so it was Kodi
                 self._waits, self.wrong = True, "Kodi closed halfway. Trying again in a moment."
                 return False
-            self._waits, self.wrong, self._fails = False, "The drive went away, or Kodi did. It tries again when something changes, or press Look now.", 0
+            self._waits, self.wrong, self._fails = False, "The drive went away, or Kodi did. It tries again when something changes, or when you ask.", 0
             return True
         finally:
             self.doing = False
@@ -422,7 +464,7 @@ class Keeper:
     # -------------------------------------------------------- the work
     def _update(self, tops):
         (seen, tries), drives, now = self._load(), self._drives(), self._still(tops)
-        first, new, gone, notes, pairs = set(), {}, {}, [], {}
+        first, new, gone, notes, pairs, others = set(), {}, {}, [], {}, {}
         for top, some in now.items():
             was = seen.get(top)
             if was is None:
@@ -435,6 +477,7 @@ class Keeper:
             new.update({os.path.join(top, f): top for f in a})
             gone.update({os.path.join(top, f): top for f in b})
             pairs.update({os.path.join(top, f): was[f] for f in b})
+            others.update({os.path.join(top, f): (top, was[f]) for f in replaced(was or {}, some)})
             notes += [(top, f) for f in sorted(c)]
             seen[top] = some
         tries = {path: n for path, n in tries.items() if path in new or not any(path.startswith(top + "/") for top in now)}  # (not of what's gone)
@@ -442,7 +485,7 @@ class Keeper:
         scan = bool(first or new or gone)
         if first:  # what Kodi says already is fine. Only what it has nothing about
             notes = [(top, f) for top, f in notes if top not in first or any(not t["about"] for t in about_whom(os.path.join(top, f), *before))]
-        said, ids, fresh = "", {}, []
+        said, ids, fresh, told, odd, after = "", {}, [], (0, 0, 0), "", before
         if scan or self._to_tell(notes, before, seen):
             self._online = bool(first or new)
             with self._kodi(self._online):
@@ -460,17 +503,47 @@ class Keeper:
                 known = {t["file"] for t in self._all(after)}
                 again = self._not_taken(new, known, first, seen, tries)
                 self._again_at = time.monotonic() + AGAIN if again else None
+                odd = puzzled([path for path, top in new.items() if path not in known and top not in first], tries)
                 taken, kept = self._settle(gone, after, seen, ids, pairs, known, again)
                 words = self._describe(notes, after, first, seen)
             had = {(t["kind"], t["id"]) for t in self._all(before)}
             fresh = [t for t in self._all(after) if (t["kind"], t["id"]) not in ids.values() and
                      ((t["kind"], t["id"]) not in had or t["file"] in new and new[t["file"]] not in first)]  # (or Kodi was quicker than we were)
-            said = news(fresh, after[1], words, taken, kept)
+            told = words, taken, kept
+        same, other = self._lengths(others, gone, after, seen)
+        said = news(fresh, after[1], *told, other)
+        self.found = " ".join(x for x in (news(fresh, after[1], *told, other + same), odd) if x)
         self._save(seen, tries)
         if scan or said:
             if ids:
                 tv.swap(ids)
             self.tell(said, ids, *self._on_tv({(t["kind"], t["id"]) for t in fresh}))
+
+    def _lengths(self, others, gone, lib, seen):
+        """You replaced a video with another copy, under the same name. What Kodi says about it still goes, but it can be longer or shorter now, and the TV goes
+        by that. (Kodi has no way to be told: it keeps what it measured until it plays it.) others: {path: (its folder, what it was)}. Returns how many are
+        as long as they were, and how many aren't."""
+        was, titles, same, other = kodi.lengths(), {t["file"]: t for t in self._all(lib)}, 0, 0
+        now = {path: secs for path, secs in was.items() if path not in gone}
+        for path, (top, old) in others.items():
+            if self.over:
+                raise Drop
+            t = titles.get(path)
+            if t is None:
+                continue
+            secs = how_long(path)
+            if not secs:
+                if not os.path.exists(path):  # the drive went away. Next time again
+                    seen[top][os.path.relpath(path, top)] = old
+                continue
+            if abs(secs - (was.get(path) or t["long"])) > SAME:
+                other += 1
+            else:
+                same += 1
+            now[path] = round(secs, 1)
+        if now != was:
+            kodi.keep_lengths(now)
+        return same, other
 
     @staticmethod
     def _on_tv(new):
@@ -505,7 +578,7 @@ class Keeper:
                 return
             self._room()
             time.sleep(n / 2)
-        raise kodi.Trouble("Kodi stumbles when it looks for new videos. It tries again when something changes, or press Look now.")
+        raise kodi.Trouble("Kodi stumbles when it looks for new videos. It tries again when something changes, or when you ask.")
 
     @staticmethod
     def _nudge(folders):
@@ -533,7 +606,14 @@ class Keeper:
         return out
 
     def _scanning(self):
-        return self._ask("XBMC.GetInfoBooleans", booleans=["Library.IsScanningVideo"]).get("Library.IsScanningVideo")
+        end = time.monotonic() + kodi.START_UP
+        while time.monotonic() < end:  # (right after it started, or after an update of Kodi, it can answer with nothing at all for a while)
+            self._room()
+            some = self._ask("XBMC.GetInfoBooleans", booleans=["Library.IsScanningVideo"])
+            if some:
+                return some.get("Library.IsScanningVideo")
+            time.sleep(0.3)
+        raise kodi.Trouble("Kodi doesn't say if it's ready. It tries again when something changes, or when you ask.")
 
     def _scan_once(self):
         if self._scanning():  # asking for a scan stops the one that's going

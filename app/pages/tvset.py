@@ -64,6 +64,7 @@ GLOW = (0.15, 0.15, 0.17)      # and for who doesn't want things to move: always
 REST_BEAT = 0.5                # seconds without a new picture, and we stop looking for one
 LAST_MINUTE = 60
 KEPT = 300                   # so many files can have a sound track you picked yourself
+SCAN = 400     # milliseconds between two looks at how looking at your drive is going
 WARN = "STILL WATCHING? PRESS ANY BUTTON"
 NONE_ON = "All channels are off. Switch some on in Setup."
 JUMP = 10                    # seconds, for a short press on rewind or fast forward
@@ -114,6 +115,7 @@ class TvPage(ui.Page):
         self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_subtitles", True))
         self.sleep, self.sleep_at, self.pressed, self._again = 0, 0, 0, 0
         self.until, self.words = {}, ""   # {what's written on the screen: until when}
+        self._scan = 0                    # the timer that follows how looking at your drive is going
         self.guide = None                 # {"at": row, "t": when in it, "start": time, "rows": [...]} while it's open
         self.menu = None                  # tvmenu.Menu while that's open
         self._spots = []                  # what the mouse can press on the screen: [((x, y, w, h), what)]
@@ -256,6 +258,31 @@ class TvPage(ui.Page):
                 n, name, at = placed[0]
                 said = f"TODAY ON {n} AT {tube.clock(at, weather.fahrenheit())}: {name.split(' · ')[0].upper()}"
                 self.say(said if len(said) < 39 else said[:37].rstrip() + "…")
+
+    def scanning(self):
+        """(is it looking at your drive?, how that's going)"""
+        k = getattr(self.app, "keeper", None)
+        return (k.looking(), k.status()) if k else (False, "Tech Station just started. Give it a few seconds.")
+
+    def scan(self, then=None, ask=True):
+        """Look for changes on your drive now. then(is it still at it?): every time there may be something else to say about that. ask: or only follow the
+        look it's at already."""
+        k = getattr(self.app, "keeper", None)
+        if k and ask:
+            k.look()
+        if self._scan:
+            GLib.source_remove(self._scan)
+
+        def again():
+            at_it, said = self.scanning()
+            if not at_it:
+                self._scan = 0
+                ui.announce(self.area, said)
+            self._redraw()
+            if then:
+                then(at_it)
+            return at_it
+        self._scan = GLib.timeout_add(SCAN, again)
 
     def want_today(self, key, on):
         """key: "tv_holidays" or "tv_news"."""

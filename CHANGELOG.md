@@ -2,6 +2,12 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.85.0
+- **Look for changes, from the TV.** Under Channels in the TV's own menu and in TV setup. It looks at your drive right away for videos that are new, renamed, deleted or replaced, and descriptions you changed. It says what it found, or why it can't right now: Kodi is playing something, say, or your Privacy page keeps it offline. It still notices by itself too. In TV setup, new shows are in the lists as soon as it's done
+- **A better copy under the same name** gets noticed now. If it's longer or shorter than the old one, the TV goes by that when it plans the next day
+- It says so when Kodi doesn't know what to do with a new video, with its name, so you know which one to rename
+- Fixed: right after it started, or after an update of its own, Kodi can take a while before it answers. Tech Station gave up then, with "Something went wrong". Now it waits
+
 ## 3.84.0
 - **New titles, mixed in.** What you add to your drive gets on TV the same day, right after what's up next. Would you rather run into it? Switch on **Mix in new titles**, under Channels in the TV's own menu or in TV setup, and it gets on at any time today, in between everything else. Something for kids goes in the part of the day for kids, if your channel has one, and episodes of one show stay in order. It's off until you switch it on, and it counts for what you add after that
 
