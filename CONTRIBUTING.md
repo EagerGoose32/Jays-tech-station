@@ -45,6 +45,7 @@ python3 app/techstation.py
 | `app/gamepad.py`, `app/padnav.py` | Game controllers: reading them, and moving the ring. Normal GTK buttons, switches, sliders and lists work by themselves; something you draw yourself needs to be focusable |
 | `app/pages/padfix.py` | A DualShock 4 that's only half paired: the notice and the repair (`half_paired()` and `pair_again()` in `app/btdev.py`) |
 | `app/pages/devicebox.py`, `app/headphones/quick.py` | What's connected, at the top of Home, and the headphones' noise control there |
+| `app/headphones/multi.py`, `app/pages/multibox.py` | Headphones that are on two devices at once: connecting, disconnecting and swapping the others (Home and the Headphones page both use it), and the line for it on Home |
 | `app/icons/` | Home's drawings, from [Lucide](https://lucide.dev). To add one, copy its SVG in as it is; `ui.Icon` colors it |
 | `app/layout.py` | What Home and the page list show: categories, page order, and which pages share a spot as tabs (`TABS`) |
 | `app/*.py` | Logic that pages share (drives, Wi-Fi, hotspot, wardriving, adb…) |

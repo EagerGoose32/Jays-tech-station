@@ -2,6 +2,13 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.88.0
+- **Pick what your headphones are on, from Home.** Headphones that can be on two devices at once have a line of their own now: **Dual connection**, with every device they know. A tick means connected. Press one to connect it, or to let it go. Both places taken? It offers to swap, so your phone makes room for your tablet, say. This PC always stays
+- If the one you swap to doesn't answer, the old one is connected again, on the Headphones page too
+- It asks before it disconnects something, until it knows that your headphones don't forget the device when you do that
+- **Try again** next to the headphones did nothing if a change failed while Tech Station was still talking to them. Now it tries that change again
+- For Sennheiser ACCENTUM and MOMENTUM so far, like noise control
+
 ## 3.87.0
 - **The Mob, on channel 7.** Your Mafia shows and movies together, all day: an episode here, a movie there. It finds them by itself, by what Kodi says they're about, and it knows the famous ones by name. It's there if you have a show like that and at least one more, or six movies
 - Did it miss one, or is there one that doesn't belong? **TV setup → Channels → Your lineup → Change…** next to it, and tick what you want. Rather not have it? Switch it off there. They stay on Drama, Movies and Late Night as well

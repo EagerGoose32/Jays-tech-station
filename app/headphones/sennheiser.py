@@ -187,6 +187,15 @@ class Sennheiser(HeadphoneDriver):
             self._ask(q, wait=1.5)
         return self.state()
 
+    def who(self):
+        try:
+            self._order(SUBSCRIBE, 8)  # paired devices
+        except Refused:
+            pass
+        self._ask(0x1201)  # (what "disconnect" does depends on the firmware)
+        self._read_devices()
+        return self.state()
+
     def _read_eq(self):
         n = self.raw.get("eq_n")
         if not n:

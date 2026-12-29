@@ -9,6 +9,8 @@ from headphones.base import Trouble
 from headphones.link import Line
 
 LET_GO = 20  # seconds after the last thing you did
+DEVICES = "devices"  # change(DEVICES, job): connect or disconnect one of the others. job(drv) gives you the new state
+LISTED = DEVICES, "devices_max", "firmware"  # what who() is for: the first look doesn't ask for these
 
 
 class Quick:
@@ -17,6 +19,7 @@ class Quick:
         self.path, self.cls, self.pc_name = None, None, ""
         self.line = self.link = self.drv = self.busy = None
         self.opening, self.round, self._timer = False, 0, 0
+        self._who = False    # do we still have to ask which devices they know?
         self.state, self.want, self.trouble = {}, {}, ""
         self._missed = {}    # what you wanted when it didn't work
         self._asked = False  # did you click something, or are we only having a look?
@@ -58,8 +61,8 @@ class Quick:
             self.opening = False
             if isinstance(r, Exception):
                 return self._failed(r)
-            self.link, self.drv, self.state = r
-            self._missed = {}
+            self.link, self.drv, s = r
+            self.state, self._who, self._missed = self._keep(s), True, {}
             self.show()
             self._pump()
             self.link.watch(lambda: GLib.idle_add(self._lost, me))
@@ -68,8 +71,12 @@ class Quick:
 
     def again(self):
         """Try again, also with what you clicked."""
-        self.want = {**self._missed, **self.want}
+        self.want, self._missed = {**self._missed, **self.want}, {}
         self.open()
+        if self.drv and self.want:  # we never left: it was the change itself that didn't work
+            self.trouble = ""
+            self._pump()
+            self.show()
 
     def _failed(self, e):
         self._missed = dict(self.want)
@@ -111,14 +118,19 @@ class Quick:
             self.show()
         return False
 
+    def _keep(self, s):
+        """Until they've said which devices they know, go by what they said last time."""
+        return s if DEVICES in s else {**{k: self.state[k] for k in LISTED if k in self.state}, **s}
+
     def _news(self, me, s):
         if me == self.round and self.drv:
-            self.state = s
+            self.state = self._keep(s)
             self.show()
         return False
 
     def change(self, key, value):
         self.want[key] = value
+        self._missed.pop(key, None)
         if self.drv:
             self._stay()
             self._pump()
@@ -127,8 +139,10 @@ class Quick:
 
     def _pump(self):
         """One change at a time. If you move a slider again meanwhile, only its last value is sent."""
-        if self.busy or not self.want or not self.drv:
+        if self.busy or not self.drv:
             return
+        if not self.want:
+            return self._ask_who()
         key = next(iter(self.want))
         value, drv, me = self.want.pop(key), self.drv, self.round
         self.busy = key
@@ -139,9 +153,29 @@ class Quick:
             self.busy = None
             if isinstance(r, Exception):
                 self.trouble = str(r) if isinstance(r, Trouble) else f"That didn't work: {r}"
-                self.state = getattr(drv, "state", lambda: self.state)()
+                self.state = self._keep(getattr(drv, "state", lambda: self.state)())
+                self._missed = {key: value}
             else:
-                self.trouble, self.state = "", r
+                self.trouble, self.state, self._missed = "", self._keep(r), {}
             self.show()
             self._pump()
-        su.background(lambda: drv.set(key, value), done)
+        su.background(lambda: value(drv) if key == DEVICES else drv.set(key, value), done)
+
+    def _ask_who(self):
+        """Which devices they know. Once each time we get in, and after everything you clicked."""
+        if not self._who:
+            return
+        self._who, drv, me = False, self.drv, self.round
+        self.busy = "who"
+
+        def done(r):
+            if me != self.round:
+                return
+            self.busy = None
+            if isinstance(r, Exception):  # nobody asked, so there's no need to say so
+                print("headphones:", r)
+            elif r:
+                self.state = self._keep(r)
+                self.show()
+            self._pump()
+        su.background(drv.who, done)

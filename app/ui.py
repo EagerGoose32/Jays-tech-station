@@ -208,6 +208,7 @@ button.keep-on { background: #c9252d; border: none; border-radius: 14px; padding
 button.keep-on .icon { color: #ffffff; }
 button.keep-on:hover { background: #dd333b; }
 button.chip:checked { background: #4a2529; border-color: #e5484d; }
+button.chip.here:disabled, button.chip.here:disabled label { background: #3a1d20; border-color: transparent; color: #ece4e1; }
 button.quiet:disabled .icon { color: #57494d; }
 .asked { background: #3a1d20; border-radius: 16px; padding: 9px 15px; }
 .code { background: #110c0e; border-radius: 12px; padding: 10px 12px; }

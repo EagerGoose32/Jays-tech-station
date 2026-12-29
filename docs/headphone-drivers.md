@@ -40,6 +40,7 @@ cp docs/examples/headphone_driver_template.py ~/.config/jays-tech-station/headph
 | `set(key, value)` | Change one thing, **read it back**, return the new state. `raise Trouble("why")` in plain English if it didn't take. |
 | `eq_bands`, `eq_presets` | Names for the sliders, and ready-made sounds. |
 | `connect_device`, `disconnect_device` *(optional)* | Multipoint. See [`base.py`](../app/headphones/base.py). |
+| `who` *(optional)* | The devices they know, for the line on Home. Only if your `glance` leaves them out. |
 | `firmware_help`, `firmware_links` | How people update them. Tech Station doesn't install headphone firmware: a failed one can kill them. |
 
 If the headphones report changes by themselves (you tapped the ear cup), call `self.changed(new_state)` and the page follows along.

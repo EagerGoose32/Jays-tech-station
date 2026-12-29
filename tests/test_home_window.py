@@ -934,6 +934,73 @@ class Home(Settings):
         self.assertIsNone(d.quick.drv)
         self.assertIsNot(card, None)
 
+    def test_which_devices_the_headphones_are_on(self):
+        from pages import multibox
+        d, asked = self.home.devices, []
+        m, say = d.multi, {"yes": True}
+        for name in ("sure", "sure_swap"):
+            self.addCleanup(setattr, multibox, name, getattr(multibox, name))
+            setattr(multibox, name, lambda *a, name=name: asked.append((name, a[1]["name"])) or say["yes"])
+        look = lambda: [(b.get_label(), b.get_active(), b.get_sensitive()) for b in m.chips]  # noqa: E731
+        self.assertTrue(until(lambda: m.widget.get_visible()))
+        self.assertEqual(look(), [("✓ This PC", True, False), ("✓ My phone", True, True), ("Tablet", False, True)])
+        self.assertIn("2 of 2", m.title.get_text())
+        chips, fake = list(m.chips), PretendLine.fakes[0]
+        # full: it swaps, but only if you say so
+        say["yes"] = False
+        m.chips[2].clicked()
+        self.assertEqual((asked, look()[2]), ([("sure_swap", "My phone")], ("Tablet", False, True)))
+        self.assertFalse([c for c, _p in fake.told if c in (0x1402, 0x1403)])
+        say["yes"] = True
+        m.chips[2].clicked()
+        self.assertFalse(any(b.get_sensitive() for b in m.chips))  # one thing at a time
+        self.assertTrue(until(lambda: look()[1:] == [("My phone", False, True), ("✓ Tablet", True, True)]))
+        self.assertTrue(until(lambda: "Tablet connected instead of My phone." in self.said))
+        # letting go, and there's room again
+        m.chips[2].clicked()
+        self.assertTrue(until(lambda: "1 of 2" in m.title.get_text() and m.chips[1].get_sensitive()))
+        m.chips[1].clicked()
+        self.assertTrue(until(lambda: look()[1] == ("✓ My phone", True, True)))
+        self.assertEqual(asked[-1], ("sure", "Tablet"))
+        self.assertEqual(m.chips, chips)  # the same buttons all along, so the controller's ring stays
+
+    def test_a_device_that_doesnt_answer_can_be_tried_again(self):
+        d = self.home.devices
+        self.assertTrue(until(lambda: d.multi.widget.get_visible()))
+        answers = [quick.Trouble("Tablet didn't answer."), None]
+
+        def job(drv):
+            a = answers.pop(0)
+            if a:
+                raise a
+            return drv.state()
+        d.quick.change(quick.DEVICES, job)
+        self.assertTrue(until(lambda: d.trouble.get_visible() and d.again.get_visible()))
+        d.again.clicked()
+        self.assertTrue(until(lambda: not answers and not d.trouble.get_visible()))
+
+    def test_changing_the_noise_later_keeps_the_devices(self):
+        d = self.home.devices
+        self.assertTrue(until(lambda: d.multi.widget.get_visible() and not d.quick.busy))
+        d.quick.close()  # it let go
+        d.rows["noise"].btns["off"].clicked()
+        seen = []
+        self.assertTrue(until(lambda: seen.append(d.multi.widget.get_visible()) or d.quick.state["noise"] == "off"))
+        self.assertTrue(all(seen))
+
+    def test_nothing_to_choose_no_row(self):
+        d = self.home.devices
+        self.assertTrue(until(lambda: d.multi.widget.get_visible()))
+        PretendLine.fakes[0].known = {0: ["the-pc", 1]}
+        d.quick._who = True
+        d.quick._pump()
+        self.assertTrue(until(lambda: not d.multi.widget.get_visible()))
+
+    def test_whats_connected_always_gets_a_button(self):
+        from pages import multibox
+        devs = [{"place": i, "name": f"D{i}", "on": i in (0, 9), "here": i == 0} for i in range(10)]
+        self.assertEqual([x["place"] for x in multibox.pick(devs)], [0, 1, 2, 3, 4, 9])
+
     def test_an_old_complaint_goes_away_when_it_works_after_all(self):
         def no(_p):
             raise GLib.Error("GDBus.Error:org.bluez.Error.Failed: br-connection-page-timeout")

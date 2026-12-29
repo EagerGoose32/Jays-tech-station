@@ -1,5 +1,5 @@
-"""What's connected right now, at the top of Home: battery, noise control for headphones that have a driver, connecting the
-rest, and headphones on a USB cable. Only lists what's paired or plugged in: it never searches for anything by itself."""
+"""What's connected right now, at the top of Home: battery, noise control for headphones that have a driver and which devices
+they're on (multibox.py), connecting the rest, and headphones on a USB cable. Only lists what's paired or plugged in: it never searches for anything by itself."""
 import math
 import time
 
@@ -13,6 +13,7 @@ import usbaudio as ua
 import volume
 from headphones.quick import Quick
 from pages.headphones import Row
+from pages.multibox import MultiBox
 from pages.padfix import WHAT, PadFix
 
 OFFERS = 3        # "Connect …" buttons, at most
@@ -161,6 +162,7 @@ class DeviceBox:
         self.broken = ui.hideable(ui.hbox(ui.label(WHAT, "warnc", wrap=True), self.fix, gap=12))
         self.tiles = ui.hideable(ui.Tiles())
         self.noise = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.multi = MultiBox(app, self.quick, lambda: self.moved())
         self.widget = ui.hideable(ui.vbox(head, self.broken, self.note, self.tiles, gap=8))
 
     # ------------------------------------------------------------ staying up to date
@@ -311,8 +313,9 @@ class DeviceBox:
         want = [(p, p == wide) for p in paths]
         if sorted(want) == sorted((p, c.wide) for p, c in self.cards.items()):
             return
-        if self.noise.get_parent():
-            self.noise.get_parent().remove(self.noise)
+        for w in (self.noise, self.multi.widget):
+            if w.get_parent():
+                w.get_parent().remove(w)
         self.tiles.clear()
         self.cards = {}
         for p, big in sorted(want, key=lambda w: not w[1]):  # the headphones first
@@ -390,8 +393,9 @@ class DeviceBox:
     def _put_noise(self):
         """The noise buttons go beside the headphones' name if there's room, or else below it."""
         card = self.cards.get(self.wide[0]) if self.wide else None
-        if self.noise.get_parent():
-            self.noise.get_parent().remove(self.noise)
+        for w in (self.noise, self.multi.widget):
+            if w.get_parent():
+                w.get_parent().remove(w)
         if card is None:
             return
         self.noise.set_valign(Gtk.Align.CENTER)
@@ -399,6 +403,7 @@ class DeviceBox:
             card.top.pack_start(self.noise, False, False, 0)
         else:
             card.pack_start(self.noise, False, False, 0)
+        card.pack_start(self.multi.widget, False, False, 0)  # always a line of its own
 
     # ------------------------------------------------------------ connecting
     def _say(self, text):
@@ -491,6 +496,7 @@ class DeviceBox:
         self.trouble.set_text(q.trouble)
         self.trouble.set_visible(bool(q.trouble))
         self.again.set_visible(bool(q.trouble) and not q.opening)
+        self.multi.show()
 
 
 def put(label, text):
