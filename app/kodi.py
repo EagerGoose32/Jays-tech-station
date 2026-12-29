@@ -211,6 +211,24 @@ def _posters(c, data, kinds=("thumb", "poster")):
     return out
 
 
+def _lengths():
+    return os.path.join(su.HOME, ".cache/jays-tech-station/lengths.json")
+
+
+def lengths():
+    """{file: seconds}, of the videos you replaced with another one of the same name (fresh.py). Kodi only finds out when it plays them."""
+    try:
+        with open(_lengths(), encoding="utf-8") as f:
+            return {str(k): float(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def keep_lengths(some):
+    os.makedirs(os.path.dirname(_lengths()), exist_ok=True)
+    su.write_private(_lengths(), json.dumps(some))
+
+
 def read():
     """{keep, shows, movies, extras}: lists of titles. None if there's no Kodi here, or nothing in it."""
     at = where()
@@ -219,6 +237,9 @@ def read():
     data, _start, db = at
     with closing(_open(db)) as c:
         movies, shows, posters, logos = _movies(c), _shows(c), _posters(c, data), _posters(c, data, ("clearlogo",))
+    longer = lengths()
+    for t in movies + [e for s in shows for e in s["episodes"]] if longer else ():
+        t["long"] = longer.get(t["file"], t["long"])
     for t in movies + shows:
         t["poster"], t["logo"] = posters.get((t["kind"], t["id"]), ""), logos.get((t["kind"], t["id"]), "")
     extras, movies = [m for m in movies if m["extra"]], once(m for m in movies if not m["extra"])

@@ -75,6 +75,18 @@ class Drive(Base):
         now = {"a.mkv": [9, 9], "d.mkv": [1, 1], "a.nfo": [1, 2], "b.nfo": [1, 1], "d.nfo": [1, 1]}
         self.assertEqual(fresh.compare(was, now), ({"d.mkv"}, {"b.mkv"}, {"a.nfo", "d.nfo"}))
 
+    def test_replaced(self):
+        was = {"a.mkv": [10, 1], "b.mkv": [10, 1], "c.mkv": [0, 0], "d.mkv": [10, 1], "a.nfo": [1, 1], "f.mkv": [10, 1]}
+        now = {"a.mkv": [20, 1], "b.mkv": [10, 9], "c.mkv": [10, 1], "d.mkv": [0, 0], "a.nfo": [2, 1], "e.mkv": [10, 1]}
+        self.assertEqual(fresh.replaced(was, now), {"a.mkv"})  # not by its date, and not a link to a drive that comes and goes
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_how_long(self):
+        f = self.top + "/-odd, name.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=32x32:d=7", f], check=True)
+        self.assertEqual(round(fresh.how_long(f)), 7)
+        self.assertEqual((fresh.how_long(put(self.top + "/x.mkv")), fresh.how_long("/none.mkv")), (0, 0))
+
     def test_really_gone(self):
         d = self.top + "/tv"
         put(d + "/a.mkv")
@@ -136,6 +148,12 @@ class Words(Base):
         self.assertEqual(fresh.news([e(1, 4), {"kind": "movie", "title": "Alien"}], shows, 1), "New in your library: Hill S1 E4 and Alien. 1 description updated.")
         self.assertEqual(fresh.news([e(2, 1), e(2, 2)], shows, 0, 2), "New in your library: 2 episodes of Toon. 2 deleted ones taken off.")
         self.assertIn("A, B, C and 2 more", fresh.news([{"kind": "movie", "title": x} for x in "ABCDE"], shows))
+
+
+    def test_puzzled(self):
+        self.assertEqual(fresh.puzzled([], {}), "")
+        said = fresh.puzzled(["/a/b.mkv", "/a/a.mkv", "/a/c.mkv"], {"/a/c.mkv": 1})
+        self.assertIn("with c.mkv. It tries again in 10 minutes. Kodi couldn't tell what this is: a.mkv and 1 more. A name like Show S01E03", said)
 
 
 class Pretend(fresh.Keeper):
@@ -257,6 +275,50 @@ class Keeping(Base):
         self.assertEqual(self.k.told[-1][0], "New in your library: Hill S1 E4.")
         self.assertEqual((self.k._again_at, self.look()), (None, []))
 
+    def test_another_copy_with_the_same_name(self):
+        """Kodi isn't needed for it. The TV goes by the new length, and you only hear about it if that's another one."""
+        f = self.d + "/Alien.mkv"
+        long = lambda: next(m["long"] for m in kodi.read()["movies"])  # noqa: E731
+        self.assertEqual(long(), 6000)
+        put(f, "another one")
+        with mock.patch.object(fresh, "how_long", lambda _p: 7200.04):
+            self.assertEqual(self.look(), [])
+        self.assertEqual((self.k.told[0][0], self.k.found, long()), ("1 video replaced.", "1 video replaced.", 7200))
+        self.k.told.clear()
+        put(f, "with subtitles inside")
+        with mock.patch.object(fresh, "how_long", lambda _p: 7201):
+            self.look()
+        self.assertEqual((self.k.told, self.k.found, long()), ([], "1 video replaced.", 7201))
+        put(f, "and it's gone while we look at it")
+        with mock.patch.object(fresh, "how_long", lambda _p: os.path.exists(f) and os.rename(f, f + "~") or 0):
+            self.look()
+        os.rename(f + "~", f)
+        self.assertEqual(self.k.found, "")
+        with mock.patch.object(fresh, "how_long", lambda _p: 50):
+            self.look()
+        self.assertEqual((self.k.found, long()), ("1 video replaced.", 50))
+        self.assertEqual((self.look(), self.k.found), ([], ""))
+        os.remove(f)
+        self.look()
+        self.assertEqual(kodi.lengths(), {})
+
+    def test_what_it_says(self):
+        put(self.d + "/Hill/S1/zzz.mkv")
+        self.look()
+        self.assertIn("zzz.mkv. It tries again in 10 minutes", self.k.found)
+        for _ in range(fresh.CHANCES - 1):
+            self.look()
+        self.assertIn("couldn't tell what this is: zzz.mkv", self.k.found)
+        with mock.patch.object(kodi, "installed", lambda: ["kodi"]):
+            self.k.at = time.mktime((2026, 12, 29, 15, 42, 0, 0, 0, -1))
+            self.conf["weather_unit"] = "f"
+            self.assertTrue(self.k.status().startswith("Up to date, 3:42 PM. Kodi couldn't"), self.k.status())
+            self.look()
+            self.conf["weather_unit"] = "c"
+            self.assertEqual(self.k.status(), "Up to date, 15:42. Nothing new.")
+            self.k.look()
+            self.assertEqual((self.k.looking(), self.k.status()), (True, "Looking at your drive…"))
+
     def test_kodi_was_quicker(self):
         self.eps.append((20, "Hill", 1, 4, "Part 4", put(self.d + "/Hill/S1/4.mkv"), None, "", 0, 0))
         self.scan()
@@ -285,6 +347,14 @@ class Keeping(Base):
         k = fresh.Keeper(lambda *_a: None)
         with mock.patch.object(k, "_ask", lambda *_a, **_k: {"Library.IsScanningVideo": True}, create=True), self.assertRaisesRegex(fresh.Later, "itself"):
             k._scan_once()
+
+    def test_kodi_that_just_started(self):
+        """It answers, but with nothing."""
+        k, said = Pretend(self), [None, None, {"Library.IsScanningVideo": True}]
+        with mock.patch.object(fresh.time, "sleep"), mock.patch.object(k, "_ask", lambda *_a, **_k: said.pop(0), create=True):
+            self.assertTrue(k._scanning())
+        with mock.patch.object(kodi, "START_UP", 0.01), mock.patch.object(k, "_ask", lambda *_a, **_k: None, create=True), self.assertRaises(kodi.Trouble):
+            k._scanning()
 
     def test_kodi_that_keeps_closing(self):
         k = fresh.Keeper(lambda *_a: None)

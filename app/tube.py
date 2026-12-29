@@ -537,7 +537,8 @@ def menu(cr, title, about, rows, at, top, keys, w=W):
     font(cr, 19, SANS)
     write(cr, x + 16, y + 29, fit(cr, title, wide - 32), YELLOW, shadow=1)
     font(cr, 13, SANS)
-    for i, line in enumerate(_lines(cr, about, wide - 32)[:2]):
+    said = _lines(cr, about, wide - 32)
+    for i, line in enumerate(said[:1] + [fit(cr, " ".join(said[1:]), wide - 32)] * (len(said) > 1)):
         write(cr, x + 16, y + 49 + 17 * i, fit(cr, line, wide - 32), (0.75, 0.82, 1), shadow=0)
 
     def fold(cx, cy, open_, color):

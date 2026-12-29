@@ -87,6 +87,13 @@ class TvSetup:
         self._looks(area["picture"])
         self._sounds(area["sound"])
         self.sky, self.live, self.cuts, self.own_area, self.lists = area["weather"], area["livenews"], area["breaks"], area["own"], ui.vbox(gap=14)
+        self.scan = ui.button("Look now", self._scan)
+        self._put(area["channels"], "Look for changes on your drive", self.scan, "New, renamed, deleted or replaced videos, and descriptions you changed (.nfo). It notices by itself "
+                  "too, about half a minute after your drive goes quiet. New titles get looked up online, the way you set that up in Kodi and on the Privacy page.")
+        self.scanned = ui.label(page.scanning()[1], "dim", "small", wrap=True)
+        area["channels"].add(self.scanned)
+        if page.scanning()[0]:  # (by itself, just now)
+            page.scan(self._how_it_goes, ask=False)
         self.mix = ui.switch(tv.mixing(), lambda on: su.conf_set("tv_mix_new", on))
         self._put(area["channels"], "Mix in new titles", self.mix, "What you add to your drive gets on TV the same day. On: at any time today, in between everything else. Off: right "
                   "after what's up next. It counts for what you add from now on.")
@@ -621,6 +628,22 @@ class TvSetup:
         su.background(lambda: su.run(["xdg-open", livenews.ABC], timeout=8), lambda _r: None)
 
     # ------------------------------------------------------------ channels
+    def _scan(self):
+        """Look at the drive now."""
+        self.scanned.set_text("Looking at your drive…")
+        self.page.scan(self._how_it_goes)
+
+    def _how_it_goes(self, at_it):
+        """What's new is in the lists here too, once it's done."""
+        def came(r):
+            its = lambda lib: set(tv.titles(lib)) if lib else set()  # noqa: E731
+            if self.open and not isinstance(r, Exception) and its(r) != its(self.lib):
+                self._channels(r)
+        if self.open:
+            self.scanned.set_text(self.page.scanning()[1])
+            if not at_it:
+                su.background(kodi.read, came)
+
     def _channels(self, lib):
         self.lib = lib
         self.rows = {}

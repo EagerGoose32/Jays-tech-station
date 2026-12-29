@@ -22,7 +22,7 @@ GLOW = 5       # percent of the real light behind the screen, at a time
 INTO = {"subs": "Subtitles", "picture": "Picture", "sound": "Sound", "channels": "Channels", "set": "The set"}  # the lists that unfold
 DEEP = {"more": "More", "lineup": "Your lineup", "which": "Channels on or off"}  # and those inside one of them
 MAIN = {"picture": "look", "sound": "voices"}   # what ◀ ▶ change on a heading. (Subtitles: on or off)
-DOES = ("line", "over", "keys", "setup", "edit", "normal")  # these do something. The others have a value
+DOES = ("scan", "line", "over", "keys", "setup", "edit", "normal")  # these do something. The others have a value
 BAR = {"glow", *(k for k, *_x in tvlook.SLIDERS)}   # these you have to see
 FILE = "file"  # the language: whatever the file says
 FIRST = {"": "Best fit", "file": "Separate files", "inside": "Those inside"}  # which subtitles, if there are more
@@ -148,7 +148,7 @@ class Menu:
                 *[(f"break-{k}", what, tvbreak.SHORT[tvbreak.how(k)]) for k, what in (("weather", "Weather warnings"), ("news", "Big stories"))] * livenews.on(), *[("weather", "Weather channel", on(su.conf_get("tv_weather", True))),
                                                         ("rain", "Rain and snow alerts", tvrain.HOW[tvrain.how()])] * weather.on(),
                 ("holidays", "Holidays", on(su.conf_get("tv_holidays", True))), ("news", "What's in the news", on(su.conf_get("tv_news", False)))]
-        rows.append(("mix", "Mix in new titles", on(tv.mixing())))
+        rows += [("scan", "Look for changes", None), ("mix", "Mix in new titles", on(tv.mixing()))]
         if page.lib:
             rows += self._inside("lineup", lambda: [(f"at:{n}", name, f"Channel {seen}") for seen, n, name in self._know("lineup")])
             rows += self._inside("which", lambda: [(f"{kind}:{k}", name, on(n is not None)) for kind in ("own", "net", "show") for k, name, _what, n in self._know("which")[kind]])
@@ -284,6 +284,9 @@ class Menu:
             tvlook.back_to_normal(self.page.n)
             self.page.glow.forget()
             self.page.repaint()
+            return True
+        if which == "scan":
+            self.page.scan()
             return True
         if which == "over":
             self.page.start_over()
@@ -434,6 +437,8 @@ class Menu:
         page, which = self.page, self.rows[self.at][0]
         if time.monotonic() - self._full < 4:
             return "All the numbers are taken. Switch another one off first."
+        if which == "scan":
+            return self.page.scanning()[1]
         if which == "late":
             return f"Kept for {page.sink_name}." if page.sink_name else "Do the lips move too early, or too late?"
         if which == "whose" and tvlook.own(page.n):

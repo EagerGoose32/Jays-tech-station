@@ -942,6 +942,42 @@ class Set(V.Home):
         s.mix.set_active(False)
         self.assertFalse(tv.mixing())
 
+    def test_looking_for_changes(self):
+        """In the TV's own menu, which stays open and says how it goes, and in TV setup, which has what's new in its lists then."""
+        from pages import tvsetup
+        p = self.p
+        self.on()
+        def ask():
+            p.open_menu("channels")
+            p.menu.at = [r[0] for r in p.menu.rows].index("scan")
+            p.remote("open")
+            self.assertEqual((p.menu.where, p.menu.rows[p.menu.at][0]), ("channels", "scan"))
+            p.compose()
+            return p.menu._under("")
+        self.assertIn("just started", ask())             # (before there's anybody to ask)
+        k = types.SimpleNamespace(at_it=False, said="Up to date, 3:42 PM. Nothing new.", asked=0, looking=lambda: k.at_it, status=lambda: "Looking…" if k.at_it else k.said)
+        k.look = lambda: (setattr(k, "at_it", True), setattr(k, "asked", k.asked + 1))
+        p.app.keeper = k
+        with mock.patch.object(self.m, "SCAN", 20):
+            self.assertEqual((ask(), ask(), k.asked), ("Looking…", "Looking…", 2))
+            k.at_it = False
+            self.assertTrue(T.until(lambda: not p._scan))
+            self.assertEqual(p.menu._under(""), k.said)
+            k.at_it = True                               # by itself, just when you open it
+            s = tvsetup.TvSetup(None, p, "channels")
+            self.addCleanup(s.d.destroy)
+            self.assertEqual(s.scanned.get_text(), "Looking…")
+            k.at_it = False
+            self.assertTrue(T.until(lambda: s.scanned.get_text() == k.said))
+            s.scan.clicked()
+            self.assertEqual((k.asked, s.scanned.get_text()), (3, "Looking at your drive…"))
+            self.assertNotIn(("show", "newbie"), s.rows)
+            self.lib = V.library()
+            self.lib["shows"].append(V.show(6, "Newbie", "comedy", 9))
+            k.at_it, k.said = False, "Kodi is open"
+            self.assertTrue(T.until(lambda: ("show", "newbie") in s.rows))
+            self.assertEqual(s.scanned.get_text(), "Kodi is open")
+
     def test_its_buttons(self):
         """All of them, at the bottom, and grey if they do nothing there."""
         p = self.p
