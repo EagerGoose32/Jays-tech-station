@@ -1,5 +1,5 @@
-"""TV: a set from around 2003 with your own channels on it (tv.py). It plays in its own tube (mpvlib.py), so nothing here changes how far you
-are in a show in Kodi."""
+"""TV: a set from around 2003 with your own channels on it (tv.py), and it plays what you pick from the posters on Home and Media (tv.Tape, "VIDEO"). In its own
+tube (mpvlib.py). What a channel plays never changes how far you are in a show. What you picked yourself does (watched.py)."""
 import collections
 import queue
 import threading
@@ -20,6 +20,7 @@ import ui
 import weather
 import tvlook
 import volume
+import watched
 from pages import tvbreak, tvlight, tvlive, tvmenu, tvrain, tvsetup, tvweather
 from pages.watchbox import quiet_music
 
@@ -85,6 +86,8 @@ SURE = 3                     # seconds in which a second ○ switches it off
 OFFER = 30                   # seconds you can press ✕ to go to what you wanted to be reminded of
 LOOK = 10                    # seconds between two looks if there's something to remind you of
 SOON = 20                    # and so many before it starts
+NOTED = 20                   # seconds between two times we write down how far you are in your own movie
+BACK = 3                     # and so many you see again when you go on with it
 NAMED = 30                   # seconds between two looks at what the channel is called, while nothing else is on the screen
 BIG = 560                    # pixels: with a picture on the set higher than this, it's as sharp as on a full screen
 
@@ -112,6 +115,12 @@ class TvPage(ui.Page):
         self.mode = "snow"                # what the tube shows: "snow", "video", "live" (video too, but nothing of yours), "read" (headlines), "blue" or "weather"
         self.wrong = ""                   # and why, if it's blue
         self.n, self.before, self.now = su.conf_get("tv_last", 0), None, None  # now: (its row, which one)
+        self.chan = self.n                # the channel you were on last, for when it plays what you picked yourself (tv.VIDEO)
+        self.tape = None                  # tv.Tape: that
+        self._spot = (0.0, 0.0)           # how far in it was a second ago, and how long it is: mpv forgets at the end
+        self._noted = 0                   # when we wrote that down
+        self._filled = False              # we made it full screen for that, so we undo it too
+        self._ask_guide = False           # you came for the guide
         self.level, self.mute, self.cc = su.conf_get("tv_volume", 60), False, bool(su.conf_get("tv_subtitles", True))
         self.sleep, self.sleep_at, self.pressed, self._again = 0, 0, 0, 0
         self.until, self.words = {}, ""   # {what's written on the screen: until when}
@@ -322,15 +331,115 @@ class TvPage(ui.Page):
             self.glow.on()
         self._hiss(CLICK_ON if su.conf_get("tv_clicks", True) else NOISE)
         self._light_up()
-        self._waits = self._reading and not self.lib
+        self._waits = self._reading and not self.lib and self.n != tv.VIDEO
         if self._waits:  # you were faster than your library: static until it's there
             return self._snow()
         self._begin()
 
     def _begin(self):
         self._waits = False
-        if self._any():
+        if self.n == tv.VIDEO or self._any():
             self.tune(self.n)
+        if self._ask_guide:
+            self._ask_guide = False
+            self.open_guide()
+
+    # ------------------------------------------------------------ what you picked yourself
+    def put_on(self, x, show=None, over=False, came=""):
+        """A movie or episode from its poster (watchbox.py), from where you were in it, or (over) from its beginning. came: the page to go back to."""
+        self._note()
+        self.tape = tv.Tape(x, show, 0.0 if over or not kodi.far(x) else max(0.0, x["at"] - BACK), came)
+        if self.n != tv.VIDEO:
+            self.chan = self.n
+        self._fill()
+        self._hello = True
+        if self.on:
+            if self.n != tv.VIDEO:
+                self.before = self.n
+            return self.tune(tv.VIDEO)
+        self.n, self.before = tv.VIDEO, self.chan or None
+        self.switch_on()
+
+    def put_channel(self, n):
+        """That channel, from its poster."""
+        self._fill()
+        if self.on:
+            return self._to(n)
+        self.n = n
+        self.switch_on()
+
+    def come_for_guide(self):
+        """On, with the guide open."""
+        self._ask_guide = not self.on
+        if self.on:
+            self.open_guide()
+        else:
+            self.switch_on()
+
+    def _fill(self):
+        win = self.app.win
+        self._filled = bool(su.conf_get("watch_full", True)) and not self._full()
+        if self._filled:
+            win.toggle_full()
+
+    def _put_in(self):
+        """The tape goes in, at the place you were."""
+        self.shifted = True  # (so it says how far you are, and not what time it is in the guide)
+        if self.tape is None:
+            return self.tune(self.chan)
+        self._job(self.tape.now, self._found)
+
+    def _note(self, secs=None):
+        """Write down how far you are in it. secs: if you know better."""
+        if self.n != tv.VIDEO or not self.tape or not self.now or self.mode != "video" or self._fresh_one or not self.player:
+            return
+        at, long = (self._where(), self.player.long) if secs is None else secs
+        if long > 0 and (self._playing or secs is not None):
+            self.tape.at, self._noted = at, time.monotonic()
+            watched.keep(self.now[0][self.now[1]][2]["file"], at, long)
+
+    def _ended(self, what):
+        """What you picked is over, or it won't play."""
+        at, long = self._spot
+        done = at > 0 and (long - at < 5 or what == "over" and watched.over(at, long))  # (a file with a damaged end ends as "bad")
+        if done:
+            self._fails = 0
+            self._note((long, long))
+        elif at:
+            self.tape.at = at  # (it stopped halfway: the drive is gone, say. Then it goes on from there)
+        self._spot, tape, (row, i) = (0.0, 0.0), self.tape, self.now
+        if done and self.sleeping():
+            return self.switch_off()
+
+        def look():
+            if done:
+                return tape.after(row, i)
+            tape.now()  # (is it there? Or this says what's wrong)
+            raise kodi.Trouble("This one doesn't want to play. Try it in Kodi: click right on its poster.")
+
+        def found(r):
+            if r is None:
+                return self.eject()
+            self._hello = True
+            self._found(r)
+            if self.mode == "blue":
+                self._again = time.monotonic() + 10 * AGAIN
+        self._job(look, found)
+
+    def eject(self):
+        """You've had enough of it, or it's over: back to where you picked it. The way Kodi did, and the same setting."""
+        came, win = self.tape.came if self.tape else "", self.app.win
+        if not came or not su.conf_get("watch_back", True) or not hasattr(win, "go"):
+            return self.switch_off()
+        self._note()
+        if self._filled and self._full():
+            win.toggle_full()
+        self._filled = False
+        win.go(came)  # (that switches it off: hidden())
+
+    def _tag(self):
+        """What it says where a channel has its number."""
+        return "VIDEO" if self.n == tv.VIDEO else self.n
 
     def channels(self):
         """{number: what it's called} of all there is to flip through."""
@@ -359,8 +468,12 @@ class TvPage(ui.Page):
     def switch_off(self, quick=False):
         if not self.on:
             return
+        self._note()
         if self.brk.away:  # (the next time you're on your own channel)
             self.n = self.brk.back["n"]
+        if self.n == tv.VIDEO:  # (and what you picked yourself is something you pick again)
+            self.n = self.chan
+        self._ask_guide = False
         self.brk.forget()
         self.on, self.guide, self.menu, self.until, self._playing, self._ask, self._late = False, None, None, {}, 0, self._ask + 1, 0
         for src in (self._flip, self._held, self._resting):
@@ -580,7 +693,10 @@ class TvPage(ui.Page):
 
     def tune(self, n, over=None):
         """over: a time. Then it's what the guide has there, from its beginning."""
-        self.n, self._over = n, over
+        self._note()
+        if self.n != tv.VIDEO:
+            self.chan = self.n
+        self.n, self._over, self._spot = n, over, (0.0, 0.0)
         self.paused = False
         self._stay()
         self._ask += 1  # (whatever was looked up for the last channel)
@@ -602,6 +718,9 @@ class TvPage(ui.Page):
     def _find(self):
         over = self._over
         self._flip, self.shifted = 0, over is not None and over > time.time() + SOON + 1  # (a few seconds early is live)
+        if self.n == tv.VIDEO:
+            self._put_in()
+            return False
         if not self._any():
             return False
         if self.n == tv.WEATHER:
@@ -623,6 +742,9 @@ class TvPage(ui.Page):
         self._start(*r)
 
     def _start(self, row, i, at=0.0, secs=None):
+        self._note()
+        if self.n == tv.VIDEO:
+            self.tape.i, self.tape.at, self._spot, self._noted = i, secs or 0.0, (0.0, 0.0), time.monotonic()
         self.paused = False
         self._stay()
         self._hush(row[i][2]["file"])
@@ -679,6 +801,8 @@ class TvPage(ui.Page):
         self._playing = 0
         self.paused = False
         self._stay()
+        if self.n == tv.VIDEO:
+            return self._ended(what)
         if what == "bad":
             self._fails += 1
         self._next()
@@ -722,11 +846,18 @@ class TvPage(ui.Page):
             if self.live.waiting:
                 self.live.heard("bad")
                 return True
+            if self.n == tv.VIDEO:
+                self._ended("bad") if self.now else self._find()
+                return True
             self._fails += 1
             self._next() if self.now else self._find()
         elif self.mode == "blue" and self.player and now > self._again and not self.live.waiting:
             self._again = now + AGAIN
             self._find()
+        if self.n == tv.VIDEO and self.mode == "video" and self._playing and not self._fresh_one and self.player.long and self.player.at:
+            self._spot = self._where(), self.player.long
+            if now - self._noted > NOTED and not self.paused:
+                self._note()
         self.weather.second()
         self.live.second()
         self.rain.second()
@@ -770,7 +901,7 @@ class TvPage(ui.Page):
             return True
         now = time.monotonic()
         if key == "off" or key == "back" and held:  # whatever is open
-            self.switch_off()
+            self.eject() if self.n == tv.VIDEO else self.switch_off()
             return True
         if self._still_here():
             return True
@@ -812,6 +943,11 @@ class TvPage(ui.Page):
         elif key == "back":
             if now - self._closed < BOUNCE:
                 pass
+            elif self.n == tv.VIDEO:
+                if self.words.startswith("PRESS") and self.until.get("message", 0) > now:
+                    self.eject()
+                else:
+                    self.say(f"PRESS {self._labels()[1]} AGAIN TO STOP".upper())
             elif self._full():
                 self.app.win.toggle_full()
             elif self.words.startswith("PRESS") and self.until.get("message", 0) > now:
@@ -942,7 +1078,7 @@ class TvPage(ui.Page):
             yes, no, west, north = nav.pad.labels()
         else:
             yes, no, west, north = "Space", "Q", "O", "G"
-        return [(yes, "Play" if self.paused else "Pause"), (north, "Guide"), (west, "Menu"), ("▲ ▼", "Channel"), ("◀ ▶", "Volume"), (no, "Off" if no == "Q" or not self._full() else "Hold: off")]
+        return [(yes, "Play" if self.paused else "Pause"), (north, "Guide"), (west, "Menu"), ("▲ ▼", "Channel"), ("◀ ▶", "Volume"), (no, "Stop" if self.n == tv.VIDEO else "Off" if no == "Q" or not self._full() else "Hold: off")]
 
     def show_controls(self, secs=0):
         """On the screen, for a few seconds or until you press something. secs: you asked for them."""
@@ -962,16 +1098,24 @@ class TvPage(ui.Page):
     def _by(self, step):
         nums = list(self.channels())
         if nums:
-            self._to(nums[(nums.index(self.n) + step) % len(nums)] if self.n in nums else nums[0])
+            self._to(nums[(nums.index(self.n) + step) % len(nums)] if self.n in nums else self.chan if self.chan in nums else nums[0])
 
     def _to(self, n, live=False):
         """live: also if you're on it already, but not in step with the guide."""
         if n != self.n:
+            mine = self.n == tv.VIDEO and self.mode == "video"
             if not self._flip:  # (flipping past them, those in between don't count)
                 self.before = self.n
             self.tune(n)
+            if mine:
+                self.say(f"{self._back_key()}: BACK TO YOUR {'SHOW' if self.tape.row[self.tape.i][3] else 'MOVIE'}")
         elif self.mode == "blue" or live and self.shifted:
             self.tune(n)
+
+    def _back_key(self):
+        """How you get to the last channel."""
+        nav = getattr(self.app, "nav", None)
+        return f"HOLD {nav.pad.labels()[3]}" if nav and nav.on and getattr(nav, "pad", None) else "TAB"
 
     # ------------------------------------------------------------ reminders
     def _marked(self, n, start):
@@ -1250,7 +1394,9 @@ class TvPage(ui.Page):
     # ------------------------------------------------------------ the logo in the corner
     def _find_logo(self):
         n, lib = self.n, self.lib
-        if not self.logos or self._logo and self._logo[0] == n:
+        if n == tv.VIDEO:
+            self._logo = None
+        if not self.logos or n == tv.VIDEO or self._logo and self._logo[0] == n:
             return
         self._logo = None
 
@@ -1324,7 +1470,7 @@ class TvPage(ui.Page):
         by, self._hop, self._hopping = self._hop, 0, 0
         if not by or not self.now:
             return False
-        to, tuner = self.now, tv.Tuner(self.lib, self.n)
+        to, tuner = self.now, self.tape if self.n == tv.VIDEO else tv.Tuner(self.lib, self.n)
 
         def look():
             at = to
@@ -1444,7 +1590,7 @@ class TvPage(ui.Page):
 
     def rechannel(self, was=None):
         """You're back from TV setup, maybe with other channels. was: tv.rules() from before."""
-        if not self.on or not self.lib and self.mode not in OURS:
+        if self.n == tv.VIDEO or not self.on or not self.lib and self.mode not in OURS:
             return
         nums, ch = list(self.channels()), next((c for c in tv.guide(self.lib) if c["id"] == self.n), None)
         if not nums:
@@ -1459,8 +1605,8 @@ class TvPage(ui.Page):
 
     def renumbered(self, now):
         """Channels moved. now: {number before: number now}. What you're watching goes on, under its new number."""
-        self.n, self.before = now.get(self.n, self.n), now.get(self.before, self.before)
-        su.conf_set("tv_last", self.n)
+        self.n, self.before, self.chan = (now.get(x, x) for x in (self.n, self.before, self.chan))
+        su.conf_set("tv_last", self.chan if self.n == tv.VIDEO else self.n)
         for m in self.marks:
             m["n"] = now.get(m["n"], m["n"])
         self._keep_marks()
@@ -1589,6 +1735,9 @@ class TvPage(ui.Page):
         if self.mode == "live":
             return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu     ▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Another station, hold: headlines     "
                     f"{start} Full screen     {no} Off, hold: right away")
+        if self.n == tv.VIDEO:
+            return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide     {west} Menu, hold: from the start     ▲ ▼ Channel     ◀ ▶ Volume     "
+                    f"L1 R1 {'Episode' if len(self.tape.row) > 1 else 'Beginning'}, hold: ◀◀ ▶▶     {start} {'Window' if self._full() else 'Full screen'}     {no} Stop, hold: right away")
         return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu, hold: from the start     ▲ ▼ Channel     ◀ ▶ Volume     "
                 f"L1 R1 Skip, hold: ◀◀ ▶▶     {start} Full screen     {no} Off, hold: right away")
 
@@ -1687,7 +1836,7 @@ class TvPage(ui.Page):
         elif ev.type != Gdk.EventType.BUTTON_PRESS or ev.button != 1:
             return False
         elif what == "power" or what == "tube" and not self.on:
-            self.switch_off() if self.on else self.switch_on()
+            (self.eject() if self.n == tv.VIDEO else self.switch_off()) if self.on else self.switch_on()
         elif what == "menu" and not self.on:
             self.setup()
         elif self.on and what in ("menu", "guide"):
@@ -1777,7 +1926,7 @@ class TvPage(ui.Page):
             return
         title, about, _when = self._about(*self._middle())
         name = next((c["title"] for c in tv.guide(self.lib) if c["id"] == self.n), "")
-        said = f"Channel {self.n}, {name}: {title}" + (f", {about}" if about else "")
+        said = (f"Channel {self.n}, {name}: " if self.n != tv.VIDEO else "") + title + (f", {about}" if about else "")
         ui.describe(self.area, f"TV. {said}", "Arrow up and down for channels, left and right for volume, Enter for the guide, O for the menu")
         ui.announce(self.area, said)
 
@@ -1794,7 +1943,7 @@ class TvPage(ui.Page):
         if not self.guide["rows"]:
             self.guide = None
             return self.say("NO CHANNELS")
-        self.guide["at"] = next((i for i, r in enumerate(self.guide["rows"]) if r[0] == self.n), 0)
+        self.guide["at"] = next((i for i, r in enumerate(self.guide["rows"]) if r[0] == (self.chan if self.n == tv.VIDEO else self.n)), 0)
         self._redraw()
 
     def _fill_guide(self):
@@ -1875,9 +2024,9 @@ class TvPage(ui.Page):
         if self.mode == "live":
             return "PAUSED" if self.paused else "NOW PLAYING", self.n, self.live.name, "", "Live", None
         if not self.now or self.mode != "video" or not self.player:
-            return "NO SIGNAL" if self.mode == "blue" else "ONE MOMENT", self.n, self._name(), "", "", None
+            return "NO SIGNAL" if self.mode == "blue" else "ONE MOMENT", self._tag(), self._name(), "", "", None
         title, about, when = self._about(*self._middle())
-        return "PAUSED" if self.paused else "NOW PLAYING", self.n, title, str(about), self._times(when), self._where() / self.player.long if self.player.long else None
+        return "PAUSED" if self.paused else "NOW PLAYING", self._tag(), title, str(about), self._times(when), self._where() / self.player.long if self.player.long else None
 
     @staticmethod
     def _until(cell):
@@ -2069,7 +2218,7 @@ class TvPage(ui.Page):
                 tube.paused(cr)
             self.rain.draw(cr, self.w)
             if "number" in self.until and not (self.offer and self.w == tube.W):
-                tube.number(cr, self.n, name, self.w)
+                tube.number(cr, self._tag(), name, self.w)
             if self._wound:
                 tube.winding(cr, self._wound[0], self._gear(), self._k, self.w, ui.calm())
             if (self._wound or "position" in self.until) and self.player:
@@ -2077,7 +2226,7 @@ class TvPage(ui.Page):
             elif "banner" in self.until and self.now:
                 row, i = self.now
                 title, about, when = self._about(*self._middle())
-                tube.banner(cr, self.n, name, title, about, self._times(when), tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
+                tube.banner(cr, self._tag(), name, title, about, self._times(when), tv.called(*row[i + 1][2:4]) if i + 1 < len(row) else "", self.w)
             elif "banner" in self.until and self.mode == "weather":
                 song = " · ".join(x for x in self.weather.song or () if x)
                 tube.banner(cr, self.n, name, "Your weather", f"♪  {song}" if song else "", "Always on", "", self.w)
@@ -2094,7 +2243,7 @@ class TvPage(ui.Page):
             if self.menu:
                 title, about, when = self._about(*self._middle()) if self.now else ("", "", "")
                 when = self._times(when) if self.now else ""
-                self._spots = self.menu.draw(cr, title or ("Your weather" if self.mode == "weather" else self.live.name if self.live.here else f"Channel {self.n}"), " · ".join(x for x in (about, when) if x), self.w)
+                self._spots = self.menu.draw(cr, title or ("Your weather" if self.mode == "weather" else self.live.name if self.live.here else "Your video" if self.n == tv.VIDEO else f"Channel {self.n}"), " · ".join(x for x in (about, when) if x), self.w)
             elif self.brk.on:
                 pass
             elif self.offer and "offer" in self.until:
@@ -2154,7 +2303,7 @@ class TvPage(ui.Page):
         x, y, w, h = s.tube
         clip = cr.clip_extents()
         if not (clip[0] >= x - 1 and clip[1] >= y - 1 and clip[2] <= x + w + 3 and clip[3] <= y + h + 3):  # more than the picture changed
-            tube.lights(cr, s, self.on, f"{self.n}{' ❚❚' * self.paused}" if self.on else tube.clock(time.time(), weather.fahrenheit()), self._subs())
+            tube.lights(cr, s, self.on, f"{'--' if self.n == tv.VIDEO else self.n}{' ❚❚' * self.paused}" if self.on else tube.clock(time.time(), weather.fahrenheit()), self._subs())
             if not self.on and not self.night and self.area.has_visible_focus():
                 tube.ring(cr, s)
         cr.save()

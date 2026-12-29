@@ -128,7 +128,7 @@ class Menu:
         moved, glow = tvlook.moved(page.n), page.glow_now()
         return [*[("glow", "Backlight", f"{glow}%")] * (glow is not None), *((k, what, tvlook.signed(moved[k])) for k, what, _help in tvlook.SLIDERS),
                 *[("shape", "Shape", page.fits[su.conf_get("tv_fit", "")][0].split(",")[0])] * page._full(),
-                ("whose", "Use this for", "This channel" if tvlook.own(page.n) else "Every channel"), ("normal", "Put the sliders back", None)]
+                ("whose", "Use this for", ("This channel" if page.n != tv.VIDEO else "Your own pick") if tvlook.own(page.n) else "Everything"), ("normal", "Put the sliders back", None)]
 
     def _sound(self):
         page = self.page
@@ -442,7 +442,7 @@ class Menu:
         if which == "late":
             return f"Kept for {page.sink_name}." if page.sink_name else "Do the lips move too early, or too late?"
         if which == "whose" and tvlook.own(page.n):
-            return f"This look is only on channel {page.n}."
+            return f"This look is only on channel {page.n}." if page.n != tv.VIDEO else "This look is only for what you pick yourself."
         return HELP.get("lineup" if which.startswith("at:") else which, about)
 
     def hint(self, labels):

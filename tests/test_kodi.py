@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -17,6 +18,7 @@ sys.path[:0] = [os.path.join(HERE, "..", "app"), HERE]
 import test_home_window as T  # noqa: E402
 
 import kodi  # noqa: E402
+import sysutil as su  # noqa: E402
 
 FILE = "strPath TEXT, strFileName TEXT, playCount INTEGER, lastPlayed TEXT, dateAdded TEXT, resumeTimeInSeconds REAL, totalTimeInSeconds REAL"
 
@@ -100,6 +102,30 @@ class Library(unittest.TestCase):
         lib = kodi.read()
         self.assertEqual({s["title"]: (s["logo"], s["poster"]) for s in lib["shows"]}["Hill"], (os.path.join(self.top, "Thumbnails/a/abc.jpg"), ""))
         self.assertFalse(any(m["logo"] for m in lib["movies"]))
+
+    def test_what_you_watched_on_the_tv(self):
+        import watched
+        with mock.patch.object(su, "HOME", self.top):
+            library(self.top, MOVIES, SHOWS, ART)
+            lib, was = kodi.read(), kodi.stamp()
+            m = next(x for x in lib["movies"] if x["title"] == "Alien")
+            watched.keep(m["file"], 20, 6000)  # a short look
+            self.assertEqual(kodi.stamp(), was)
+            watched.keep(m["file"], 3000, 6000)
+            self.assertNotEqual(kodi.stamp(), was)
+            lib = kodi.read()
+            self.assertEqual((lib["keep"][0]["title"], kodi.far(lib["keep"][0])), ("Alien", 0.5))
+            self.assertFalse(any("here" in x for x in kodi.everything()[0]))  # that's what Kodi has
+            hill = next(s for s in lib["shows"] if s["title"] == "Hill")
+            nxt = hill["next"]
+            watched.keep(nxt["file"], 1250, 1300)  # the credits
+            hill = next(s for s in kodi.read()["shows"] if s["title"] == "Hill")
+            self.assertEqual(hill["episodes"].index(hill["next"]), hill["episodes"].index(next(e for e in hill["episodes"] if e["id"] == nxt["id"])) + 1)
+            watched.moved(m["file"], "/x/new.mkv")
+            self.assertEqual((watched.known()["/x/new.mkv"]["at"], m["file"] in watched.known()), (3000, False))
+            with open(watched._file(), "w") as f:
+                f.write("[broken")
+            self.assertEqual((watched.known(), len(kodi.read()["movies"])), ({}, len(lib["movies"])))
 
     def test_never_writes(self):
         library(self.top, MOVIES, SHOWS)
@@ -298,6 +324,54 @@ class OnHome(T.Home):
         self.assertTrue(w.back())
         self.assertTrue(T.until(lambda: p.has_focus()))
         self.assertFalse(w.back())
+
+    def tv(self):
+        """The TV tab, that writes down what you want of it."""
+        did = []
+        page = types.SimpleNamespace(put_on=lambda t, show, over, came: did.append((t["title"], show and show["title"], over, came)), put_channel=lambda n: did.append(n), come_for_guide=lambda: did.append("guide"))
+        self.app.page = lambda p: page if p == "tv" else None
+        self.win.stack = types.SimpleNamespace(get_visible_child_name=lambda: "home")
+        self.w.__dict__.pop("play", None)
+        self.w.off = set()
+        for obj, name, new in ((kodi, "unplugged", lambda _l: set()), (kodi, "play", lambda *a: did.append(("kodi", a[0]["title"])) or "ours")):
+            p = mock.patch.object(obj, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        return did
+
+    def test_posters_play_on_the_tv(self):
+        w, did = self.w, self.tv()
+        w.keep.shown[0].clicked()
+        w.keep.shown[1].clicked()
+        self.assertEqual((did, self.went), ([("Ten", "Half", False, "home"), ("Two", "Hill", False, "home")], ["tv", "tv"]))
+        self.assertEqual(w._back_to[:3], ("keep", w.keep.shown[1].t["id"], w.keep.shown[1].t["next"]["id"]))
+        p = next(p for p in w.movies.shown if p.t["title"] == "Alien")
+        p.clicked()
+        self.assertEqual((did[-1], w._back_to), (("Alien", None, False, "home"), None))
+        self.win.set_focus(None)
+        w.look()  # you're back
+        self.assertTrue(T.until(lambda: any(p.has_focus() and p.t["title"] == "Alien" for p in w.movies.shown)))
+        w.play(p.t, over=True)
+        w.open_guide()
+        w.switch_on({"id": 4})
+        self.assertEqual(did[-3:], [("Alien", None, True, "home"), "guide", 4])
+
+    def test_or_in_kodi(self):
+        from pages import watchbox
+        w, did = self.w, self.tv()
+        with mock.patch.object(watchbox, "quiet_music", lambda: None), mock.patch.object(watchbox, "window_of_kodi", lambda: None), \
+                mock.patch.object(watchbox.WatchBox, "_wait", staticmethod(lambda _r: False)):
+            t = next(p.t for p in w.movies.shown if p.t["title"] == "Alien")
+            w.play(t, where="kodi")
+            self.assertTrue(T.until(lambda: did and not w.playing))
+            self.store["watch_on"] = "kodi"
+            w.play(t)
+            self.assertTrue(T.until(lambda: len(did) == 2 and not w.playing))
+            w.play(t, where="tv")
+            self.store["watch_on"] = "tv"
+            w.play({**t, "file": "smb://nas/alien.iso"})  # only Kodi can
+            self.assertTrue(T.until(lambda: len(did) == 4 and not w.playing))
+        self.assertEqual(did, [("kodi", "Alien"), ("kodi", "Alien"), ("Alien", None, False, "home"), ("kodi", "Alien")])
 
     def test_all_of_them(self):
         w = self.w

@@ -2,6 +2,14 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.86.0
+- **Posters play on the TV now**, not in Kodi. Press a movie, an episode or a channel on Home or Media and the TV tab puts it on, full screen, from where you left off. ○ twice and you're back at its poster
+- **The guide is one press away from your movie.** △ opens it while the movie goes on in the corner, and you pick a channel like always. Hold △ (Tab on a keyboard) and you're back in your movie, at the second you left it
+- **TV guide** is a tile of its own too, at the end of "On TV now"
+- **The next episode starts by itself**, and L1 and R1 go to the one before or after
+- **Keep watching still works.** The TV writes down how far you are, in a file on this PC, and Tech Station goes by that or by Kodi, whichever is newer. What a channel happens to play still doesn't count. If you open Kodi by itself, it only knows what you watched in Kodi
+- **Rather have Kodi?** Settings → Posters play on. Or click right on a poster and pick "Play in Kodi", just that once. It's sharper on a big screen (the TV draws 720 lines), and it has surround sound. Discs, disc images and network folders always go to Kodi
+
 ## 3.85.0
 - **Look for changes, from the TV.** Under Channels in the TV's own menu and in TV setup. It looks at your drive right away for videos that are new, renamed, deleted or replaced, and descriptions you changed. It says what it found, or why it can't right now: Kodi is playing something, say, or your Privacy page keeps it offline. It still notices by itself too. In TV setup, new shows are in the lists as soon as it's done
 - **A better copy under the same name** gets noticed now. If it's longer or shorter than the old one, the TV goes by that when it plans the next day

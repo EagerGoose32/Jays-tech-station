@@ -212,12 +212,15 @@ class SettingsPage(ui.Page):
                                     "Kodi's library, the posters here and the TV guide follow. It happens in a Kodi you don't see, which looks up new titles online the way "
                                     "you set it up there."), False, False, 0)
         x.pack_start(ui.hbox(self.fresh, ui.button("Look now", self._fresh_now), expand_first=True), False, False, 0)
+        self.watch_on = ui.combo([("tv", "The TV"), ("kodi", "Kodi")], su.conf_get("watch_on", "tv"), lambda v: su.conf_set("watch_on", v))
+        x.pack_start(ui.setting_row("Posters play on", self.watch_on, "The TV is the one in the TV tab, so its guide and channels are a press away. Kodi is sharper on a big "
+                                    "screen, and has surround sound. Click right on a poster for the other one, just that time. Your place in a movie or show goes along."), False, False, 0)
         self.sw_full = ui.switch(su.conf_get("watch_full", True), lambda v: su.conf_set("watch_full", v))
-        x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "Kodi goes full screen when you start something here, also if you "
-                                    "last had it in a small window. The \\ key in Kodi switches between the two."), False, False, 0)
+        x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "The TV or Kodi goes full screen when you start something from its poster. F11 "
+                                    "(OPTIONS on a controller) switches the TV between the two, and the \\ key does it in Kodi."), False, False, 0)
         self.sw_back = ui.switch(su.conf_get("watch_back", True), lambda v: su.conf_set("watch_back", v))
-        x.pack_start(ui.setting_row("Come back after a movie", self.sw_back, "When it's over, or you stop it, Kodi closes and you're back "
-                                    "here. Only if Tech Station opened Kodi."), False, False, 0)
+        x.pack_start(ui.setting_row("Come back after a movie", self.sw_back, "When it's over, or you stop it, you're back at its poster. Kodi closes, "
+                                    "if Tech Station opened it."), False, False, 0)
         self.sw_usb = ui.switch(su.conf_get("home_usb", True), lambda v: self._home("home_usb", v))
         x.pack_start(ui.setting_row("Plugged-in drives", self.sw_usb, "USB drives and sticks, with the space that's left and an Eject "
                                     "button. Gone again when you unplug them."), False, False, 0)

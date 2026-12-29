@@ -57,6 +57,7 @@ SHOCK_FOLDER = re.compile(r"/(shock\W*u?m[ea]nt\w*|shock\W+(doc\w*|films?|movies
 SHOCK = re.compile(r"\b(faces of (death(?! 2026)|gore)|traces of death|taboos of death|banned (from tv|in america)|death scenes|true gore|shocking asia)\b", re.I)
 SUBS = mpvlib.SUBS
 PICTURES = (".png", ".svg", ".webp", ".jpg", ".jpeg")  # what a channel's logo can be
+VIDEO = -1                        # the number of what you picked yourself, like the input the DVD player was on. (0: no channel yet)
 READ = {"tv_sub_lang": ("want", "en"), "tv_sub_first": ("first", ""), "tv_sub_sounds": ("sounds", False)}  # the settings about which subtitles, and what mpvlib.subtitles() calls them
 SENDER = "techstation"
 EARLY = 5 * 3600                  # what a day is about counts as on already if it's on this long before we'd put it on
@@ -1057,6 +1058,37 @@ class Tuner:
             if yesterday is None:
                 return None
             row, i = yesterday["row"], yesterday["i"] + 1
+        return next(((row, k) for k in range(i - 1, max(-1, i - 7), -1) if ready(row[k][2])), None)
+
+
+class Tape:
+    """What you picked yourself, from a poster: a movie, or an episode with the rest of its show behind it. It has a place in it like a tape, so you can go
+    look at a channel and come back. The same questions as a Tuner."""
+
+    def __init__(self, x, show=None, at=0.0, came=""):
+        """came: the page to go back to when it's over."""
+        some = [x]
+        if show:
+            all_ = [e for e in show["episodes"] if bool(e["season"]) == bool(x["season"]) and plain(e)]  # (the specials aren't in between)
+            some = all_ if any(e["id"] == x["id"] for e in all_) else [x]
+        self.row, t = [], 0.0
+        for e in some:
+            self.row.append((t, t + max(60, e["long"]), e, show))
+            t = self.row[-1][1]
+        self.i, self.at, self.came = next(i for i, r in enumerate(self.row) if r[2]["id"] == x["id"]), at, came
+
+    def now(self):
+        """(row, which one, 0, how many seconds in). Not on the GTK thread: it looks if the file is there."""
+        x = self.row[self.i][2]
+        if not ready(x):
+            drive = kodi.outside(x["file"])
+            raise kodi.Trouble(f"{os.path.basename(drive)} isn't plugged in, and {x['title']} is on it." if drive and not os.path.isdir(drive) else f"{x['title']} isn't there any more.")
+        return self.row, self.i, 0.0, self.at
+
+    def after(self, row, i):
+        return next(((row, k) for k in range(i + 1, min(i + 7, len(row))) if ready(row[k][2])), None)
+
+    def earlier(self, row, i):
         return next(((row, k) for k in range(i - 1, max(-1, i - 7), -1) if ready(row[k][2])), None)
 
 
