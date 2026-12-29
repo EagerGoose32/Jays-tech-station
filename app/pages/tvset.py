@@ -1,5 +1,6 @@
 """TV: a set from around 2003 with your own channels on it (tv.py). It plays in its own tube (mpvlib.py), so nothing here changes how far you
 are in a show in Kodi."""
+import collections
 import queue
 import threading
 import time
@@ -9,6 +10,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 import kodi
 import mpvlib
+import rhythm
 import subhunt
 import subsync
 import sysutil as su
@@ -59,6 +61,7 @@ SOFTER = 3 * 60                # the last seconds of those: the sound goes down 
 LAMP = 125                     # ms between two looks at how much light the picture gives
 SMOOTH = 1.0                   # seconds the room lags behind: a scene that flashes doesn't make the wall flash
 GLOW = (0.15, 0.15, 0.17)      # and for who doesn't want things to move: always this
+REST_BEAT = 0.5                # seconds without a new picture, and we stop looking for one
 LAST_MINUTE = 60
 KEPT = 300                   # so many files can have a sound track you picked yourself
 WARN = "STILL WATCHING? PRESS ANY BUTTON"
@@ -81,6 +84,7 @@ SURE = 3                     # seconds in which a second ○ switches it off
 OFFER = 30                   # seconds you can press ✕ to go to what you wanted to be reminded of
 LOOK = 10                    # seconds between two looks if there's something to remind you of
 SOON = 20                    # and so many before it starts
+NAMED = 30                   # seconds between two looks at what the channel is called, while nothing else is on the screen
 BIG = 560                    # pixels: with a picture on the set higher than this, it's as sharp as on a full screen
 
 
@@ -126,7 +130,8 @@ class TvPage(ui.Page):
         self._ask, self._playing, self._late = 0, 0, 0  # the newest question to the worker, the file we want to hear about, and when to give up on it
         self._fails = self._flip = self._tick = self._awake = self._held = 0
         self._anim = None                 # (going on?, since when)
-        self._due = False                 # a new picture is on its way to the screen
+        self.beat = rhythm.Rhythm()       # when its pictures go on
+        self._came, self._beats = collections.deque(), 0  # when the new ones came, and what looks at that with every change of the screen (0: nothing to look at)
         self._k = self._snows = 0
         self.shifted = False              # you skipped or wound, so it isn't what the guide says any more
         self._hop = self._hopping = 0     # shows to skip, and the timer that waits for another press
@@ -1861,12 +1866,31 @@ class TvPage(ui.Page):
     # ------------------------------------------------------------ drawing
     def _picture(self):
         """From mpv's own thread: there's a new one."""
-        if not self._due:
-            self._due = True
-            GLib.idle_add(self._show_picture, priority=GLib.PRIORITY_HIGH_IDLE + 10)
+        self._came.append(time.monotonic())
+        if not self._beats:
+            GLib.idle_add(self._watch_beat, priority=GLib.PRIORITY_HIGH_IDLE + 10)
+
+    def _watch_beat(self):
+        if not self._beats and self.visible:
+            self._beats = self.area.add_tick_callback(self._on_beat)
+        return False
+
+    def _on_beat(self, _w, clock):
+        """The screen is about to change. Is it time for the next picture? (GTK's clock is the same as time.monotonic())"""
+        now = clock.get_frame_time()
+        every = clock.get_refresh_info(now)[0] or 16667
+        while self._came:
+            self.beat.came(self._came.popleft())
+        if self.beat.due(now / 1e6, every / 1e6):
+            self._show_picture()
+        elif not self.beat.waiting and now / 1e6 - (self.beat.last or 0) > REST_BEAT:  # paused, or off
+            self._beats = 0
+            if self._came:  # (one came just now)
+                GLib.idle_add(self._watch_beat)
+            return False
+        return True
 
     def _show_picture(self):
-        self._due = False
         if self.player and self.film and self.player.take(self.pixels):
             self.video = self._fresh
             self.video.mark_dirty()
@@ -1968,9 +1992,9 @@ class TvPage(ui.Page):
             tube.blue(cr, "NO SIGNAL", self.wrong, self.w)
 
     def _name(self):
-        """What this channel is called. Looked up once a second at most: the guide of a whole day is too much work for every picture."""
+        """What this channel is called. Looked up now and then: the guide of a whole day is too much work for every picture, and the picture waits for it."""
         now = time.monotonic()
-        if self._named[1] != self.n or now - self._named[0] > 1:
+        if self._named[1] != self.n or now - self._named[0] > (1 if self.guide or self.until else NAMED):
             self._named = now, self.n, self.channels().get(self.n, "")
         return self._named[2]
 
