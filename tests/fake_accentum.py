@@ -41,7 +41,10 @@ class Accentum:
                 n = buf[3]
                 _m, cmd = struct.unpack(">HH", buf[4:8])
                 data, buf = buf[8:8 + n], buf[8 + n:]
-                self._answer(cmd, data)
+                try:
+                    self._answer(cmd, data)
+                except OSError:  # they hung up before we were done
+                    return
 
     def _answer(self, cmd, p):
         self.told.append((cmd, bytes(p)))

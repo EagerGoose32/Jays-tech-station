@@ -12,7 +12,7 @@ import sysutil as su
 import ui
 import usbaudio as ua
 import volume
-from headphones import finder
+from headphones import finder, multi
 from headphones.base import Trouble
 from headphones.link import Line
 from pages.audio import pj
@@ -210,6 +210,19 @@ def ask_name(win):
     r, name = d.run(), e.get_text().strip()
     d.destroy()
     return name if r == Gtk.ResponseType.OK else ""
+
+
+def sure(win, d, state):
+    """On some firmware 'disconnect' also forgets the device. We find out the first time, and remember."""
+    text = multi.warning(state)
+    return not text or ui.confirm(win, f"Disconnect {d['name']}?", text, ok="Disconnect", danger=True)
+
+
+def sure_swap(win, old, new, state):
+    text = multi.warning(state)
+    return ui.confirm(win, f"Swap {old['name']} for {new['name']}?",
+                      f"The headphones can only be on {state.get('devices_max', 2)} devices at once, so {old['name']} gets disconnected."
+                      + (f"\n\n{text}" if text else ""), ok="Swap", danger=bool(text))
 
 
 class HeadphonesPage(ui.Page):
@@ -655,57 +668,23 @@ class HeadphonesPage(ui.Page):
             self.dev_box.pack_start(row, False, False, 0)
         self.dev_box.show_all()
 
-    def _version(self):
-        return f"{self.state.get('model', '')}|{self.state.get('firmware', '')}"
-
-    def _sure(self, d):
-        """On some firmware 'disconnect' also forgets the device. We find out the first time, and remember."""
-        forgets = (su.conf_get("headphones_forget", {}) or {}).get(self._version())
-        if forgets is False:
-            return True
-        text = ("With this firmware the headphones also forget it, so you'd have to pair it again to use it."
-                if forgets else "On some Sennheiser firmware this also makes the headphones forget the device, and you'd have to "
-                                "pair it again. Nobody has written down which kind yours is. Tech Station checks afterwards and "
-                                "remembers, so it only asks once if it's fine. To be safe, switch off Bluetooth on the other "
-                                "device instead.")
-        return ui.confirm(self.app.win, f"Disconnect {d['name']}?", text, ok="Disconnect", danger=True)
-
     def _drop_device(self, d):
-        if self._sure(d):
-            self._device_job(d, "Disconnecting…", lambda drv: self._drop_work(drv, d))
-
-    @staticmethod
-    def _drop_work(drv, d):
-        s, kept = drv.disconnect_device(d)
-        return s, kept, f"{d['name']} disconnected." if kept is not False else \
-            f"{d['name']} disconnected, and this firmware made the headphones forget it. Pair it again to use it."
+        if sure(self.app.win, d, self.state):
+            self._device_job(d, "Disconnecting…", lambda drv: multi.drop(drv, d))
 
     def _add_device(self, d):
-        on = [x for x in self.state["devices"] if x["on"]]
-        if len(on) < self.state["devices_max"]:
-            return self._device_job(d, "Connecting…", lambda drv: (drv.connect_device(d), None, f"{d['name']} connected."))
-        others = [x for x in on if not x["here"]]
-        if not others:
+        old = multi.in_the_way(self.state)
+        if old is None:
+            return self._device_job(d, "Connecting…", lambda drv: multi.connect(drv, d))
+        if not old:
             return self._say("Every connection is in use. Disconnect one first.")
-        old = others[0]
-        if not ui.confirm(self.app.win, f"Swap {old['name']} for {d['name']}?",
-                          f"They're already connected to {len(on)} devices, which is the most they can do.", ok="Swap"):
-            return
-        if not self._sure(old):
-            return
-
-        def work(drv):
-            _s, kept, _t = self._drop_work(drv, old)
-            try:
-                return drv.connect_device(d), kept, f"{d['name']} connected instead of {old['name']}."
-            except Trouble as e:
-                return drv.state(), kept, f"{old['name']} disconnected, but: {e}"
-        self._device_job(d, "Swapping…", work)
+        if sure_swap(self.app.win, old[0], d, self.state):
+            self._device_job(d, "Swapping…", lambda drv: multi.swap(drv, old[0], d))
 
     def _device_job(self, d, word, work):
         if self.busy or self.dev_busy or not self.drv:
             return self.status("One moment, still busy with the last change.")
-        drv, me, version = self.drv, self.round, self._version()
+        drv, me = self.drv, self.round
         self.dev_busy = f"{d['name']}|{word}"
         self._say("")
         self._show_devices()
@@ -718,11 +697,9 @@ class HeadphonesPage(ui.Page):
                 self._say(str(r) if isinstance(r, Trouble) else f"That didn't work: {r}")
                 self.state = getattr(drv, "state", lambda: self.state)()
             else:
-                self.state, kept, text = r
-                if kept is not None:
-                    su.conf_set("headphones_forget", {**(su.conf_get("headphones_forget", {}) or {}), version: not kept})
-                self.status(text)
-                self._say(text if kept is False or " but: " in text else "")
+                self.state = r.state
+                self.status(r.text)
+                self._say(r.text if r.kept is False or not r.ok else "")
             self._show_state()
             self._pump()
         su.background(lambda: work(drv), done)

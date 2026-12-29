@@ -62,6 +62,11 @@ class HeadphoneDriver:
         the radio free for the music. Returns a state like read() does."""
         return self.read()
 
+    def who(self):
+        """The devices they know, for Home (see multipoint below). Asked after glance(), so the buttons don't wait for it.
+        Returns a state with "devices" in it, or None. Only needed if your glance() leaves them out."""
+        return None
+
     def set(self, key, value):
         """Change one thing, check that it took, and return the new state. Raise Trouble("why") if it didn't."""
         raise NotImplementedError

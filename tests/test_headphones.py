@@ -11,6 +11,7 @@ sys.path[:0] = [os.path.join(HERE, "..", "app"), HERE]
 import headphones as hp  # noqa: E402
 from fake_accentum import Accentum  # noqa: E402
 from headphones import finder, gaia, sennheiser  # noqa: E402
+from headphones import multi  # noqa: E402
 from headphones.base import Trouble  # noqa: E402
 from headphones.link import Link  # noqa: E402
 
@@ -118,6 +119,34 @@ class WithHeadphones(unittest.TestCase):
         self.assertTrue(kept)
         self.assertFalse(self.dev(s, "My phone")["on"])
         self.assertTrue(self.dev(d.connect_device(self.dev(s, "Tablet")), "Tablet")["on"])
+
+    def test_a_swap_that_fails_puts_the_old_one_back(self):
+        store = {}
+        for name, new in (("conf_get", lambda k, d=None: store.get(k, d)), ("conf_set", store.__setitem__)):
+            self.addCleanup(setattr, multi.su, name, getattr(multi.su, name))
+            setattr(multi.su, name, new)
+        d, s = self.pair(asleep={"Tablet"})
+        real, d._wait_for = d._wait_for, lambda p, on, _secs: real(p, on, 1)
+        self.assertEqual([x["name"] for x in multi.in_the_way(s)], ["My phone"])  # never this PC
+        self.assertIn("Nobody has written down", multi.warning(s))
+        r = multi.swap(d, self.dev(s, "My phone"), self.dev(s, "Tablet"))
+        self.assertFalse(r.ok)
+        self.assertIn("My phone is connected again", r.text)
+        self.assertTrue(self.dev(r.state, "My phone")["on"])
+        self.assertEqual(multi.warning(r.state), "")  # it knows now that this firmware is fine
+        self.fake.asleep.clear()
+        r = multi.swap(d, self.dev(r.state, "My phone"), self.dev(r.state, "Tablet"))
+        self.assertTrue(r.ok and self.dev(r.state, "Tablet")["on"] and not self.dev(r.state, "My phone")["on"])
+
+    def test_a_swap_with_firmware_that_forgets(self):
+        store = {}
+        for name, new in (("conf_get", lambda k, d=None: store.get(k, d)), ("conf_set", store.__setitem__)):
+            self.addCleanup(setattr, multi.su, name, getattr(multi.su, name))
+            setattr(multi.su, name, new)
+        d, s = self.pair(forgets=True)
+        r = multi.swap(d, self.dev(s, "My phone"), self.dev(s, "Tablet"))
+        self.assertEqual((r.ok, r.kept), (True, False))
+        self.assertIn("also forget it", multi.warning(r.state))
 
     def test_firmware_that_forgets_is_noticed(self):
         d, s = self.pair(forgets=True)
