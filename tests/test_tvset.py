@@ -926,6 +926,22 @@ class Set(V.Home):
         p.menu.at = [r[0] for r in p.menu.rows].index("get")
         self.assertIn("Gestdown", p.menu._under(""))
 
+    def test_mixing_in_new_titles(self):
+        """The same switch in the TV's own menu and in TV setup, off until you want it."""
+        from pages import tvmenu, tvsetup
+        p = self.p
+        self.on()
+        p.open_menu("channels")
+        p.menu.at = [r[0] for r in p.menu.rows].index("mix")
+        self.assertEqual((self.shows("mix"), tv.mixing(), p.menu._under("x")), ("Off", False, tvmenu.HELP["mix"]))
+        p.remote("right")
+        self.assertEqual((self.shows("mix"), tv.mixing()), ("On", True))
+        s = tvsetup.TvSetup(None, p, "channels")
+        self.addCleanup(s.d.destroy)
+        self.assertTrue(s.mix.get_active() and s.order.get_children())  # (it's still there once the channels are)
+        s.mix.set_active(False)
+        self.assertFalse(tv.mixing())
+
     def test_its_buttons(self):
         """All of them, at the bottom, and grey if they do nothing there."""
         p = self.p

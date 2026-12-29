@@ -430,6 +430,58 @@ class OnTv(V.Home):
         self.assertEqual(tv.welcome(lib, new, V.NOON)[0], [(4, "Toon · S1 E9", ids[i + 2][0])])  # asked again: those three are on already
         self.assertEqual(len(self.row(lib, 4)["row"][-1]), 4)
 
+    def test_mixed_in(self):
+        """At any time today if you want that. What's on and what's next stay, there are no holes, and a show's episodes stay in order."""
+        self.conf["tv_mix_new"] = True
+        spots, first = set(), None
+        for many in range(6, 26):
+            shutil.rmtree(tv._folder(), True)
+            before = self.row(V.library(), 4)
+            i, lib = before["i"], V.library()
+            lib["shows"][1] = V.show(2, "Toon", "animation", many)
+            new = {("episode", 2000 + n) for n in range(6, many + 1)}
+            placed, moves = tv.welcome(lib, new, V.NOON)
+            now = self.row(lib, 4)["row"]
+            key = lambda r: (r[0], r[2]["id"])  # noqa: E731
+            self.assertEqual([key(r) for r in now[:i + 2]], [key(r) for r in before["row"][:i + 2]])
+            at = [j for j, r in enumerate(now) if r[2]["id"] in range(2006, 2100) and j > i + 1]
+            self.assertEqual([now[j][2]["id"] for j in at], [2005 + x for x in range(1, min(3, many - 5) + 1)])
+            self.assertEqual([p[2] for p in placed], [now[j][0] for j in at])
+            self.assertTrue(all(b - a > 1 for a, b in zip(at, at[1:])))           # not one right after the other
+            self.assertTrue(all(a[1] == b[0] for a, b in zip(now, now[1:])))
+            self.assertLess(now[-1][0], tv.day_of(V.NOON)[2])
+            old = {key(r) for r in now}
+            self.assertTrue(all((to, what) in old for (_n, _k, what, _a), to in moves.items()))  # (a reminder finds its show again)
+            spots |= set(at)
+            first = first or (new, [key(r) for r in now])
+        self.assertGreater(len(spots), 8)
+
+    def test_mixed_in_where_it_fits(self):
+        """Something for kids doesn't get on between what's for grown-ups, if there's a part of the day for kids."""
+        self.conf["tv_mix_new"] = True
+        def rated(i, name, many, by):
+            return {**V.show(i, name, "animation", many), "rated": by}
+        kids = [rated(i, f"Kid{i}", 9, "TV-Y7") for i in (1, 2)]
+        late = [rated(i, f"Late{i}", 9, "TV-MA") for i in (3, 4)]
+        morning, seen = tv.day_of(V.NOON)[1] + 60, set()
+        for many in range(10, 22):
+            shutil.rmtree(tv._folder(), True)
+            tv.guide(V.library(shows=kids + late, movies=[]), morning)
+            lib = V.library(shows=[rated(1, "Kid1", many, "TV-Y7"), kids[1], *late], movies=[])
+            placed, _m = tv.welcome(lib, {("episode", 1000 + many)}, morning)
+            seen |= {tv.kind_of(4, p[2]) for p in placed if p[0] == 4}
+        self.assertTrue(seen and all("for kids" in x for x in seen), seen)
+
+    def test_mixed_in_late_at_night(self):
+        """Hardly anything left of the day: it doesn't fall over, and nothing starts after it's over."""
+        self.conf["tv_mix_new"] = True
+        lib = V.library()
+        end = tv.day_of(V.NOON)[2]
+        lib["shows"][1] = V.show(2, "Toon", "animation", 9)
+        for t in (end - 3000, end - 60):
+            placed, _m = tv.welcome(lib, {("episode", 2000 + n) for n in (6, 7, 8, 9)}, t)
+            self.assertTrue(all(p[2] < end for p in placed))
+
     def test_what_is_on_goes_on_in_the_new_guide(self):
         old, lib = V.library(), V.library()
         was = self.row(old, 4)

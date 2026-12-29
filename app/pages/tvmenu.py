@@ -41,6 +41,7 @@ HELP = {"line": "Listens when people talk, and moves them so they fit.", "tv_sub
         "rain": "Up to 12 hours before, and again shortly before. Not a storm warning.",
         "holidays": "Christmas episodes at Christmas, scary ones for Halloween.",
         "news": "Reads Wikipedia's news every 2 hours. It doesn't hear what you have.",
+        "mix": "On: at any time today. Off: right after what's up next.",
         "lineup": "Trade numbers with the channel next to it.", "which": "Off doesn't delete anything.",
         "edit": "What's on each of them, and making your own. Opens TV setup.",
         "light": "The wall and the set catch the picture's colors.", "beside": "A faint light where it's black now."}
@@ -147,6 +148,7 @@ class Menu:
                 *[(f"break-{k}", what, tvbreak.SHORT[tvbreak.how(k)]) for k, what in (("weather", "Weather warnings"), ("news", "Big stories"))] * livenews.on(), *[("weather", "Weather channel", on(su.conf_get("tv_weather", True))),
                                                         ("rain", "Rain and snow alerts", tvrain.HOW[tvrain.how()])] * weather.on(),
                 ("holidays", "Holidays", on(su.conf_get("tv_holidays", True))), ("news", "What's in the news", on(su.conf_get("tv_news", False)))]
+        rows.append(("mix", "Mix in new titles", on(tv.mixing())))
         if page.lib:
             rows += self._inside("lineup", lambda: [(f"at:{n}", name, f"Channel {seen}") for seen, n, name in self._know("lineup")])
             rows += self._inside("which", lambda: [(f"{kind}:{k}", name, on(n is not None)) for kind in ("own", "net", "show") for k, name, _what, n in self._know("which")[kind]])
@@ -377,6 +379,8 @@ class Menu:
             page.speak("" if to == FILE else to)
         elif which in ("holidays", "news"):
             page.want_today(f"tv_{which}", not su.conf_get(f"tv_{which}", which == "holidays"))
+        elif which == "mix":
+            su.conf_set("tv_mix_new", not tv.mixing())
         elif which in ("live", "weather"):
             self._touch()
             su.conf_set(f"tv_{which}", not (livenews.on() if which == "live" else su.conf_get("tv_weather", True)))

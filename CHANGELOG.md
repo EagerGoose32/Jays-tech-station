@@ -2,6 +2,9 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.84.0
+- **New titles, mixed in.** What you add to your drive gets on TV the same day, right after what's up next. Would you rather run into it? Switch on **Mix in new titles**, under Channels in the TV's own menu or in TV setup, and it gets on at any time today, in between everything else. Something for kids goes in the part of the day for kids, if your channel has one, and episodes of one show stay in order. It's off until you switch it on, and it counts for what you add after that
+
 ## 3.83.1
 - **Movies run smoothly on the TV.** Every few seconds the picture stumbled a little, and you saw it best when the camera moved. A movie has 24 pictures a second and your screen changes 60 times, so they stay for 2 and 3 of those in turn, and they kept losing their turn. In a test with a movie that went from 147 times a minute to 8
 - **No more freeze shortly after a movie starts**, while the TV works out if the subtitles are on time. That happens in a program of its own now
