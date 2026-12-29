@@ -277,7 +277,7 @@ def save_conf(cfg):
             _conf_news.append("Your settings file was damaged. "
                               + ("Tech Station still knew your settings and saved them again. " if knew else
                                  "Your settings are back to how they were after install. ")
-                              + f"The damaged file is kept as {os.path.basename(kept)} (Settings → Open settings folder).")
+                              + f"The damaged file is kept as {os.path.basename(kept)} (Settings → Your data → Settings → Open).")
 
 
 def conf_get(key, default=None):

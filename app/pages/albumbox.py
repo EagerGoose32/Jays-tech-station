@@ -340,7 +340,7 @@ class AlbumBox:
     def _hide(self):
         su.conf_set("home_albums", False)
         self.app.page("home").fill()
-        self.app.say("Hidden. To get it back: Settings → “Albums when it's quiet”.")
+        self.app.say("Hidden. To get it back: Settings → Home → “Albums when it's quiet”.")
 
 
 class PlayerPicker:

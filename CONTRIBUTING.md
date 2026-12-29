@@ -47,6 +47,7 @@ python3 app/techstation.py
 | `app/pages/devicebox.py`, `app/headphones/quick.py` | What's connected, at the top of Home, and the headphones' noise control there |
 | `app/headphones/multi.py`, `app/pages/multibox.py` | Headphones that are on two devices at once: connecting, disconnecting and swapping the others (Home and the Headphones page both use it), and the line for it on Home |
 | `app/icons/` | Home's drawings, from [Lucide](https://lucide.dev). To add one, copy its SVG in as it is; `ui.Icon` colors it |
+| `app/pages/settings.py` | Settings, one section at a time (`SECTIONS`). A new setting is a line in its section's `_make_…`. `ui.group()` makes a card of them. Link to a section with `app.open_page("settings:look")` |
 | `app/layout.py` | What Home and the page list show: categories, page order, and which pages share a spot as tabs (`TABS`) |
 | `app/*.py` | Logic that pages share (drives, Wi-Fi, hotspot, wardriving, adb…) |
 | `app/ui.py` | Colors (CSS) and little widget helpers (`ui.card`, `ui.button`, `ui.switch`…) |

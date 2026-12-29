@@ -38,7 +38,7 @@ def receiver():
 def where_to_type():
     """(title, what to do) when you're at a text box without a keyboard."""
     if not installed():
-        return "Your phone can be the keyboard", "Get the Phone Keys add-on: Settings → Add-ons."
+        return "Your phone can be the keyboard", "Get the Phone Keys add-on: Settings → Tools & add-ons."
     st = receiver()
     if st is None:
         return "Phone Keys isn't running", "Press Restart receiver on the Phone Keys page."

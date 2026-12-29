@@ -47,6 +47,11 @@ button.side-set:hover { background: #21191c; }
 button.side-set.here { background: #2a2024; border-left-color: #e5484d; }
 button.side-set.here label { color: #ffffff; }
 button.gear.here { background: #c9252d; border-color: #e5484d; color: #ffffff; }
+button.side-set.side-back { border-top: none; border-bottom: 1px solid #2a2024; margin-bottom: 6px; }
+.card.rows { padding: 2px 16px; }
+.srow { padding: 11px 0; border-top: 1px solid #2e2428; }
+.srow:first-child { border-top: none; }
+.badge { background: #c9252d; color: #ffffff; border-radius: 9px; padding: 1px 8px; font-size: 80%; font-weight: bold; }
 .search-hit { background-color: rgba(229, 72, 77, 0.30); border-radius: 8px; }
 .th-edit entry { background: #21191c; border: 1px solid #382b30; border-radius: 8px; color: #f4ebe6; }
 .side-head { font-size: 78%; font-weight: bold; color: #9d8c8b; letter-spacing: 1px; }
@@ -284,6 +289,8 @@ button.go, button:checked, .rooms button.here, button.gear.here { background: #c
 .bad { color: #ff9ea1; }
 .th-side row:selected, button.side-set.here { background: #c9252d; color: #ffffff; }
 button.side-set { border-color: transparent; border-top-color: #b9adb1; }
+button.side-set.side-back { border-bottom-color: #b9adb1; }
+.srow { border-top-color: #7d7276; }
 button.side-set label { color: #ffffff; }
 """
 
@@ -534,7 +541,7 @@ def card(title=None, subtitle=None):
 
 def setting_row(title, widget, hint=None):
     """Label on the left (with optional hint underneath), control on the right."""
-    left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER)
     left.pack_start(label(title), False, False, 0)
     if hint:
         left.pack_start(label(hint, "dim", "small", wrap=True), False, False, 0)
@@ -544,6 +551,29 @@ def setting_row(title, widget, hint=None):
     row.pack_end(widget, False, False, 0)
     name_it(widget, title, hint or "")
     return row
+
+
+class Column(Gtk.Box):
+    """What's on a page with switches: not wider than this, or a switch ends up far from its name. In the middle of what's left."""
+    WIDE = 760
+
+    def __init__(self, *widgets, gap=18):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=gap, halign=Gtk.Align.CENTER)
+        for w in widgets:
+            self.pack_start(w, False, False, 0)
+
+    def do_get_preferred_width(self):
+        least, _wants = Gtk.Box.do_get_preferred_width(self)
+        return least, max(least, px(self.WIDE))
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+
+def group(title, *rows, about=None):
+    """Settings that belong together: a title, and a card with thin lines between the rows."""
+    card_ = cls(vbox(*(cls(r, "srow") for r in rows), gap=0), "card", "rows")
+    return vbox(*([label(title, "h")] if title else []), *([label(about, "dim", "small", wrap=True)] if about else []), card_, gap=7)
 
 
 def combo(options, active=None, fn=None):
