@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.83.1
+- **Movies run smoothly on the TV.** Every few seconds the picture stumbled a little, and you saw it best when the camera moved. A movie has 24 pictures a second and your screen changes 60 times, so they stay for 2 and 3 of those in turn, and they kept losing their turn. In a test with a movie that went from 147 times a minute to 8
+- **No more freeze shortly after a movie starts**, while the TV works out if the subtitles are on time. That happens in a program of its own now
+- The channel's name for the logo isn't looked up every second any more
+
 ## 3.83.0
 - **Al Jazeera on the news channel**, live and around the clock: the English one, for the Middle East, the US and the rest of the world, and the Arabic one. L1 and R1 go to them, and they're in the TV's own menu and in TV setup. It's their own free stream. The English one has no captions to switch on
 - **Local stays local.** You only get Al Jazeera if you pick it, never because News 12 is off the air. And a weather warning for your town goes to a New York station, also when Al Jazeera is the one you watch

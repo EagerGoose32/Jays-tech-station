@@ -12,6 +12,7 @@ import re
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -194,10 +195,10 @@ class Listen:
         if p:
             p.kill()
 
-    def _run(self, cmd):
+    def _run(self, cmd, program=("ffmpeg", "-nostdin", "-v", "error", "-y")):
         """Behind everything else: what you watch comes from the same drive."""
         gentle = [x for x in (["nice", "-n", "15"], ["ionice", "-c", "3"]) if shutil.which(x[0])]
-        self._p = p = subprocess.Popen([*sum(gentle, []), "ffmpeg", "-nostdin", "-v", "error", "-y", *cmd], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        self._p = p = subprocess.Popen([*sum(gentle, []), *program, *cmd], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         if self.stopped:
             p.kill()
         return p.communicate()[0]
@@ -231,7 +232,7 @@ class Listen:
 
     def _listen(self, folder):
         apart = bool(self.subs.get("external"))
-        lines, curves = self._apart(folder) if apart else [], []
+        lines, parts = self._apart(folder) if apart else [], []
         if apart and len(lines) < FEW:
             return None
         pictures = self.subs.get("codec") in PICTURES
@@ -242,13 +243,35 @@ class Listen:
             got = self._run([*(["-ss", f"{at:.3f}", "-t", str(long)] if long else []), "-i", self.video, "-filter_complex", self._graph(), "-map", "[o]", "-f", "f32le", "pipe:1", *inside])
             if self.stopped:
                 return None
-            squares = array.array("f")
-            squares.frombytes(got[:len(got) // 8 * 8])
-            if len(squares) < 2 * RATE * 60:
+            if len(got) // 8 < RATE * 60:
                 continue
-            curves.append(Curve(squares, at))
+            parts.append((os.path.join(folder, f"part{len(parts)}"), at))
+            with open(parts[-1][0], "wb") as f:
+                f.write(got[:len(got) // 8 * 8])
             if not apart:
                 with open(words, encoding="utf-8", errors="replace") as f:
                     text = f.read()
                 lines += [(a + at, b + at, n) for a, b, n in (drawn if pictures else spoken)(text) if a < (long or a + 1)]  # (ffmpeg gives some from after that part too)
-        return match(curves, lines) if curves and not self.stopped else None
+        if not parts or self.stopped:
+            return None
+        # (in a Python of its own: in ours, the picture of what you watch stands still while it counts)
+        with open(os.path.join(folder, "all"), "w", encoding="utf-8") as f:
+            json.dump([parts, lines], f)
+        got = self._run([os.path.join(folder, "all")], (sys.executable, os.path.abspath(__file__)))
+        return None if self.stopped else json.loads(got)
+
+
+def _alone(file):
+    with open(file, encoding="utf-8") as f:
+        parts, lines = json.load(f)
+    curves = []
+    for part, at in parts:
+        squares = array.array("f")
+        with open(part, "rb") as f:
+            squares.frombytes(f.read())
+        curves.append(Curve(squares, at))
+    print(json.dumps(match(curves, lines)))
+
+
+if __name__ == "__main__":
+    _alone(sys.argv[1])
