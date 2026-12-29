@@ -28,7 +28,7 @@ SPEED = 3500000        # bits a second at most: that's 720 lines. More is a lot 
 PAGE = 14              # seconds a headline stays
 NEWER = 600            # seconds between two looks at the feeds,
 RETRY = 60             # and if that didn't work, or no radio did
-ABOUT = "Live local news, all day. L1 and R1 are the other stations. Hold one for the headlines with news radio."
+ABOUT = "Live news, all day. L1 and R1 are the other stations. Hold one for the headlines with news radio."
 READS = "Headlines from around here and the rest of the world, with live news radio. Hold L1 or R1 for live video."
 VPN = "YOUR VPN IS ON, AND STATIONS OFTEN REFUSE THOSE", "Pause it for the picture. It comes back by itself then."
 AWAY = "NO STATION ANSWERS RIGHT NOW", "It keeps looking, and the picture comes back by itself."
@@ -95,9 +95,11 @@ class Live:
     # ------------------------------------------------------------ coming on
     def start(self):
         """You flipped to it, or it's time to try again."""
+        near = self.page.brk.near
+
         def look():  # (is the VPN on: that takes a moment)
             privacy.check(SERVICE)
-            return livenews.line()
+            return livenews.line(near)
 
         def found(r):
             if isinstance(r, Exception):
@@ -406,6 +408,7 @@ class Live:
         su.conf_set("tv_live_station", key)
         su.conf_set("tv_live_show", "video")
         self.some, self.at, self.wait = [], 0, 0
+        self.page.brk.wide()
         if self.here:
             self.page.tune(self.n)
             self.page.say(self.name.upper())

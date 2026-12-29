@@ -24,7 +24,10 @@ STATIONS = {  # key: (what to call it, what it's about, its stream). The first o
                "https://cda7bae2.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fTmV3czEyTmV3WW9ya19ITFM/playlist.m3u8"),
     "fox5": ("FOX 5 New York", "New York and around it", "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00488-foxdigital-wnyw-lgus/playlist.m3u8"),
     "cbs": ("CBS News New York", "New York, New Jersey and Connecticut", "https://cbsn-ny.cbsnstream.cbsnews.com/out/v1/ec3897d58a9b45129a77d67aa247d136/master.m3u8"),
+    "aje": ("Al Jazeera English", "The Middle East, the US and the rest of the world", "https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8"),
+    "aja": ("Al Jazeera Arabic", "The Middle East and the rest of the world, in Arabic", "https://live-hls-web-aja.getaj.net/AJA/index.m3u8"),
 }
+WORLD = {"aje", "aja"}     # not from around here. So you only get one of these if you picked it
 # Free news radio, live: (what to call it, its stream). Talk, so it's about 40 MB an hour
 RADIO = {"npr": ("NPR", "https://npr-ice.streamguys1.com/live.mp3"), "wnyc": ("WNYC", "https://fm939.wnyc.org/wnycfm")}
 # The headlines: (whose, is it about around here, its RSS feed). Only their title and the first lines, with the name of who wrote it
@@ -83,13 +86,13 @@ def station():
     return k if k in dict(choices()) else next(iter(STATIONS))
 
 
-def line():
-    """[(key, name, what it's about, its stream)] in the order to try them: yours first, and if that's off the air the others. Not instead of an address of your own:
-    then you'd be looking at something you never asked for."""
+def line(near=False):
+    """[(key, name, what it's about, its stream)] in the order to try them: yours first, and if that's off the air the ones from around here. Not instead of an address
+    of your own: then you'd be looking at something you never asked for. near: it's about your town, so nothing from the other side of the world."""
     k = station()
     if k == OWN:
         return [(OWN, "Your own station", "", own())]
-    return [(k, *STATIONS[k]), *((o, *x) for o, x in STATIONS.items() if o != k)]
+    return [(o, *STATIONS[o]) for o in sorted(STATIONS, key=lambda o: o != k) if o not in WORLD or o == k and not near]
 
 
 def host(url):

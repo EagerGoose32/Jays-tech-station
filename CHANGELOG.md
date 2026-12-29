@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.83.0
+- **Al Jazeera on the news channel**, live and around the clock: the English one, for the Middle East, the US and the rest of the world, and the Arabic one. L1 and R1 go to them, and they're in the TV's own menu and in TV setup. It's their own free stream. The English one has no captions to switch on
+- **Local stays local.** You only get Al Jazeera if you pick it, never because News 12 is off the air. And a weather warning for your town goes to a New York station, also when Al Jazeera is the one you watch
+
 ## 3.82.1
 - **The TV's news says every story once.** The headlines page had the same story over and over, in the words of each newsroom: on 28 December 5 of its 18 headlines were about Cuba, and 4 about one storm. Now it's one of each, and the room goes to other news.
 - **The headlines go on where they were.** Every 10 minutes it reads the news again, and if they had reworded the headline you were on, it started over at the first one. What's new comes next now.

@@ -519,8 +519,8 @@ class TvSetup:
         for w in self.live.get_children():
             w.destroy()
         page.live.number([c["id"] for c in tv.guide(page.lib)])  # (which one that is)
-        self.live.add(ui.label(f"Real local news on channel {page.live.n}, as it's being broadcast. The stations are from New York, and they cover New Jersey and "
-                                                                "Connecticut too. Live somewhere else? Put in an address of your own.", "dim", "small", wrap=True))
+        self.live.add(ui.label(f"Real news on channel {page.live.n}, as it's being broadcast. Three stations are from New York, and they cover New Jersey and "
+                                                                "Connecticut too. Al Jazeera has the Middle East and the rest of the world, in English or Arabic. Live somewhere else? Put in an address of your own.", "dim", "small", wrap=True))
         self._put(self.live, "On the TV", ui.switch(livenews.on(), self._live_on), always="It plays from the internet, 1 to 2 GB an hour. The station and whoever sends its video and ads see your "
                   "IP address, like when you watch on their site.")
         if livenews.on():
@@ -530,8 +530,9 @@ class TvSetup:
             su.background(livenews.vpn, lambda on, w=self.behind: on is True and self.open and w.get_parent() and w.show())
             self._put(self.live, "Watch", ui.combo(list(livenews.SHOWS.items()), livenews.show(), page.live.want_show), "Live video, or headlines with live news radio: about 40 MB an hour. "
                       "On the TV: hold L1 or R1, press H, or it's in its menu.")
-            self._put(self.live, "Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get the next one, and if none of them answers the "
-                      "headlines with news radio. Stations often refuse a VPN. L1 and R1 switch while you watch.")
+            self._put(self.live, "Station", ui.combo(livenews.choices(), livenews.station(), page.live.want), "Is it off the air? Then you get one from New York, and if none of them answers the "
+                      "headlines with news radio. Stations often refuse a VPN. L1 and R1 switch while you watch. "
+                      "A weather warning always goes to one from New York, or your own.")
             self._put(self.live, "Radio", ui.combo([(k, x[0]) for k, x in livenews.RADIO.items()], livenews.radio()[0][0], page.live.want_radio), "What you hear with the headlines.")
             self.address = Gtk.Entry(text=su.conf_get("tv_live_own", ""), width_chars=26, placeholder_text="https://…/live.m3u8")
             self.address.connect("activate", lambda *_: self._live_own())

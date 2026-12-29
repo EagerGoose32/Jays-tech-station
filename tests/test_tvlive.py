@@ -17,7 +17,7 @@ import privacy  # noqa: E402
 import sysutil as su  # noqa: E402
 import tv  # noqa: E402
 
-FIRST, SECOND, THIRD = (x[2] for x in livenews.STATIONS.values())
+FIRST, SECOND, THIRD, AJE, AJA = (x[2] for x in livenews.STATIONS.values())
 MINE = "https://news.example/live.m3u8"
 NPR, WNYC = (x[1] for x in livenews.RADIO.values())
 
@@ -53,6 +53,13 @@ class Which(unittest.TestCase):
         self.assertEqual([x[3] for x in livenews.line()], [FIRST, SECOND, THIRD])
         self.conf["tv_live_station"] = "cbs"
         self.assertEqual([x[3] for x in livenews.line()], [THIRD, FIRST, SECOND])
+        self.conf["tv_live_station"] = "aje"                          # one from far away only if you want it, and it never stands in for a local one
+        self.assertEqual([x[3] for x in livenews.line()], [AJE, FIRST, SECOND, THIRD])
+        self.conf["tv_live_station"] = "aja"
+        self.assertEqual([x[3] for x in livenews.line()], [AJA, FIRST, SECOND, THIRD])
+        self.assertEqual([x[3] for x in livenews.line(near=True)], [FIRST, SECOND, THIRD])
+        self.conf["tv_live_station"] = "cbs"
+        self.assertEqual([x[3] for x in livenews.line(near=True)], [THIRD, FIRST, SECOND])
         self.conf["tv_live_station"] = "gone since the last version"
         self.assertEqual(livenews.station(), "news12")
 
@@ -62,6 +69,7 @@ class Which(unittest.TestCase):
         self.assertNotIn("own", dict(livenews.choices()))
         self.conf["tv_live_own"] = MINE
         self.assertEqual([x[3] for x in livenews.line()], [MINE])     # and never another one instead of it
+        self.assertEqual([x[3] for x in livenews.line(near=True)], [MINE])
 
 
 def feed(*items):
@@ -180,7 +188,7 @@ class Channel(S.Set):
     def setUp(self):
         self.no = ""
         self.asked = []
-        self.up, self.behind, self.news = {FIRST, SECOND, THIRD, MINE}, False, lambda: [story(i) for i in range(5)]
+        self.up, self.behind, self.news = {FIRST, SECOND, THIRD, AJE, AJA, MINE}, False, lambda: [story(i) for i in range(5)]
         for obj, name, new in ((privacy, "why_not", lambda *_a: self.no), (privacy, "note", lambda service, host: self.asked.append((service, host))),
                                (livenews, "answers", self.answers), (livenews, "vpn", lambda: self.behind), (livenews, "headlines", lambda: self.news())):
             p = mock.patch.object(obj, name, new)
@@ -308,7 +316,7 @@ class Channel(S.Set):
         p, live, _mpv = self.refused()
         self.assertIn("VPN", live.why[0])
         p.compose()
-        self.up, self.behind, live.looked = {FIRST, SECOND, THIRD}, False, 0  # you pause it
+        self.up, self.behind, live.looked = {FIRST, SECOND, THIRD, AJE, AJA}, False, 0  # you pause it
         p._second()
         self.assertTrue(T.until(lambda: live.why == self.m.tvlive.AWAY))
         live.again = 0
@@ -517,8 +525,10 @@ class Channel(S.Set):
         self.assertEqual(self.urls()[-1], SECOND)
         p.remote("l1")                                                # (also while it's still coming on)
         p.remote("l1")
-        self.assertEqual(self.store["tv_live_station"], "cbs")
-        self.assertTrue(T.until(lambda: self.urls()[-1] == THIRD))
+        self.assertEqual((self.store["tv_live_station"], p.words), ("aja", "AL JAZEERA ARABIC"))
+        p.remote("l1")
+        self.assertEqual(self.store["tv_live_station"], "aje")
+        self.assertTrue(T.until(lambda: self.urls()[-1] == AJE))
 
     def test_what_live_tv_cant_do(self):
         p, _live, mpv = self.watch()
