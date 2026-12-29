@@ -22,7 +22,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 
 ![The TV tab: a cartoon on channel 4, with subtitles and the channel's logo in the corner](docs/screenshots/tv.png)
 
-- **Channels that make themselves**: Cartoons, Comedy, Drama, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, say what's on each of them down to the seasons, add one for any show or network, and put them in your own order.
+- **Channels that make themselves**: Cartoons, Comedy, Drama, The Mob, Movies, Late Night for the scary ones, and one for each of your biggest shows. In **TV setup** you can switch them off, say what's on each of them down to the seasons, add one for any show or network, and put them in your own order.
 - **A weather channel** with jazz, the way local weather looked on TV around 2005: right now, the next hours, the towns around you and the next 7 days, all day long. Or with your own music. And on any channel, a little chime and a note when rain or snow is on the way, and from when to when. Both are there once you turn on the weather at the top of Home.
 - **Live news** on channel 3, if you switch it on: News 12, FOX 5 or CBS from New York with their live captions, Al Jazeera in English or Arabic, or the address of any free live stream near you. Or flip it to headlines with live news radio (NPR or WNYC), which is also what you get when the stations refuse your VPN.
 - **We interrupt this program:** a dangerous weather warning for your town stops your show and goes to the live news, and ○ brings you back to the second it stopped. Off until you switch it on. It's no replacement for the alerts on your phone.

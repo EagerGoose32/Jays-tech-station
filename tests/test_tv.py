@@ -74,6 +74,29 @@ class Guide(Home):
         self.assertEqual([n for n, *_x in tv.channels(library(shows=some[:2], movies=[]))][:1], [3])  # nothing else: not the same thing twice
         self.assertNotIn(6, [n for n, *_x in tv.channels(library(shows=some[:2], movies=[]))])
 
+    def test_the_mob(self):
+        def about(t, text, *genres, title=None):
+            return {**t, "about": text, "genres": set(genres), "title": title or t["title"]}
+        boss = about(show(5, "Boss", "", 86, long=3300), "The story of a New Jersey mobster and his two families.", "crime", "drama")
+        some = [about(movie(20), "Two friends run a casino for the Mafia.", "crime", "drama"), about(movie(21), "He gets rich in Miami.", "crime", title="Scarface"),
+                about(movie(22), "A prosecutor against a crime family.", "crime")]
+        self.assertTrue(all(map(tv.mob, [boss, *some])))
+        for no in (about(movie(30), "An angry mob storms the castle.", "crime"), about(movie(31), "A masked hero hunts the crime boss of a dark city.", "crime", "science fiction"),
+                   about(movie(32), "The heir of a yakuza family goes to school.", "crime", "animation"), about(movie(33), "He gets rich.", "crime", title="Casino Night"),
+                   about(movie(34), "Two musicians run from gangsters.", "comedy"), about(movie(35), "He counts cards.", "documentary", title="Casino"), movie(36)):
+            self.assertFalse(tv.mob(no), no["about"])
+        base = library()
+        lib = {**base, "shows": [*base["shows"][:4], boss], "movies": base["movies"] + some}
+        on = {n: (name, x) for n, name, x in tv.channels(lib)}
+        self.assertEqual(sorted(on), [4, 5, 7, 8, 9, 11])
+        self.assertEqual((on[7][0], [tv.tvmine.title_of(u)["id"] for u in on[7][1]]), ("The Mob", [5, 20, 21, 22]))
+        self.assertLessEqual({20, 21, 22}, {m["id"] for m in on[8][1]})          # still on Movies
+        row = next(c for c in tv.guide(lib, NOON) if c["id"] == 7)["row"]
+        self.assertEqual({x["kind"] for _a, _b, x, _s in row}, {"episode", "movie"})
+        self.assertNotIn(7, [n for n, *_x in tv.channels({**lib, "movies": base["movies"]})])                       # one show
+        self.assertNotIn(7, [n for n, *_x in tv.channels({**lib, "shows": base["shows"][:4]})])                     # three movies
+        self.assertIn(7, [n for n, *_x in tv.channels({**lib, "shows": [], "movies": [{**some[0], "id": i} for i in range(6)] + base["movies"]})])
+
     def test_your_own_channels(self):
         store = {}
         for name, new in (("conf_get", lambda k, d=None: copy.deepcopy(store.get(k, d))), ("conf_set", store.__setitem__)):

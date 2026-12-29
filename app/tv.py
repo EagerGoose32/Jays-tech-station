@@ -22,7 +22,15 @@ import tvtoday
 MORNING = 5                       # a TV day starts at this hour, so nothing changes while you watch at night
 CARTOON, FUNNY, SCARY = {"animation", "anime", "cartoon"}, {"comedy", "sitcom"}, {"horror", "thriller", "mystery"}
 HEAVY = {"drama", "crime"}
-OURS = 3                          # one more whenever there's another channel by itself, so it's there today already
+OURS = 4                          # one more whenever there's another channel by itself, so it's there today already
+# The Mob: by its description, or by the name of the well-known ones whose description doesn't say it. Only if it's crime, and not one of NO_MOB
+MOB = re.compile(r"\b(mafia|mafios[oi]|mobsters?|(the|irish|jewish|russian|italian|local|chicago|new york) mob|mob (boss|hit|money|kingpin|enforcer|lawyer|war|family|informant)\w*|"
+                 r"cosa nostra|camorra|'?ndrangheta|yakuza|bratva|gangsters?|wise ?guys?|made m[ae]n|crime (famil(y|ies)|boss(es)?|lords?|syndicates?))\b", re.I)
+MOB_NAMES = {"scarface", "carlito's way", "the untouchables", "once upon a time in america", "miller's crossing", "mean streets", "donnie brasco", "a bronx tale", "the many saints of newark",
+             "boardwalk empire", "peaky blinders", "gomorrah", "road to perdition", "eastern promises", "american gangster", "black mass", "bugsy", "gotti", "public enemies", "king of new york",
+             "state of grace", "prizzi's honor", "married to the mob", "analyze this", "analyze that", "get shorty", "lilyhammer", "tulsa king", "mobland", "kill the irishman", "find me guilty",
+             "goodfellas", "casino", "the irishman", "the sopranos", "the godfather", "the godfather part ii", "the godfather part iii", "white heat", "little caesar", "the public enemy"}
+NO_MOB = CARTOON | {"science fiction", "fantasy", "horror"}
 FEW_SHOWS, FEW_MOVIES = 2, 6      # fewer than this is no channel
 A_LOT, ALL_DAY = 40, 3            # a show with this many episodes can have a channel of its own. The biggest ones, no more than this many
 WEATHER = 2                       # the weather channel (pages/tvweather.py). Not made of your library, so it isn't in guide(), and Kodi and Home don't have it
@@ -113,6 +121,14 @@ def place(n, mine=None):
     return (mine or picks())["places"].get(str(n), n)
 
 
+def mob(t):
+    """Is this show or movie about the Mafia and the like? Kodi has no genre for that. You can still tick and untick them (tvinside.py)."""
+    its = _genres_of(t) | t["genres"] & CARTOON
+    if its & NO_MOB or its and "crime" not in its:
+        return False
+    return key(t["title"]).replace("\u2019", "'") in MOB_NAMES or bool(MOB.search(f"{t['title']} {t['about']}"))
+
+
 def _own(shows, lib):
     """(the channels there are by themselves, and {show key: number} of the big shows with one)"""
     cartoons = [x for x in shows if x[0]["genres"] & CARTOON]
@@ -124,6 +140,10 @@ def _own(shows, lib):
     heavy = [x for x in shows if x[0]["genres"] & HEAVY and x not in cartoons and x not in funny]
     if len(heavy) >= FEW_SHOWS and heavy != shows:
         out.append((6, "Drama", heavy))
+    its_shows = [x for x in shows if mob(x[0])]
+    family = its_shows + [m for m in movies if mob(m)]  # (these are on Drama, Movies or Late Night too)
+    if len(family) >= (FEW_SHOWS if its_shows else FEW_MOVIES) and family not in (heavy, shows):
+        out.append((7, "The Mob", family))
     big = sorted((x for x in (cartoons + funny or shows) if len(x[1]) >= A_LOT), key=lambda x: (-len(x[1]), x[0]["id"]))[:ALL_DAY]
     out += [(n, name, some) for n, name, some in ((8, "Movies", movies), (9, "Late Night", [m for m in movies if m["genres"] & SCARY]))
             if len(some) >= FEW_MOVIES]
