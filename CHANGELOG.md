@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.91.0
+- **Rewind and fast forward with a stick.** On the TV, flick the controller's right stick to the side for 10 seconds back or ahead, or keep it there and it winds, faster and faster. Let go and it plays from there. Handy if L1 and R1 are worn out
+- **Pick which one**: □ → The set → Fast forward with, or in TV setup under The set. Right stick, left stick, or only L1 and R1 like before. With the left stick, the D-pad does the volume during a show
+- L1 and R1 still do what they did, and the left stick still gets you around the guide and the menu
+
 ## 3.90.0
 - **Settings got a makeover.** It was one very long page. Now there are ten sections in a list on the left, where the page list usually is: Look, Home, Tabs & page list, Media & TV, Startup & passwords, Notifications, Controller, Your data, Tools & add-ons, and Updates & about. Pick one and you only see that
 - What belongs together sits in a small card, with a line between the settings, and a switch is never far from its name any more, also on a wide screen

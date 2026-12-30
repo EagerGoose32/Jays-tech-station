@@ -15,12 +15,15 @@ BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "
 LEVERS = {0x138: "l2", 0x139: "r2"}
 PUSH, REST = 20000, 13000   # a stick counts as pushed from the first and as let go below the second (of 32767)
 LABELS = {"playstation": ("✕", "○", "□", "△"), "nintendo": ("B", "A", "Y", "X"), "xbox": ("A", "B", "X", "Y")}
+MORE = ("right", "down", "ahead")
+WINDS = ("rewind", "ahead")  # a stick to the left and to the right, while it does that on the TV
 START = {"playstation": "OPTIONS", "nintendo": "+", "xbox": "☰"}
 VENDORS = {"054c": "playstation", "057e": "nintendo"}
 
 
 class Pad:
-    """One controller. feed() turns what it sends into [(key, True for pressed)]; `scroll` is the right stick, -1 to 1."""
+    """One controller. feed() turns what it sends into [(key, True for pressed)]; `scroll` is the right stick, -1 to 1.
+    `winds` is the stick that rewinds and fast forwards now: "left", "right" or "". padnav.py says so."""
 
     def __init__(self, axes, buttons, brand="xbox", name="", fd=None, node=""):
         self.axes, self.brand, self.name, self.fd, self.node = list(axes), brand, name, fd, node
@@ -28,6 +31,8 @@ class Pad:
         if brand == "xbox":  # that driver has its X and Y the other way round
             self.buttons = [{"north": "west", "west": "north"}.get(b, b) for b in self.buttons]
         self.right = 4 if 4 in self.axes else 5
+        self.side = 3 if self.right == 4 else 2  # the right stick, left and right
+        self.winds = ""
         # L2 and R2 are levers here. (On older pads the right stick sits on one of those numbers, and they're buttons)
         self.levers = {2: "l2", 5: "r2"} if self.right == 4 else {}
         if not self.levers:
@@ -51,11 +56,12 @@ class Pad:
                     (self.down.add if value else self.down.discard)(n)
             elif kind == AXIS and n < len(self.axes):
                 code = self.axes[n]
+                self.at[code] = value
                 if code == self.right:
                     self.scroll = 0.0 if abs(value) < 6000 else value / 32767
                 elif code in self.levers:
                     out += self._lever(code, value, first)
-                elif code in (0, 1, 0x10, 0x11):  # the left stick and the d-pad
+                elif code in (0, 1, 0x10, 0x11, self.side):  # the left stick and the d-pad, and the right stick for winding
                     out += self._push(code, value, first)
         return out
 
@@ -69,14 +75,23 @@ class Pad:
         return [] if first and now else [(self.levers[code], now)]
 
     def _push(self, code, value, first):
-        less, more = ("left", "right") if code in (0, 0x10) else ("up", "down")
         was = self.pushed.get(code)
-        if was and abs(value) > REST and (value > 0) == (was == more):
+        if was and abs(value) > REST and (value > 0) == (was in MORE):
             return []
-        now = None if abs(value) < PUSH else more if value > 0 else less
+        now = None if abs(value) < PUSH else self._means(code, value > 0)
         self.pushed[code] = now
         # a missed release still counts, or the ring would keep running that way
         return [] if now == was else [(was, False)] * bool(was) + [(now, True)] * bool(now and not first)
+
+    def _means(self, code, more):
+        """What pushing it that way is."""
+        if code in (0, self.side):
+            if self.winds == ("left" if code == 0 else "right"):
+                other = self.at.get(1 if code == 0 else self.right, 0)
+                return WINDS[more] if abs(self.at[code]) > abs(other) else None  # (mostly up or down isn't meant for this)
+            if code == self.side:
+                return None
+        return (("left", "right") if code in (0, 0x10) else ("up", "down"))[more]
 
 
 def _ask(fd, what, buf):

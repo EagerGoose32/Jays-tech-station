@@ -63,6 +63,23 @@ class Reading(unittest.TestCase):
     def test_options_is_for_the_full_screen(self):
         self.assertEqual(self.pad().feed(sent(1, KEYS.index(0x13B), 1)), [("start", True)])
 
+    def test_a_stick_that_winds(self):
+        p = self.pad()
+        self.assertEqual(p.feed(sent(2, 3, 32767) + sent(2, 3, 0)), [])        # the right stick to the side does nothing, unless the TV is on
+        p.winds = "right"
+        self.assertEqual(p.feed(sent(2, 3, 32767) + sent(2, 3, 25000) + sent(2, 3, 0)), [("ahead", True), ("ahead", False)])
+        self.assertEqual(p.feed(sent(2, 3, 32767) + sent(2, 3, -32767)), [("ahead", True), ("ahead", False), ("rewind", True)])
+        self.assertEqual(p.feed(sent(2, 0, 32767) + sent(2, 0, 0)), [("right", True), ("right", False)])  # the left one is still the volume
+        p.winds = ""                                                             # the menu opens meanwhile: you still let go of the same thing
+        self.assertEqual(p.feed(sent(2, 3, 0)), [("rewind", False)])
+        p.winds = "left"
+        self.assertEqual(p.feed(sent(2, 0, -32767) + sent(2, 0, 0)), [("rewind", True), ("rewind", False)])
+        self.assertEqual(p.feed(sent(2, 6, 32767) + sent(2, 6, 0)), [("right", True), ("right", False)])  # and the d-pad is
+        self.assertEqual(p.feed(sent(2, 1, -32767) + sent(2, 0, 22000)), [("up", True)])  # mostly up
+        old = gp.Pad([0, 1, 2, 5, 0x10, 0x11], KEYS, "xbox")                   # there it's on other numbers
+        old.winds = "right"
+        self.assertEqual(old.feed(sent(2, 2, 32767)), [("ahead", True)])
+
     def test_scrolling(self):
         p = self.pad()
         p.feed(sent(2, 4, 32767))

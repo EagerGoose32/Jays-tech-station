@@ -69,6 +69,7 @@ SCAN = 400     # milliseconds between two looks at how looking at your drive is 
 WARN = "STILL WATCHING? PRESS ANY BUTTON"
 NONE_ON = "All channels are off. Switch some on in Setup."
 JUMP = 10                    # seconds, for a short press on rewind or fast forward
+STICKS = {"right": "Right stick", "left": "Left stick", "": "Only L1 and R1"}  # what rewinds and fast forwards, on a controller
 EARLY = 10                   # seconds into a show: before that, "back" is the show before it, and after that its beginning. Like a CD player
 WIND = 200                   # ms between two pictures while you wind
 GEARS = ((0, 20), (2, 60), (5, 180))  # held for so many seconds: so many times as fast
@@ -97,7 +98,8 @@ class TvPage(ui.Page):
     title = "TV"
     icon = "video-display"
     HOLD = 600                    # ms: this long on □ starts it over, on △ it's the last channel, and L1 and R1 wind (padnav.py)
-    HELD = ("west", "north", "l1", "r1", "back")
+    HELD = ("west", "north", "l1", "r1", "back", "rewind", "ahead")
+    sticks = STICKS
     sub_sizes, sub_looks, fits = SUB_SIZES, SUB_LOOKS, FITS  # (for TV setup)
     changed = None                # TV setup is open: it wants to know when something else is on
 
@@ -934,6 +936,9 @@ class TvPage(ui.Page):
         elif key in ("l1", "r1"):
             way = 1 if key == "r1" else -1
             self.wind(way) if held else self.skip(1) if way > 0 else self.back()
+        elif key in ("rewind", "ahead"):  # a stick (padnav.py)
+            way = 1 if key == "ahead" else -1
+            self.wind(way) if held and self.mode == "video" else self.jump(way * JUMP)
         elif key in ("left", "right"):
             self.louder(4 if key == "right" else -4)
         elif key == "guide" or key == "north" and not held or key == "open" and self.mode == "blue":
@@ -1076,9 +1081,11 @@ class TvPage(ui.Page):
         nav = getattr(self.app, "nav", None)
         if nav and nav.on and getattr(nav, "pad", None):
             yes, no, west, north = nav.pad.labels()
+            stick = [(STICKS[self.winds()], "◀◀ ▶▶")] * bool(self.winds() and self.mode == "video")
         else:
+            stick = []
             yes, no, west, north = "Space", "Q", "O", "G"
-        return [(yes, "Play" if self.paused else "Pause"), (north, "Guide"), (west, "Menu"), ("▲ ▼", "Channel"), ("◀ ▶", "Volume"), (no, "Stop" if self.n == tv.VIDEO else "Off" if no == "Q" or not self._full() else "Hold: off")]
+        return [(yes, "Play" if self.paused else "Pause"), (north, "Guide"), (west, "Menu"), ("▲ ▼", "Channel"), ("D-pad ◀ ▶" if stick and self.stick() == "left" else "◀ ▶", "Volume"), *stick, (no, "Stop" if self.n == tv.VIDEO else "Off" if no == "Q" or not self._full() else "Hold: off")]
 
     def show_controls(self, secs=0):
         """On the screen, for a few seconds or until you press something. secs: you asked for them."""
@@ -1551,6 +1558,16 @@ class TvPage(ui.Page):
         self._redraw()
         return True
 
+    def stick(self):
+        """The stick you picked for it."""
+        now = su.conf_get("tv_stick", "right")
+        return now if now in STICKS else "right"
+
+    def winds(self):
+        """And the one that does it now. The left one is for getting around as well, and for the volume where there's nothing to wind."""
+        which = self.stick()
+        return which if self.on and not self.menu and not self.guide and (which == "right" or self.mode == "video") else ""
+
     def let_go(self):
         if self._wound:
             self._stay()
@@ -1735,11 +1752,14 @@ class TvPage(ui.Page):
         if self.mode == "live":
             return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu     ▲ ▼ Channel     ◀ ▶ Volume     L1 R1 Another station, hold: headlines     "
                     f"{start} Full screen     {no} Off, hold: right away")
+        by = self.winds()
+        level = "D-pad ◀ ▶ Volume" if by == "left" else "◀ ▶ Volume"
+        wind = f"     {STICKS[by]} ◀◀ ▶▶" if by else ", hold: ◀◀ ▶▶"
         if self.n == tv.VIDEO:
-            return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide     {west} Menu, hold: from the start     ▲ ▼ Channel     ◀ ▶ Volume     "
-                    f"L1 R1 {'Episode' if len(self.tape.row) > 1 else 'Beginning'}, hold: ◀◀ ▶▶     {start} {'Window' if self._full() else 'Full screen'}     {no} Stop, hold: right away")
-        return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu, hold: from the start     ▲ ▼ Channel     ◀ ▶ Volume     "
-                f"L1 R1 Skip, hold: ◀◀ ▶▶     {start} Full screen     {no} Off, hold: right away")
+            return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide     {west} Menu, hold: from the start     ▲ ▼ Channel     {level}     "
+                    f"L1 R1 {'Episode' if len(self.tape.row) > 1 else 'Beginning'}{wind}     {start} {'Window' if self._full() else 'Full screen'}     {no} Stop, hold: right away")
+        return (f"{yes} {'Play' if self.paused else 'Pause'}     {north} Guide, hold: last channel     {west} Menu, hold: from the start     ▲ ▼ Channel     {level}     "
+                f"L1 R1 Skip{wind}     {start} Full screen     {no} Off, hold: right away")
 
     def key(self, ev):
         """A key of the keyboard. True: it was for us."""

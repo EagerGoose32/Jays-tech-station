@@ -13,6 +13,7 @@ import ui
 from pages import keys
 
 AGAIN, FASTER = 380, 110  # ms: holding a direction repeats, first after a moment
+PUSHED = 350              # ms: on the TV, a stick that's still pushed after this winds. Before that it was a flick
 CHECK = 1000              # ms: pads that come and go, and whether we're still in front
 TICK, SPEED = 16, 22      # ms and pixels per tick for the right stick
 MOVES = ("up", "down", "left", "right")
@@ -127,7 +128,7 @@ class Nav:
         self.way, self._again, self._tick, self._check = None, 0, 0, 0
         self.seen = None          # the last dialog we put the ring in
         self.glide = None         # the ring that floats above the window (glide.py), if it has one
-        self._hold = None         # (its timer, which one): □, △, L1 or R1 is down on the TV
+        self._hold = None         # (its timer, which one): □, △, L1, R1 or a stick is down on the TV
         self._kept = None         # (which one, the TV): it's down for so long that it does the other thing, until you let go
         self.away = 0             # how many checks in a row nothing of ours was in front
 
@@ -215,6 +216,8 @@ class Nav:
             self.watches.pop(pad.node, None)
             self.lose(pad.node)
             return False
+        tv = self._tv()
+        pad.winds = tv.winds() if tv else ""
         for key, down in pad.feed(data):
             self.press(key, down, pad)
         if pad.scroll and not self._tick:
@@ -274,10 +277,14 @@ class Nav:
             return
         self._put_mouse_away()
         tv = self._tv()
+        if key in gp.WINDS and (not tv or self.way in ("up", "down")):
+            return
+        if key in ("up", "down") and (self._hold and self._hold[1] in gp.WINDS or self._kept and self._kept[0] in gp.WINDS):
+            return  # (a thumb that isn't quite level shouldn't change the channel)
         if tv and self._for_tv(key):  # it's on: the pad is the remote, from the first press
             self.on, self.pad = True, pad
             if key in tv.HELD:  # a tap or a hold
-                self._hold = self._hold or (GLib.timeout_add(tv.HOLD, self._held_down), key)
+                self._hold = self._hold or (GLib.timeout_add(PUSHED if key in gp.WINDS else tv.HOLD, self._held_down), key)
                 return
         if not self.on:  # the first press only shows you where you are
             self.on, self.pad = True, pad
