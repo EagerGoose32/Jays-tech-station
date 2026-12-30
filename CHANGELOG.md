@@ -2,6 +2,10 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.89.0
+- **More ways into Settings.** There was only the gear. Now **Settings** is also at the bottom of the page list, where it doesn't scroll away, and under the categories on Home. Or press **Ctrl+,** anywhere
+- **The gear lights up** while you're in Settings. Press it again and you're back on the page you came from
+
 ## 3.88.0
 - **Pick what your headphones are on, from Home.** Headphones that can be on two devices at once have a line of their own now: **Dual connection**, with every device they know. A tick means connected. Press one to connect it, or to let it go. Both places taken? It offers to swap, so your phone makes room for your tablet, say. This PC always stays
 - If the one you swap to doesn't answer, the old one is connected again, on the Headphones page too

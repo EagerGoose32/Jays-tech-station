@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.88.0"
+VERSION = "3.89.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -68,8 +68,8 @@ class Window(Gtk.ApplicationWindow):
         if not deco or ":" not in deco or "maximize" not in deco:
             bar.set_decoration_layout("menu:minimize,maximize,close")
         gear = Gtk.Button.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON)
-        gear.set_tooltip_text("Settings")
-        gear.connect("clicked", lambda *_: self.show_page("settings"))
+        self.gear, self._before = ui.cls(gear, "gear"), None  # (the page you were on when you went to Settings)
+        gear.connect("clicked", lambda *_: self.toggle_settings())
         bar.pack_end(gear)
         self.full_btn = Gtk.Button.new_from_icon_name("view-fullscreen-symbolic", Gtk.IconSize.BUTTON)
         self.full_btn.connect("clicked", lambda *_: self.toggle_full())
@@ -105,10 +105,16 @@ class Window(Gtk.ApplicationWindow):
         self.side.connect("row-activated", self._side_activated)
         nav = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         nav.add(self.side)
-        nav.set_size_request(ui.SIDE, -1)
-        ui.cls(nav, "th-side")
         ui.cls(self.side, "th-side")
-        self.side_box = nav
+        # Settings isn't in a category, so it has a place of its own under them. That one doesn't scroll away
+        self.side_set = ui.cls(Gtk.Button(), "side-set")
+        self.side_set.add(ui.hbox(ui.Icon("settings", 17), ui.label("Settings"), gap=11))
+        self.side_set.connect("clicked", lambda *_: self.show_page("settings"))
+        ui.describe(self.side_set, "Settings", "Tech Station's own")
+        self.side_box = ui.cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "th-side")
+        self.side_box.set_size_request(ui.SIDE, -1)
+        self.side_box.pack_start(nav, True, True, 0)
+        self.side_box.pack_start(self.side_set, False, False, 0)
         # search: in the title bar, so it's there on every page. The results take over the window while you type
         self.find = Gtk.SearchEntry(placeholder_text="Search, or say what's wrong (Ctrl+K)", width_chars=38)
         self.find.connect("search-changed", self._find_changed)
@@ -130,7 +136,7 @@ class Window(Gtk.ApplicationWindow):
         self._mouse = Gtk.GestureMultiPress(widget=self, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self._mouse.connect("pressed", lambda *_: self.set_focus_visible(False))
         body = Gtk.Box()
-        body.pack_start(nav, False, False, 0)
+        body.pack_start(self.side_box, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
         self.view = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=80)
         self.view.add_named(body, "pages")
@@ -317,6 +323,9 @@ class Window(Gtk.ApplicationWindow):
         if self.dim and self.dim.on:
             self.dim.key(ev)
             return True
+        if ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval == Gdk.KEY_comma:
+            self.toggle_settings()
+            return True
         set_ = self.pages.get("tv")
         if self.stack.get_visible_child_name() == "tv" and self.view.get_visible_child_name() == "pages" and hasattr(set_, "key") and \
                 not isinstance(self.get_focus(), (Gtk.Entry, Gtk.TextView)) and (set_.on or self.get_focus() is set_.area) and set_.key(ev):
@@ -496,6 +505,11 @@ class Window(Gtk.ApplicationWindow):
         for pid, b in self.rooms.items():
             ctx = b.get_style_context()
             (ctx.add_class if pid == cur and not self.editing else ctx.remove_class)("here")
+        here = cur == "settings" and not self.editing
+        for b in (self.gear, self.side_set):
+            (b.get_style_context().add_class if here else b.get_style_context().remove_class)("here")
+        back = self.pages.get(self._before)
+        self.gear.set_tooltip_text(f"Back to {back.title if back else 'Home'} (Ctrl+,)" if here else "Settings (Ctrl+,)")
         self.side_box.set_visible(page and su.conf_get("side_shown", True))
         self.list_btn.set_visible(page)
         self.pin_btn.set_visible(page and cur in self.side_rows)
@@ -772,8 +786,17 @@ class Window(Gtk.ApplicationWindow):
         if self.stack.get_visible_child_name() != pid:
             self.stack.set_visible_child_name(pid)
 
+    def toggle_settings(self):
+        """The gear, and Ctrl+comma: to Settings, and from there back to where you were."""
+        if self.stack.get_visible_child_name() == "settings" and self.view.get_visible_child_name() == "pages":
+            self.go(self._before if self._before in self.pages else "home")
+        else:
+            self.show_page("settings")
+
     def _switched(self, *_):
         name = self.stack.get_visible_child_name()
+        if name == "settings" and self._current != name:
+            self._before = self._current
         was, now = layout.group_of(self.groups, self._current), layout.group_of(self.groups, name)
         if was is not now:
             self._toggled = set()

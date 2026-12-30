@@ -105,6 +105,13 @@ class HomePage(ui.Page):
         self.body.pack_start(self.doors, False, False, 0)
         self.rooms = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # what's behind each door; one shows at most
         self.body.pack_start(self.rooms, False, False, 0)
+        # Tech Station's own settings, under the categories: Home has no page list with them in it
+        self.set_btn = ui.cls(Gtk.Button(halign=Gtk.Align.CENTER), "chip")
+        self.set_btn.add(ui.hbox(ui.Icon("settings", 16), ui.label("Settings"), gap=8))
+        self.set_btn.set_tooltip_text("The look, Home, the TV, updates and more (Ctrl+,)")
+        ui.describe(self.set_btn, "Settings", "The look, Home, the TV, updates and more")
+        self.set_btn.connect("clicked", lambda *_: self.app.open_page("settings"))
+        self.body.pack_start(self.set_btn, False, False, 0)
         self.watch = WatchBox(app, self._rearrange, self._poster_tint, self.widget.reveal)
         self.body.pack_start(self.watch.widget, False, False, 0)
         self.columns, self._size, self._opening, self.tall, self._zoom = 3, (0, 0), False, 0, 1.0

@@ -41,6 +41,12 @@ button.danger { border-color: #e5484d; color: #ff9a9d; }
 .th-side row:hover { background: #21191c; }
 .th-side row.head, .th-side row.head:hover, .th-side row.head:selected { background: transparent; border-left-color: transparent;
   padding: 14px 14px 4px 14px; }
+button.side-set { background: transparent; border: none; border-top: 1px solid #2a2024; border-left: 3px solid transparent; border-radius: 0; padding: 11px 14px; }
+button.side-set label { color: #d6c7c4; }
+button.side-set:hover { background: #21191c; }
+button.side-set.here { background: #2a2024; border-left-color: #e5484d; }
+button.side-set.here label { color: #ffffff; }
+button.gear.here { background: #c9252d; border-color: #e5484d; color: #ffffff; }
 .search-hit { background-color: rgba(229, 72, 77, 0.30); border-radius: 8px; }
 .th-edit entry { background: #21191c; border: 1px solid #382b30; border-radius: 8px; color: #f4ebe6; }
 .side-head { font-size: 78%; font-weight: bold; color: #9d8c8b; letter-spacing: 1px; }
@@ -221,7 +227,7 @@ button.door { background: #1f181b; border: 1px solid transparent; border-radius:
 button.door:hover { background: #2b2226; border-color: #3f3238; }
 button.door:checked { background: #3a1d20; border-color: #e5484d; color: #f4ebe6; }
 * { outline-color: #ff9a9d; outline-style: solid; outline-width: 2px; -gtk-outline-radius: 9px; }  /* where you are with the Tab key. Only drawn while you use the keyboard */
-button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.chip, button.poster, button.mood, button.outpick, button.sayer, button.love, button.star { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
+button.pin, button.small-pin, button.tile, button.door, button.quiet, button.cover, button.album, button.shelf-item, button.chip, button.poster, button.mood, button.outpick, button.sayer, button.love, button.star, button.side-set { outline: 2px solid #ff9a9d; outline-offset: -3px; -gtk-outline-radius: 10px; }
 .phone-tip-window { background: transparent; }
 .phone-tip { background: #2f2328; border: 1px solid #ff9a9d; border-radius: 14px; padding: 12px 16px; }
 .icon { color: #ff9a9d; }
@@ -274,9 +280,11 @@ switch:checked { background: #c9252d; border-color: #ffffff; }
 scale trough, levelbar trough { background: #4b4145; border: 1px solid #d8ced1; }
 menu, popover, tooltip, tooltip.background { background: #000000; border: 1px solid #ffffff; color: #ffffff; }
 .icon, button.mode .icon, button.love .icon, button.star .icon, .say { color: #ffffff; }
-button.go, button:checked, .rooms button.here { background: #c9252d; border: 2px solid #ffffff; color: #ffffff; }
+button.go, button:checked, .rooms button.here, button.gear.here { background: #c9252d; border: 2px solid #ffffff; color: #ffffff; }
 .bad { color: #ff9ea1; }
-.th-side row:selected { background: #c9252d; color: #ffffff; }
+.th-side row:selected, button.side-set.here { background: #c9252d; color: #ffffff; }
+button.side-set { border-color: transparent; border-top-color: #b9adb1; }
+button.side-set label { color: #ffffff; }
 """
 
 # ------------------------------------------------------------------ full screen: everything a bit bigger, instead of small in the middle
