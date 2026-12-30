@@ -2,6 +2,11 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.91.1
+- Fixed: **a worn controller made Tech Station flash from page to page.** A broken D-pad can leak into L2, and L2 switches between Home, Media and Lab, so every twitch was a new page. On the TV's full screen L2 does nothing, so it started when you left it, and switched the TV off too
+- L2 and R2 now have to be down for a moment before they count. One that keeps pressing itself, faster than a finger can, is ignored until you connect the controller again, and Tech Station says so
+- **L2 and R2 switch tabs** can be switched off: Settings → Controller
+
 ## 3.91.0
 - **Rewind and fast forward with a stick.** On the TV, flick the controller's right stick to the side for 10 seconds back or ahead, or keep it there and it winds, faster and faster. Let go and it plays from there. Handy if L1 and R1 are worn out
 - **Pick which one**: □ → The set → Fast forward with, or in TV setup under The set. Right stick, left stick, or only L1 and R1 like before. With the left stick, the D-pad does the volume during a show

@@ -2,6 +2,7 @@
 import os
 import sys
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -59,6 +60,20 @@ class Reading(unittest.TestCase):
                          [("down", False), ("l2", False), ("open", False)])
         self.assertEqual(p.feed(sent(2 | now, 7, 0) + sent(1 | now, 0, 0)), [])  # only once
         self.assertEqual(p.feed(sent(2 | now, 7, 32767) + sent(1 | now, 0, 1)), [])  # and it never presses anything
+
+    def test_a_trigger_that_presses_itself(self):
+        """A broken D-pad that leaks into L2: over half way for a few ms, again and again."""
+        def pull(p, when, ms, axis=2):
+            return p.feed(gp.EVENT.pack(when, 32767, 2, axis) + gp.EVENT.pack((when + ms) & 0xFFFFFFFF, -32767, 2, axis))
+        p = self.pad()
+        for i in range(9):
+            pull(p, i * 200, 90)                     # quick, but a finger
+        self.assertFalse(p.worn("l2"))
+        pull(p, 5000, 8)
+        pull(p, 0xFFFFFFFC, 8)                       # the kernel's clock goes round
+        self.assertEqual((p.worn("l2"), p.lasted["l2"]), (False, 8))
+        pull(p, 6000, 3)
+        self.assertEqual((p.worn("l2"), p.worn("r2")), (True, False))
 
     def test_options_is_for_the_full_screen(self):
         self.assertEqual(self.pad().feed(sent(1, KEYS.index(0x13B), 1)), [("start", True)])
@@ -305,6 +320,47 @@ class Moving(unittest.TestCase):
         self.top, self.store["pad_nav"] = self.win, False
         self.nav.changed()
         self.assertEqual(self.nav.pads, {})
+
+    def pull(self, ms, axis=2, stamp=None):
+        """L2 (or R2, 5) for that long. `stamp`: how long the kernel says it was, if it all arrives at once."""
+        now = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        down, up = gp.EVENT.pack(now, 32767, 2, axis), gp.EVENT.pack((now + (stamp or ms)) & 0xFFFFFFFF, -32767, 2, axis)
+        if stamp:
+            os.write(self.ends[-1], down + up)
+        else:
+            os.write(self.ends[-1], down)
+            until(lambda: False, ms / 1000)
+            os.write(self.ends[-1], up)
+        until(lambda: False, 0.2)
+
+    def test_l2_that_twitches_changes_nothing(self):
+        went, said = [], []
+        self.nav.app, self.nav._room = types.SimpleNamespace(say=said.append), went.append
+        self.win.toggle_full = lambda: None
+        self.nav.on, self.nav.pad = True, self.nav.pads["js0"]
+        self.pull(150)
+        self.pull(150, axis=5)
+        self.pull(0, stamp=120)                      # we were busy, but it was a real one
+        self.assertEqual(went, [-1, 1, -1])
+        for _ in range(12):
+            self.pull(0, stamp=6)
+        self.assertEqual((went, len(said)), ([-1, 1, -1], 1))
+        self.pull(200)                               # by now even a long one isn't trusted
+        self.assertEqual(went, [-1, 1, -1])
+        self.pull(150, axis=5)                       # R2 is fine
+        self.assertEqual((went, self.nav._rooms_by_pad()), ([-1, 1, -1, 1], "R2"))
+        self.store["pad_rooms"] = False
+        self.pull(150, axis=5)
+        self.assertEqual((went[4:], self.nav._rooms_by_pad(), self.nav._squeezed), ([], "", {}))
+
+    def test_unplugged_while_l2_is_down(self):
+        went = []
+        self.nav._room = went.append
+        os.write(self.ends[-1], gp.EVENT.pack(0, 32767, 2, 2))
+        self.assertTrue(until(lambda: self.nav._squeezed))
+        self.nav.lose("js0")
+        until(lambda: False, 0.2)
+        self.assertEqual((went, self.nav._squeezed), ([], {}))
 
     def test_unplugged(self):
         self.push("✕")

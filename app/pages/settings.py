@@ -356,9 +356,12 @@ class SettingsPage(Tabs, ui.Page):
     def _make_pad(self, add):
         self.sw_pad = ui.switch(su.conf_get("pad_nav", True), self._pad_nav)
         self.sw_glide = self._keep("pad_glide")
+        self.sw_pad_rooms = self._keep("pad_rooms")
         add(ui.group(None,
                      ui.setting_row("Control Tech Station with it", self.sw_pad, "It only listens while Tech Station is in front, so it never clicks anything while you "
                                     "play. DS4 Hub's mouse mode waits until you leave."),
+                     ui.setting_row("L2 and R2 switch tabs", self.sw_pad_rooms, "Home, Media and Lab. Switch it off if your controller changes the page by itself. "
+                                    "One that twitches is ignored anyway."),
                      ui.setting_row("The ring glides", self.sw_glide, "From button to button, and the page scrolls along. Off: it jumps. Try that if it leaves smudges "
                                     "behind on an NVIDIA card.")))
 

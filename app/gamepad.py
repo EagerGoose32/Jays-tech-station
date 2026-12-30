@@ -13,6 +13,8 @@ SOUTH = 0x130
 BUTTONS = {SOUTH: "open", 0x131: "back", 0x133: "north", 0x134: "west", 0x136: "l1", 0x137: "r1", 0x13B: "start",
            0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
 LEVERS = {0x138: "l2", 0x139: "r2"}
+SQUEEZES = ("l2", "r2")
+TWITCH, WORN = 30, 3         # ms: no finger lets go of L2 or R2 this fast. That often, and it's the controller
 PUSH, REST = 20000, 13000   # a stick counts as pushed from the first and as let go below the second (of 32767)
 LABELS = {"playstation": ("✕", "○", "□", "△"), "nintendo": ("B", "A", "Y", "X"), "xbox": ("A", "B", "X", "Y")}
 MORE = ("right", "down", "ahead")
@@ -39,6 +41,21 @@ class Pad:
             self.buttons = [LEVERS.get(b, k) for b, k in zip(buttons, self.buttons)]
         self.at, self.pushed, self.scroll, self.rest = {}, {}, 0.0, b""
         self.down = set()    # buttons we said were pressed
+        self.since, self.lasted = {}, {}  # L2 and R2, in the kernel's ms: when it went down, and how long it was the last time
+        self.twitches = {}   # and how often it was too short to be you
+        self.told = set()    # which of them we told you about
+
+    def worn(self, key):
+        """Does L2 or R2 press itself? A broken D-pad can do that: it leaks into the trigger next to it."""
+        return self.twitches.get(key, 0) >= WORN
+
+    def _time(self, key, down, when):
+        if down:
+            self.since[key] = when
+        elif key in self.since:
+            self.lasted[key] = (when - self.since.pop(key)) & 0xFFFFFFFF
+            if self.lasted[key] < TWITCH:
+                self.twitches[key] = self.twitches.get(key, 0) + 1
 
     def labels(self):
         """What's printed on the buttons for (open, back, west, north)."""
@@ -48,8 +65,8 @@ class Pad:
         out, data = [], self.rest + data
         whole = len(data) // EVENT.size * EVENT.size
         self.rest = data[whole:]
-        for _t, value, kind, n in EVENT.iter_unpack(data[:whole]):
-            first, kind = kind & FIRST, kind & ~FIRST
+        for when, value, kind, n in EVENT.iter_unpack(data[:whole]):
+            first, kind, had = kind & FIRST, kind & ~FIRST, len(out)
             if kind == BUTTON and n < len(self.buttons) and self.buttons[n]:
                 if not first or (not value and n in self.down):  # we missed it being let go
                     out.append((self.buttons[n], bool(value)))
@@ -63,6 +80,9 @@ class Pad:
                     out += self._lever(code, value, first)
                 elif code in (0, 1, 0x10, 0x11, self.side):  # the left stick and the d-pad, and the right stick for winding
                     out += self._push(code, value, first)
+            for key, down in out[had:]:
+                if key in SQUEEZES:
+                    self._time(key, down, when)
         return out
 
     def _lever(self, code, value, first):
