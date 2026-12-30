@@ -14,6 +14,7 @@ from pages import keys
 
 AGAIN, FASTER = 380, 110  # ms: holding a direction repeats, first after a moment
 PUSHED = 350              # ms: on the TV, a stick that's still pushed after this winds. Before that it was a flick
+SQUEEZE = 70              # ms: L2 and R2 have to be down this long. They change the page, and a broken one twitches
 CHECK = 1000              # ms: pads that come and go, and whether we're still in front
 TICK, SPEED = 16, 22      # ms and pixels per tick for the right stick
 MOVES = ("up", "down", "left", "right")
@@ -130,6 +131,7 @@ class Nav:
         self.glide = None         # the ring that floats above the window (glide.py), if it has one
         self._hold = None         # (its timer, which one): □, △, L1, R1 or a stick is down on the TV
         self._kept = None         # (which one, the TV): it's down for so long that it does the other thing, until you let go
+        self._squeezed = {}       # {(controller, L2 or R2): the timer until it counts}
         self.away = 0             # how many checks in a row nothing of ours was in front
 
     def attach(self, win):
@@ -219,7 +221,7 @@ class Nav:
         tv = self._tv()
         pad.winds = tv.winds() if tv else ""
         for key, down in pad.feed(data):
-            self.press(key, down, pad)
+            (self._squeeze if key in gp.SQUEEZES else self.press)(key, down, pad)
         if pad.scroll and not self._tick:
             self._tick = GLib.timeout_add(TICK, self._scroll, pad)
         return True
@@ -232,6 +234,8 @@ class Nav:
         if pad:
             os.close(pad.fd)
             pad.scroll = 0.0
+            for at in [a for a in self._squeezed if a[0] == node]:
+                GLib.source_remove(self._squeezed.pop(at))
             self._let_wind()
         self._note()
         if not self.pads:
@@ -260,6 +264,35 @@ class Nav:
             print("controller note:", e)
 
     # ------------------------------------------------------------ the buttons
+    def _squeeze(self, key, down, pad):
+        """L2 and R2 count once they've been down for a moment, and not at all if they press themselves or you switched them off."""
+        at = pad.node, key
+        src = self._squeezed.pop(at, None)
+        if src:
+            GLib.source_remove(src)
+        if down:
+            if not pad.worn(key) and su.conf_get("pad_rooms", True):
+                # (idle: if we were busy, what it did in the meantime is read first)
+                self._squeezed[at] = GLib.timeout_add(SQUEEZE, self._squeezed_enough, at, pad, priority=GLib.PRIORITY_DEFAULT_IDLE)
+            return
+        if src and pad.lasted.get(key, 0) >= SQUEEZE:  # you did mean it, we were just slow
+            self.press(key, True, pad)
+        self.press(key, False, pad)
+        if pad.worn(key) and key not in pad.told:
+            pad.told.add(key)
+            if self.app:
+                self.app.say(f"{key.upper()} on this controller keeps pressing itself, so it's ignored until you connect it again.")
+            self.hint()
+
+    def _squeezed_enough(self, at, pad):
+        self._squeezed.pop(at, None)
+        self.press(at[1], True, pad)
+        return False
+
+    def _rooms_by_pad(self):
+        """L2 and R2 as the hint writes them, or "" if they do nothing."""
+        return " ".join(k.upper() for k in gp.SQUEEZES if not self.pad.worn(k)) if su.conf_get("pad_rooms", True) else ""
+
     def press(self, key, down, pad):
         if not down:
             if key == self.way:
@@ -525,7 +558,8 @@ class Nav:
             if watch and watch.jumps(w):
                 bits.append(f"L1 R1 {watch.jumps(w)}")
             elif self._page() in layout.ROOMS:
-                bits.append("L2 R2 Home, Media, Lab…")
+                if self._rooms_by_pad():
+                    bits.append(self._rooms_by_pad() + " Home, Media, Lab…")
                 bits.append(f"{gp.START[self.pad.brand]} " + ("Window" if getattr(self.win, "full", False) else "Full screen"))
             elif self._tabs():
                 bits.append("L1 R1 Tabs")
