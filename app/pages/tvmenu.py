@@ -44,6 +44,7 @@ HELP = {"line": "Listens when people talk, and moves them so they fit.", "tv_sub
         "mix": "On: at any time today. Off: right after what's up next.",
         "lineup": "Trade numbers with the channel next to it.", "which": "Off doesn't delete anything.",
         "edit": "What's on each of them, and making your own. Opens TV setup.",
+        "stick": "A flick is 10 seconds, holding it winds. With the left one, the D-pad does the volume.",
         "light": "The wall and the set catch the picture's colors.", "beside": "A faint light where it's black now."}
 
 
@@ -163,7 +164,8 @@ class Menu:
     def _set(self):
         page, on = self.page, self._on
         return [("light", "Picture lights the room", on(page.light)), *[("beside", "Next to old shows too", on(su.conf_get("tv_light_full", False)))] * page._full(),
-                ("logos", "Channel logo", on(page.logos)), ("clicks", "Sounds of the set", on(su.conf_get("tv_clicks", True))), ("keys", "Show the controls", None)]
+                ("logos", "Channel logo", on(page.logos)), ("clicks", "Sounds of the set", on(su.conf_get("tv_clicks", True))), ("stick", "Fast forward with", page.sticks[page.stick()]),
+                ("keys", "Show the controls", None)]
 
     def _pick(self):
         p = self.page.player
@@ -367,6 +369,8 @@ class Menu:
             tvbreak.want(kind, turn(list(tvbreak.HOW), tvbreak.how(kind)))
         elif which == "clicks":
             su.conf_set("tv_clicks", not su.conf_get("tv_clicks", True))
+        elif which == "stick":
+            su.conf_set("tv_stick", turn(list(page.sticks), page.stick()))
         elif which == "tv_sub_lang":
             page.read(which, turn(list(mpvlib.LANGUAGES), tv.reading()["want"]))
         elif which == "tv_sub_first":

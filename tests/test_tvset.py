@@ -1443,7 +1443,11 @@ class Set(V.Home):
         p.open_menu("set")                               # unless you ask
         p.menu.at = [r[0] for r in p.menu.rows].index("keys")
         p.remote("open")
-        self.assertEqual((p.menu, len(drawn())), (None, 6))
+        self.assertEqual((p.menu, drawn()[4:6]), (None, ["◀ ▶", "Right stick"]))
+        self.store["tv_stick"] = "left"
+        self.assertEqual(drawn()[4:6], ["D-pad ◀ ▶", "Left stick"])
+        self.store["tv_stick"] = ""
+        self.assertEqual(len(drawn()), 6)
         p.mute = True                                    # that's in the same place
         with mock.patch.object(tube, "volume") as v:
             p.compose()
@@ -1780,6 +1784,76 @@ class Set(V.Home):
             padnav.Nav.press(nav, key, False, None)
         self.assertEqual(did, [("west", False), ("west", True), "let go", ("r1", False), ("r1", True), "let go"])
         self.assertEqual(len(hints), 4)                  # it may say something else now
+
+    def test_a_stick_winds(self):
+        p, mpv = self.p, self.on()
+        self.assertEqual((p.stick(), p.winds()), ("right", "right"))
+        mpv.at, mpv.long = 300.0, 1300.0
+        p._fresh_one = False
+        seeks = lambda: [d for d in mpv.did if d[0] == "seek"]  # noqa: E731
+        p.remote("ahead")                                # a flick
+        self.assertEqual(seeks()[-1], ("seek", 310, False))
+        p._landing = 0
+        p.remote("rewind")
+        self.assertEqual(seeks()[-1], ("seek", 290, False))
+        p._landing = 0
+        p.remote("ahead", held=True)
+        self.assertEqual(p._wound[0], 1)
+        self.assertTrue(T.until(lambda: p._aim > 303))
+        p.let_go()
+        self.assertIsNone(p._wound)
+        self.assertFalse(seeks()[-1][2])                 # and it plays from there, to the second
+        self.assertIn("Right stick ◀◀ ▶▶", p.hint(("✕", "○", "□", "△"), "OPTIONS"))
+        p.remote("west")                                 # the menu and the guide: sticks are for getting around
+        self.assertEqual(p.winds(), "")
+        p.menu.into("set")
+        p.menu.at = [r[0] for r in p.menu.rows].index("stick")
+        self.assertEqual(self.shows("stick"), "Right stick")
+        for want, says in (("left", "Left stick"), ("", "Only L1 and R1"), ("right", "Right stick"), ("left", "Left stick")):
+            p.remote("right")
+            self.assertEqual((self.store["tv_stick"], self.shows("stick")), (want, says))
+        p.remote("west")
+        self.assertEqual((p.menu, p.winds()), (None, "left"))
+        self.assertIn("D-pad ◀ ▶ Volume", p.hint(("✕", "○", "□", "△"), "OPTIONS"))
+        p.mode = "live"                                  # nothing to wind: it's the volume again
+        self.assertEqual(p.winds(), "")
+        self.store["tv_stick"] = "right"
+        p.remote("ahead", held=True)                     # and it doesn't swap the news for headlines
+        self.assertEqual(p.words, "THIS IS LIVE")
+        self.store["tv_stick"] = "something else"
+        self.assertEqual(p.stick(), "right")
+
+    def test_a_stick_from_the_controller_to_the_tv(self):
+        """The whole way, from what the kernel sends."""
+        import gamepad as gp
+        import padnav
+        p, mpv = self.p, self.on()
+        mpv.at, mpv.long, p._fresh_one = 300.0, 1300.0, False
+        (r, w), nav = os.pipe(), padnav.Nav(None)
+        os.set_blocking(r, False)
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+        pad = gp.Pad([0, 1, 2, 3, 4, 5, 0x10, 0x11], [0x130], "playstation", "Pretend", r, "js0")
+        nav._tv, nav.front, nav._for_tv, nav.win = lambda: p if p.on else None, lambda: 1, lambda _k: True, types.SimpleNamespace(pad_hint=None)
+        did, was = [], p.remote
+        self.addCleanup(setattr, nav, "on", False)
+
+        def send(*what):
+            os.write(w, b"".join(gp.EVENT.pack(0, v, 2, n) for n, v in what))
+            nav._read(pad, padnav.GLib.IOCondition.IN)
+        with mock.patch.object(p, "remote", lambda key, held=False: did.append((key, held)) or was(key, held)):
+            send((3, 32767), (3, 0))
+            self.assertEqual(did, [("ahead", False)])
+            send((3, -32767))
+            self.assertTrue(T.until(lambda: p._wound))
+            send((1, -32767), (1, 0))                    # not quite level: the channel stays
+            self.assertEqual(did, [("ahead", False), ("rewind", True)])
+            send((3, 0))
+            self.assertIsNone(p._wound)
+            p.on = False                                 # off: nothing to do for it, and nothing goes wrong
+            send((3, 32767), (3, 0))
+            self.assertEqual(len(did), 2)
+            p.on = True
 
     def test_the_controller_dies_while_you_wind(self):
         import padnav

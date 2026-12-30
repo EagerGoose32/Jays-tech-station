@@ -56,7 +56,7 @@ It's made for people who are **new to Linux**: everything a button does is expla
 | Menu | □ | O |
 | Pause | ✕ | Space |
 | Next show / back to the beginning | R1 / L1 | N / P |
-| Fast forward / rewind | hold R1 / L1 | L / J (10 seconds) |
+| Fast forward / rewind | right stick ▶ / ◀ (a flick is 10 seconds), or hold R1 / L1 | L / J (10 seconds) |
 | What's on | □ (at the top of the menu) | I |
 | Start it over | hold □ | R |
 | Last channel | hold △ | Tab |

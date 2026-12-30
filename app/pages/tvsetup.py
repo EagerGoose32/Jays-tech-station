@@ -27,6 +27,7 @@ STEPS = (0.1, 0.5)  # seconds the subtitles move: a little, or a lot
 MANY = 10       # with more shows than this you can search
 NO_ROOM = "All the numbers are taken. Switch another one off first."
 BEST = "best"   # the subtitles we'd pick
+L1R1 = "l1r1"   # no stick. (The same: a dropdown needs a name for it)
 AS_IS = "file"  # (a dropdown needs a name for "whatever the file says")
 
 
@@ -236,6 +237,9 @@ class TvSetup:
                   "like 4.png. By its name it stays with the channel when you move that. A see-through .png looks best. It's there the next time you switch to that channel.")
         self._put(area, "Sounds of the set", ui.switch(su.conf_get("tv_clicks", True), lambda on: su.conf_set("tv_clicks", on)), "A click and a hum when it goes on, "
                   "a click and a crackle when it goes off. As loud as the TV is.")
+        self.stick = ui.combo([(k or L1R1, name) for k, name in page.sticks.items()], page.stick() or L1R1, lambda k: su.conf_set("tv_stick", "" if k == L1R1 else k))
+        self._put(area, "Rewind and fast forward with", self.stick, "On a controller. A flick to the side is 10 seconds, and holding it winds, faster and faster. L1 and R1 "
+                  "always do it too. With the left stick, only the D-pad does the volume during a show.")
 
     def _today(self, area):
         """Something of yours that goes with today."""
