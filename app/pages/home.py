@@ -348,7 +348,7 @@ class HomePage(ui.Page):
         done = ui.button("Got it", self._met, "quiet")
         done.set_valign(Gtk.Align.START)
         steps = Gtk.Box(spacing=6)
-        for say, fn in (("Tell it my name", lambda: self.app.open_page("settings")), ("Connect my headphones", lambda: self.devices._add()),
+        for say, fn in (("Tell it my name", lambda: self.app.open_page("settings:home")), ("Connect my headphones", lambda: self.devices._add()),
                         ("Back up my files", lambda: self.app.open_page("backups"))):
             steps.pack_start(ui.button(say, fn), False, False, 0)
         return ui.cls(ui.vbox(ui.hbox(text, done, expand_first=True), steps, gap=10), "card")
@@ -521,7 +521,7 @@ class HomePage(ui.Page):
     def _hide_ask(self):
         su.conf_set("home_ask", False)
         self.fill()
-        self.status("Hidden. To get it back: Settings → “What do you need?”")
+        self.status("Hidden. To get it back: Settings → Home → “What do you need?”")
 
     def _door(self, g, icon, line):
         name, about = ui.label(g["name"], "h", x=0.5), ui.label(line, "dim", "small", wrap=True, x=0.5)

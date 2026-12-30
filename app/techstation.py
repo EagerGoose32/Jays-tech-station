@@ -44,7 +44,7 @@ import updates  # noqa: E402
 import vitals  # noqa: E402
 import weather  # noqa: E402
 
-VERSION = "3.89.0"
+VERSION = "3.90.0"
 APP_ID = "io.github.eagergoose32.JaysTechStation"
 import layout  # noqa: E402
 
@@ -84,7 +84,7 @@ class Window(Gtk.ApplicationWindow):
         self.list_btn.set_tooltip_text("Show or hide the list of pages")
         self.list_btn.connect("clicked", lambda *_: self.show_list(not su.conf_get("side_shown", True)))
         bar.pack_start(self.list_btn)
-        self.upd_btn = ui.hideable(ui.button("Update", lambda: app.open_page("settings"), "go", tip="See what's new"))
+        self.upd_btn = ui.hideable(ui.button("Update", lambda: app.open_page("settings:about"), "go", tip="See what's new"))
         bar.pack_start(self.upd_btn)
         self.pin_btn = ui.hideable(ui.button("☆ Pin", self._pin_here, tip="Keep this page at the top of Home"))
         bar.pack_end(self.pin_btn)
@@ -111,10 +111,12 @@ class Window(Gtk.ApplicationWindow):
         self.side_set.add(ui.hbox(ui.Icon("settings", 17), ui.label("Settings"), gap=11))
         self.side_set.connect("clicked", lambda *_: self.show_page("settings"))
         ui.describe(self.side_set, "Settings", "Tech Station's own")
-        self.side_box = ui.cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "th-side")
+        ours = ui.cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "th-side")
+        ours.pack_start(nav, True, True, 0)
+        ours.pack_start(self.side_set, False, False, 0)
+        self.side_box = Gtk.Stack()  # or the list a page brings itself (own_list), like the sections of Settings
         self.side_box.set_size_request(ui.SIDE, -1)
-        self.side_box.pack_start(nav, True, True, 0)
-        self.side_box.pack_start(self.side_set, False, False, 0)
+        self.side_box.add_named(ours, "pages")
         # search: in the title bar, so it's there on every page. The results take over the window while you type
         self.find = Gtk.SearchEntry(placeholder_text="Search, or say what's wrong (Ctrl+K)", width_chars=38)
         self.find.connect("search-changed", self._find_changed)
@@ -167,6 +169,8 @@ class Window(Gtk.ApplicationWindow):
             self.pages[p.id] = p
             self.stack.add_titled(p.widget, p.id, p.title)
             self.stack.child_set_property(p.widget, "icon-name", p.icon)
+            if hasattr(p, "own_list"):
+                self.side_box.add_named(p.own_list, p.id)
         self.dim = getattr(self.pages.get("media"), "dim", None)  # (it's a plain message if that page crashed)
         if self.dim:
             self.dim.attach(self)
@@ -510,8 +514,12 @@ class Window(Gtk.ApplicationWindow):
             (b.get_style_context().add_class if here else b.get_style_context().remove_class)("here")
         back = self.pages.get(self._before)
         self.gear.set_tooltip_text(f"Back to {back.title if back else 'Home'} (Ctrl+,)" if here else "Settings (Ctrl+,)")
-        self.side_box.set_visible(page and su.conf_get("side_shown", True))
-        self.list_btn.set_visible(page)
+        own = getattr(self.pages.get(cur), "own_list", None)
+        if own is not None:
+            own.came_from(back.title if back else "Home")
+        self.side_box.set_visible(page and (own is not None or su.conf_get("side_shown", True)))
+        self.side_box.set_visible_child_name(cur if own is not None else "pages")
+        self.list_btn.set_visible(page and own is None)
         self.pin_btn.set_visible(page and cur in self.side_rows)
         self.pin_btn.set_label("★ Pinned" if cur in homeinfo.pins() else "☆ Pin")
 
@@ -816,7 +824,7 @@ class Window(Gtk.ApplicationWindow):
         su.conf_set("last_page", getattr(self.pages.get(name), "here", name))
 
     def show_page(self, name=None):
-        want = name or su.conf_get("last_page", "home")
+        want, _, section = (name or su.conf_get("last_page", "home")).partition(":")  # settings:look goes straight to that section
         name = layout.INSIDE.get(want, want)  # pages that share a spot keep their own names
         if name not in self.pages:
             want = name = "home"
@@ -825,6 +833,8 @@ class Window(Gtk.ApplicationWindow):
             self.dim.close()
         if hasattr(self.pages[name], "open_tab"):
             self.pages[name].open_tab(want)
+        if section and hasattr(self.pages[name], "open_section"):
+            self.pages[name].open_section(section)
         was_open = self.get_visible()
         if not was_open and su.conf_get("start_full", False):
             self.fullscreen()
@@ -1224,7 +1234,7 @@ class App(Gtk.Application):
                 "wallet": lambda: WalletPage(self),
                 "scanlab": lambda: embed.scanlab_page(self),
                 "settings": lambda: SettingsPage(self)}
-        # add-ons you haven't installed don't get a page (Settings → Add-ons lists them)
+        # add-ons you haven't installed don't get a page (Settings → Tools & add-ons lists them)
         from pages.keys import installed as keys_installed
         if not embed.ds4_installed() and not su.FAKE:
             made.pop("controller")
@@ -1248,6 +1258,8 @@ class App(Gtk.Application):
             built[spot] = TabbedPage(self, title, [(built[p], label) for p, label in parts])
         if hasattr(built["network"], "add_part"):
             built["network"].add_part(built["channels"], "Channels")
+        if hasattr(built["settings"], "take_tools"):
+            built["settings"].take_tools(built["toolbox"])
         self.pages = [built[p] for p in ORDER if p in built]
         ui.install_css(1)  # ours last, so the embedded apps match
         self.win = Window(self)
@@ -1304,7 +1316,7 @@ class App(Gtk.Application):
         """Say so when the settings file was damaged or can't be read, and save what couldn't be saved before."""
         for text in su.conf_check():
             print("settings:", text)
-            self.notify("jays-tech-station-settings", "Your settings", text, page="settings")
+            self.notify("jays-tech-station-settings", "Your settings", text, page="settings:data")
         return True
 
     def _hotspot_autostart(self):
@@ -1441,7 +1453,7 @@ class App(Gtk.Application):
                 updates.remember(last=int(time.time()), found=new, **({"told": new[0][0]} if new else {}))
                 if new and new[0][0] != told and not done:  # once per version, and not when you're already looking
                     self.notify("jays-tech-station-update", f"Tech Station {new[0][0]} is out",
-                                "See what's new and update in Settings.", page="settings")
+                                "See what's new and update in Settings.", page="settings:about")
             self.show_update()
             if done:
                 done(updates.explain(r) if isinstance(r, Exception) else None)

@@ -1,5 +1,5 @@
-"""Settings: startup & tray, Home and the page list, look, notifications, your data, back up / restore settings,
-the tools Tech Station relies on, and about."""
+"""Settings: one section at a time, with a list of them where the page list is on other pages. A new setting is a line in the _make_… of its section.
+The Tools page is one of the sections too."""
 import datetime as dt
 import json
 import os
@@ -8,7 +8,7 @@ import shlex
 import shutil
 import sys
 
-from gi.repository import GLib, Gtk
+from gi.repository import GLib, Gtk, Pango
 
 import claudecode
 import daily
@@ -16,10 +16,10 @@ import layout
 import longterm
 import places
 import sysutil as su
-import tools
 import tv
 import ui
 import updates
+from pages.tabbed import Tabs
 from pages.tvsetup import TvSetup
 
 APP_DIR = os.path.join(su.HOME, ".local", "share", "jays-tech-station", "app")
@@ -73,184 +73,123 @@ def set_autostart(on):
                 f"X-GNOME-Autostart-enabled={'true' if on else 'false'}\n")
 
 
-class SettingsPage(ui.Page):
+# The sections: (name, icon, what the list calls it, one line at the top). "toolbox" is the Tools page, which moves in later
+SECTIONS = [("look", "palette", "Look", "Colors, letters and the full screen."),
+            ("home", "house", "Home", "What's on the Home page."),
+            ("list", "list", "Tabs & page list", "What's at the top of the window, and the pages beside it."),
+            ("media", "tv", "Media & TV", "The TV, its channels, and how your movies and shows play."),
+            ("start", "power", "Startup & passwords", "What happens when you log in, and when it asks for your password."),
+            ("notify", "bell", "Notifications", "Desktop pop-ups for things that happen while the window is closed."),
+            ("pad", "gamepad-2", "Controller", "Plug one in or connect it over Bluetooth, then press any button while Tech Station is in front. "
+                                               "The bar at the bottom shows what the buttons do."),
+            ("data", "database", "Your data", "Where Tech Station keeps things. Nothing here is uploaded anywhere."),
+            ("toolbox", "toolbox", "Tools & add-ons", ""),
+            ("about", "refresh-cw", "Updates & about", "Which version you have, and what's new in it.")]
+
+
+class SectionList(Gtk.Box):
+    """The list beside Settings, in the place of the page list: its sections, with the way back on top."""
+
+    def __init__(self, stack, back):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        ui.cls(self, "th-side")
+        self.stack, self.rows, self.badge = stack, {}, ui.hideable(ui.label("New", "badge"))
+        self.back_l = ui.label("")
+        self.back_l.set_ellipsize(Pango.EllipsizeMode.END)
+        self.back = ui.cls(Gtk.Button(), "side-set", "side-back")
+        self.back.add(ui.hbox(ui.Icon("arrow-left", 17), self.back_l, gap=11))
+        self.back.connect("clicked", lambda *_: back())
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        for key, icon, name, _about in SECTIONS:
+            row = Gtk.ListBoxRow()
+            line = ui.hbox(ui.Icon(icon, 17), ui.label(name), gap=11)
+            if key == "about":
+                line.pack_end(self.badge, False, False, 0)
+            row.add(line)
+            row.key = key
+            self.rows[key] = row
+            self.list.add(row)
+        self.list.connect("row-activated", lambda _l, row: stack.set_visible_child_name(row.key))
+        stack.connect("notify::visible-child-name", lambda *_: self.follow())
+        self.pack_start(self.back, False, False, 0)
+        self.pack_start(ui.scrolled(self.list), True, True, 0)
+        self.came_from("Home")
+        self.show_all()
+
+    def follow(self):
+        row = self.rows.get(self.stack.get_visible_child_name())
+        if row is not None and self.list.get_selected_row() is not row:
+            self.list.select_row(row)
+
+    def came_from(self, title):
+        self.back_l.set_text(f"Back to {title}")
+        ui.describe(self.back, f"Back to {title}")
+
+
+class SettingsPage(Tabs, ui.Page):
     id = "settings"
     title = "Settings"
     icon = "emblem-system"
 
     def __init__(self, app):
         super().__init__(app)
-        self.header("Settings", "How Tech Station itself behaves: startup, Home, the look, and your data.")
-        self._loading = False
-        b = self.body
+        self._loading, self._data = False, None
+        self.widget = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=90)
+        self.use_tabs(self.widget)
+        for key, _icon, name, about in SECTIONS:
+            if key != "toolbox":
+                col = ui.Column(ui.vbox(ui.label(name, "h1"), ui.label(about, "dim", wrap=True), gap=4))
+                getattr(self, "_make_" + key)(lambda w, col=col: col.pack_start(w, False, False, 0))
+                body = ui.page_box()
+                body.pack_start(col, False, False, 0)
+                sc = ui.scrolled(body)
+                sc.show_all()
+                self.tabs.add_titled(sc, key, name)
+        self.own_list = SectionList(self.tabs, lambda: self.app.win.toggle_settings())  # the window puts it where the page list is
+        self.own_list.follow()
 
-        # ---- updates
-        c, x = ui.card("Updates")
-        self.upd_l = ui.label("", "b", wrap=True)
-        x.pack_start(self.upd_l, False, False, 0)
-        self.upd_notes = ui.hideable(ui.label("", "small", wrap=True, sel=True))
-        x.pack_start(self.upd_notes, False, False, 0)
-        self.upd_go = ui.hideable(ui.button("Update now", self.update_now, "go", tip="Opens a terminal: downloads the new "
-                                                                                     "version and runs its installer"))
-        self.upd_chk = ui.button("Check now", self.check_now)
-        x.pack_start(ui.hbox(self.upd_go, self.upd_chk), False, False, 0)
-        self.sw_upd = ui.switch(updates.auto(), self._set_auto_update)
-        x.pack_start(ui.setting_row("Check GitHub automatically", self.sw_upd,
-                                    "Once a day, while Tech Station is running. It tells you, and never installs anything by "
-                                    "itself. GitHub sees your IP address, like any website you open; nothing about you or this "
-                                    "PC is sent."), False, False, 0)
-        self._past_updates(x)
-        b.pack_start(c, False, False, 0)
+    def take_tools(self, page):
+        """The Tools page is one of the sections, with the add-ons in it."""
+        at = [k for k, *_ in SECTIONS].index("toolbox")
+        name, body = SECTIONS[at][2], getattr(page, "body", None)
+        self.add_part(page, name)
+        self.tabs.child_set_property(page.widget, "position", at)
+        if body is None:  # that page crashed, and is a plain message now
+            return
+        self.addon_box = ui.cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "card", "rows")
+        col = ui.Column(gap=14)
+        for w in body.get_children():
+            body.remove(w)
+            col.pack_start(w, False, False, 0)
+        col.pack_start(ui.vbox(ui.label("Add-ons", "h"), ui.label("Extra apps that come with Tech Station.", "dim", "small"), self.addon_box, gap=5), False, False, 0)
+        kids = col.get_children()
+        kids[0].set_text(name)  # there are no tabs that say so
+        kids[0].set_no_show_all(False)
+        col.reorder_child(kids[-1], 3)  # under what's missing, not at the end of a long page
+        col.show_all()
+        body.pack_start(col, False, False, 0)
 
-        # ---- easier
-        c, x = ui.card("Easier to see and use")
-        self.size = ui.combo([(k, v[0]) for k, v in ui.SIZES.items()], su.conf_get("text_size", "normal"),
-                             lambda v: (su.conf_set("text_size", v), ui.install_css(1)))
-        x.pack_start(ui.setting_row("Text size", self.size, "Everywhere in Tech Station. On a full screen everything grows along."), False, False, 0)
-        self.sw_contrast = ui.switch(su.conf_get("contrast", False), lambda v: self._loading or (su.conf_set("contrast", v), ui.install_css(1), self.app.win and self.app.win.queue_draw()))
-        x.pack_start(ui.setting_row("Strong contrast", self.sw_contrast, "White on black, with an edge around everything you can press. No lamps in the background."), False, False, 0)
-        self.sw_calm = ui.switch(su.conf_get("calm", False), lambda v: self._loading or (su.conf_set("calm", v), ui.keep_still()))
-        x.pack_start(ui.setting_row("Less movement and flicker", self.sw_calm, "Nothing glides or fades, and the TV shows a still screen instead of static. Goes by itself if your "
-                                    "desktop has animations off."), False, False, 0)
-        x.pack_start(ui.setting_row("Subtitles on the TV", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv"), "subtitles").run()), "On or off, your own subtitle files, "
-                                    "the language, how big, and which color."), False, False, 0)
-        b.pack_start(c, False, False, 0)
+    def open_section(self, key):
+        """Go to one section: from a link that means something in there."""
+        if self.tabs.get_child_by_name(key) is not None:
+            self.tabs.set_visible_child_name(key)
 
-        # ---- startup & tray
-        c, x = ui.card("Startup & tray")
-        self.sw_login = ui.switch(autostart_on(), self._set_login)
-        x.pack_start(ui.setting_row("Start at login", self.sw_login, "Sits in the tray, ready; the window "
-                                                                      "doesn't pop up."), False, False, 0)
-        self.sw_tray = ui.switch(su.conf_get("tray", True), lambda v: self.app.set_tray(v))
-        x.pack_start(ui.setting_row("Keep running in the tray", self.sw_tray,
-                                    "Closing the window hides it instead of quitting, so hotspot, backups and "
-                                    "wardriving keep going."), False, False, 0)
-        self.start_page = ui.combo([("home", "Home")], su.conf_get("start_page", "home"),
-                                   lambda v: self._loading or su.conf_set("start_page", v))
-        x.pack_start(ui.setting_row("Open on", self.start_page), False, False, 0)
-        b.pack_start(c, False, False, 0)
+    def _follow(self):
+        super()._follow()
+        if self._on:
+            self.refresh()
 
-        # ---- passwords
-        c, x = ui.card("Password prompts", "Tech Station itself never runs as administrator. Only the one change you ask for does.")
-        self.sw_every = ui.switch(su.everyday_on(), self._set_everyday)
-        x.pack_start(ui.setting_row("Don't ask for everyday settings", self.sw_every,
-                                    "Power, graphics mode, memory helpers, drive health, Wi-Fi scans, firewall on and the like just "
-                                    "happen. Any program you run could change those too without asking. It still asks before "
-                                    "erasing drives, reading network traffic or keys, installing things, starting Windows, or "
-                                    "turning protection off."), False, False, 0)
-        b.pack_start(c, False, False, 0)
+    # ------------------------------------------------------------ what's in the sections
+    def _keep(self, key, default=True, after=None):
+        """A switch for one of your settings."""
+        def flip(on):
+            if not self._loading:
+                su.conf_set(key, on)
+                if after:
+                    after()
+        return ui.switch(su.conf_get(key, default), flip)
 
-        # ---- home
-        c, x = ui.card("Home & page list", "Drag pages and categories into your own order, rename categories, make new ones, pin "
-                                           "the pages you use most and hide the ones you never do.")
-        x.pack_start(ui.hbox(ui.button("Edit home…", lambda: self.app.win.set_editing(True), "go"),
-                             ui.button("Reset to original", self.reset_side)), False, False, 0)
-        self.side_info = ui.label("", "dim", "small", wrap=True)
-        x.pack_start(self.side_info, False, False, 0)
-        self.name = Gtk.Entry(width_chars=16, max_length=30)
-        name = su.conf_get("home_name")
-        self.name.set_text(daily.account_name() if name is None else name)
-        self.name.connect("changed", lambda e: su.conf_set("home_name", " ".join(e.get_text().split())))
-        x.pack_start(ui.setting_row("Your name", self.name, "For the hello at the top of Home. Empty is fine too. It stays on this "
-                                    "PC."), False, False, 0)
-        self.sw_hellos = ui.switch(su.conf_get("home_hellos", True), lambda v: su.conf_set("home_hellos", v))
-        x.pack_start(ui.setting_row("Different hellos", self.sw_hellos, "A new one when you open Tech Station or come back to Home after a "
-                                    "while. Off: just the time of day."), False, False, 0)
-        self.sw_say = ui.switch(su.conf_get("home_say", True), lambda v: su.conf_set("home_say", v))
-        x.pack_start(ui.setting_row("A line a day", self.sw_say, "One at the top of Home, a new one each day. They come "
-                                    "with the app, so nothing goes online."), False, False, 0)
-        self.sw_sharp = ui.switch(su.conf_get("home_sharp", False), lambda v: self._loading or su.conf_set("home_sharp", v))
-        x.pack_start(ui.setting_row("Sharp instead of kind", self.sw_sharp, "Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing "
-                                    "your ground and seeing through people. The small button next to the line on Home swaps them too."), False, False, 0)
-        x.pack_start(ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "At the top of "
-                                    "Home. Off until you turn it on, because it has to go online."), False, False, 0)
-        self.sw_music = ui.switch(su.conf_get("home_music", True), lambda v: su.conf_set("home_music", v))
-        x.pack_start(ui.setting_row("Now playing", self.sw_music, "The song, its cover and pause / next at the top of Home, from "
-                                    "Spotify, your browser or any other player."), False, False, 0)
-        self.sw_media = ui.switch(su.conf_get("tab_media", True), lambda v: self._tab("tab_media", v))
-        x.pack_start(ui.setting_row("Media tab", self.sw_media, "Next to Home: what's playing, big, with your albums, your movies and shows, "
-                                    "and what you have to watch with."), False, False, 0)
-        self.sw_tv = ui.switch(tv.tab_on(), lambda v: self._tab("tab_tv", v))
-        x.pack_start(ui.setting_row("TV tab", self.sw_tv, "Next to Media: an old TV with channels made of your own shows and movies. Shows up by itself "
-                                    "if you have a Kodi library."), False, False, 0)
-        x.pack_start(ui.setting_row("TV setup", ui.button("Set up…", lambda: TvSetup(self.app.win, self.app.page("tv")).run()), "Which channels there "
-                                    "are, also by network or for one show, and which language it speaks. Also in the TV's own menu."), False, False, 0)
-        x.pack_start(ui.setting_row("TV channels of your own", ui.button("Make one…", lambda: TvSetup(self.app.win, self.app.page("tv"), make=True).run()), "Old horror, short "
-                                    "cartoons, whatever you like: by genre, year, length and more, and by variables you make up yourself, like a mood."), False, False, 0)
-        x.pack_start(ui.setting_row("Play this when…", ui.button("Choose…", lambda: TvSetup(self.app.win, self.app.page("tv"), when=True).run()), "An episode or movie of yours gets on "
-                                    "the TV when something is in the news, or on a holiday."), False, False, 0)
-        self.sw_lab = ui.switch(su.conf_get("tab_lab", True), lambda v: self._tab("tab_lab", v))
-        x.pack_start(ui.setting_row("Lab tab", self.sw_lab, "Next to Home: the gear you plug in, the nerdier pages, and what this PC is made "
-                                    "of."), False, False, 0)
-        self.sw_asktab = ui.switch(claudecode.tab_on(), lambda v: self._tab("tab_ask", v))
-        x.pack_start(ui.setting_row("Ask tab", self.sw_asktab, "Next to Home: ask Claude about your PC. It runs Claude Code, Anthropic's program, "
-                                    "which you install and sign in to yourself. Shows up by itself if you have it."), False, False, 0)
-        self.sw_albums = ui.switch(su.conf_get("home_albums", True), lambda v: self._home("home_albums", v))
-        x.pack_start(ui.setting_row("Albums when it's quiet", self.sw_albums, "A few from your music folder when nothing plays. Click one to "
-                                    "put it on. The ⋮ next to them picks the folder and the player."), False, False, 0)
-        self.sw_near = ui.switch(su.conf_get("home_devices", True), lambda v: self._home("home_devices", v))
-        x.pack_start(ui.setting_row("Connected devices", self.sw_near, "Your Bluetooth things at the top of Home, with noise control "
-                                    "for headphones that have a driver."), False, False, 0)
-        self.sw_glow = ui.switch(su.conf_get("home_glow", True), lambda v: self._home("home_glow", v))
-        x.pack_start(ui.setting_row("The cover lights the room", self.sw_glow, "While music plays, Home glows in the colors of the album "
-                                    "cover."), False, False, 0)
-        self.sw_volume = ui.switch(su.conf_get("home_volume", True), lambda v: self._home("home_volume", v))
-        x.pack_start(ui.setting_row("Volume with the music", self.sw_volume, "A slider and where the sound goes, on the Now playing "
-                                    "card."), False, False, 0)
-        self.sw_strip = ui.switch(su.conf_get("home_strip", True), lambda v: self._home("home_strip", v))
-        x.pack_start(ui.setting_row("Volume and brightness", self.sw_strip, "One slim card with both sliders and night light. It only shows "
-                                    "what this PC has."), False, False, 0)
-        self.sw_moods = ui.switch(su.conf_get("home_moods", True), lambda v: self._home("home_moods", v))
-        x.pack_start(ui.setting_row("Screen moods", self.sw_moods, "Movie, Night, Gaming and Quiet, and your own presets from the Display "
-                                    "page. Press one again and everything goes back to how it was."), False, False, 0)
-        self.sw_watch = ui.switch(su.conf_get("home_watch", True), lambda v: self._home("home_watch", v))
-        x.pack_start(ui.setting_row("Movies and shows", self.sw_watch, "Posters and TV channels from your Kodi library, on Home and on the Media tab. "
-                                    "Only there if you have one. They're already on this PC, so nothing goes online."), False, False, 0)
-        self.sw_fresh = ui.switch(su.conf_get("lib_fresh", True), self._fresh)
-        self.fresh, self._asks_fresh = ui.label("", "dim", "small", wrap=True), 0
-        x.pack_start(ui.setting_row("Keep Kodi up to date", self.sw_fresh, "Something new, renamed or deleted on your drive, or a description you changed (.nfo): "
-                                    "Kodi's library, the posters here and the TV guide follow. It happens in a Kodi you don't see, which looks up new titles online the way "
-                                    "you set it up there."), False, False, 0)
-        x.pack_start(ui.hbox(self.fresh, ui.button("Look now", self._fresh_now), expand_first=True), False, False, 0)
-        self.watch_on = ui.combo([("tv", "The TV"), ("kodi", "Kodi")], su.conf_get("watch_on", "tv"), lambda v: su.conf_set("watch_on", v))
-        x.pack_start(ui.setting_row("Posters play on", self.watch_on, "The TV is the one in the TV tab, so its guide and channels are a press away. Kodi is sharper on a big "
-                                    "screen, and has surround sound. Click right on a poster for the other one, just that time. Your place in a movie or show goes along."), False, False, 0)
-        self.sw_full = ui.switch(su.conf_get("watch_full", True), lambda v: su.conf_set("watch_full", v))
-        x.pack_start(ui.setting_row("Movies fill the screen", self.sw_full, "The TV or Kodi goes full screen when you start something from its poster. F11 "
-                                    "(OPTIONS on a controller) switches the TV between the two, and the \\ key does it in Kodi."), False, False, 0)
-        self.sw_back = ui.switch(su.conf_get("watch_back", True), lambda v: su.conf_set("watch_back", v))
-        x.pack_start(ui.setting_row("Come back after a movie", self.sw_back, "When it's over, or you stop it, you're back at its poster. Kodi closes, "
-                                    "if Tech Station opened it."), False, False, 0)
-        self.sw_usb = ui.switch(su.conf_get("home_usb", True), lambda v: self._home("home_usb", v))
-        x.pack_start(ui.setting_row("Plugged-in drives", self.sw_usb, "USB drives and sticks, with the space that's left and an Eject "
-                                    "button. Gone again when you unplug them."), False, False, 0)
-        self.sw_keys = ui.switch(su.conf_get("home_keys", True), lambda v: self._home("home_keys", v))
-        x.pack_start(ui.setting_row("Phone Keys reminder", self.sw_keys, "Your phone can be this PC's keyboard and touchpad. Says if it's "
-                                    "connected. Only if you have the add-on."), False, False, 0)
-        self.sw_ask = ui.switch(su.conf_get("home_ask", True), lambda v: self._home("home_ask", v))
-        x.pack_start(ui.setting_row("“What do you need?”", self.sw_ask, "Common problems on Home, in plain words. One line once you have pinned "
-                                    "something yourself."), False, False, 0)
-        self.sw_list = ui.switch(su.conf_get("side_shown", True), lambda v: self._loading or self.app.win.show_list(v))
-        x.pack_start(ui.setting_row("Page list beside pages", self.sw_list, "The rest of the category you're in, one click away. "
-                                    "The list button in the title bar does the same."), False, False, 0)
-        self.sw_compact = ui.switch(su.conf_get("side_compact", False),
-                                    lambda v: (su.conf_set("side_compact", v), ui.install_css(1)))
-        x.pack_start(ui.setting_row("Compact page list", self.sw_compact, "Tighter rows."), False, False, 0)
-        b.pack_start(c, False, False, 0)
-
-        # ---- controller
-        c, x = ui.card("Game controller", "Plug one in or connect it over Bluetooth, then press any button while Tech Station is in "
-                                          "front. The bar at the bottom shows what the buttons do.")
-        self.sw_pad = ui.switch(su.conf_get("pad_nav", True), self._pad_nav)
-        x.pack_start(ui.setting_row("Control Tech Station with it", self.sw_pad, "It only listens while Tech Station is in front, so it "
-                                    "never clicks anything while you play. DS4 Hub's mouse mode waits until you leave."), False, False, 0)
-        self.sw_glide = ui.switch(su.conf_get("pad_glide", True), lambda v: su.conf_set("pad_glide", v))
-        x.pack_start(ui.setting_row("The ring glides", self.sw_glide, "From button to button, and the page scrolls along. Off: it jumps. Try that "
-                                    "if it leaves smudges behind on an NVIDIA card."), False, False, 0)
-        b.pack_start(c, False, False, 0)
-
-        # ---- look
-        c, x = ui.card("Look")
+    def _make_look(self, add):
         sw = Gtk.Box(spacing=8)
         cur = su.conf_get("accent", "red")
         first = None
@@ -269,81 +208,202 @@ class SettingsPage(ui.Page):
             sw.pack_start(rb, False, False, 0)
             self.swatches[key] = rb
         self.accent_name = ui.label(ui.ACCENTS.get(cur, ui.ACCENTS["red"])[0], "dim", "small")
-        sw.pack_start(self.accent_name, False, False, 6)
-        x.pack_start(ui.setting_row("Accent color", sw, "Buttons, switches, the selected page."), False, False, 0)
-        self.sw_start_full = ui.switch(su.conf_get("start_full", False), lambda v: su.conf_set("start_full", v))
-        x.pack_start(ui.setting_row("Open full screen", self.sw_start_full, "F11 or the button in the title bar switches any time, and so "
-                                    "does OPTIONS on a controller."), False, False, 0)
-        self.sw_full_big = ui.switch(su.conf_get("full_big", True), lambda v: (su.conf_set("full_big", v), self.app.win and self.app.win.fit_screen()))
-        x.pack_start(ui.setting_row("Bigger on a full screen", self.sw_full_big, "Text, buttons and covers grow with the screen. Off: the same "
-                                    "size as in a window, so more fits."), False, False, 0)
-        b.pack_start(c, False, False, 0)
+        sw.pack_end(self.accent_name, False, False, 4)
+        add(ui.group("Color", ui.setting_row("Accent color", sw, "Buttons, switches, the page you're on.")))
 
-        # ---- notifications
-        c, x = ui.card("Notifications", "Desktop pop-ups for things that happen while the window is closed.")
+        self.size = ui.combo([(k, v[0]) for k, v in ui.SIZES.items()], su.conf_get("text_size", "normal"),
+                             lambda v: (su.conf_set("text_size", v), ui.install_css(1)))
+        self.sw_contrast = self._keep("contrast", False, lambda: (ui.install_css(1), self.app.win and self.app.win.queue_draw()))
+        self.sw_calm = self._keep("calm", False, ui.keep_still)
+        add(ui.group("Easier to see",
+                     ui.setting_row("Text size", self.size, "Everywhere in Tech Station. On a full screen everything grows along."),
+                     ui.setting_row("Strong contrast", self.sw_contrast, "White on black, with an edge around everything you can press. No lamps in the background."),
+                     ui.setting_row("Less movement and flicker", self.sw_calm, "Nothing glides or fades, and the TV shows a still screen instead of static. Goes by "
+                                    "itself if your desktop has animations off.")))
+
+        self.sw_start_full = self._keep("start_full", False)
+        self.sw_full_big = self._keep("full_big", True, lambda: self.app.win and self.app.win.fit_screen())
+        add(ui.group("Full screen",
+                     ui.setting_row("Open full screen", self.sw_start_full, "F11 or the button in the title bar switches any time, and so does OPTIONS on a controller."),
+                     ui.setting_row("Bigger on a full screen", self.sw_full_big, "Text, buttons and covers grow with the screen. Off: the same size as in a window, "
+                                    "so more fits.")))
+
+    def _make_home(self, add):
+        self.name = Gtk.Entry(width_chars=16, max_length=30)
+        name = su.conf_get("home_name")
+        self.name.set_text(daily.account_name() if name is None else name)
+        self.name.connect("changed", lambda e: su.conf_set("home_name", " ".join(e.get_text().split())))
+        self.sw_hellos, self.sw_say = self._keep("home_hellos"), self._keep("home_say")
+        self.sw_sharp = self._keep("home_sharp", False)
+        add(ui.group("Greeting",
+                     ui.setting_row("Your name", self.name, "For the hello at the top. Empty is fine too. It stays on this PC."),
+                     ui.setting_row("Different hellos", self.sw_hellos, "A new one when you open Tech Station or come back to Home after a while. Off: just the time "
+                                    "of day."),
+                     ui.setting_row("A line a day", self.sw_say, "A new one each day. They come with the app, so nothing goes online."),
+                     ui.setting_row("Sharp instead of kind", self.sw_sharp, "Sun Tzu, Machiavelli, Gracián and La Rochefoucauld on standing your ground and seeing "
+                                    "through people. The small button next to the line on Home swaps them too."),
+                     ui.setting_row("Weather", ui.button("Set up…", lambda: self.app.page("home").weather.ask()), "Off until you turn it on, because it has to go online.")))
+
+        again = lambda: self.app.win.pages["home"].fill()  # noqa: E731
+        self.sw_music, self.sw_volume, self.sw_glow = self._keep("home_music"), self._keep("home_volume", after=again), self._keep("home_glow", after=again)
+        self.sw_albums = self._keep("home_albums", after=again)
+        add(ui.group("Music",
+                     ui.setting_row("Now playing", self.sw_music, "The song, its cover and pause / next, from Spotify, your browser or any other player."),
+                     ui.setting_row("Volume with the music", self.sw_volume, "A slider and where the sound goes, on the Now playing card."),
+                     ui.setting_row("The cover lights the room", self.sw_glow, "While music plays, Home glows in the colors of the album cover."),
+                     ui.setting_row("Albums when it's quiet", self.sw_albums, "A few from your music folder when nothing plays. Click one to put it on. The ⋮ next to "
+                                    "them picks the folder and the player.")))
+
+        self.sw_strip, self.sw_moods, self.sw_near = (self._keep(k, after=again) for k in ("home_strip", "home_moods", "home_devices"))
+        self.sw_usb, self.sw_keys = (self._keep(k, after=again) for k in ("home_usb", "home_keys"))
+        add(ui.group("Quick controls",
+                     ui.setting_row("Volume and brightness", self.sw_strip, "One slim card with both sliders and night light. It only shows what this PC has."),
+                     ui.setting_row("Screen moods", self.sw_moods, "Movie, Night, Gaming and Quiet, and your own presets from the Display page. Press one again and "
+                                    "everything goes back to how it was."),
+                     ui.setting_row("Connected devices", self.sw_near, "Your Bluetooth things, with noise control for headphones that have a driver."),
+                     ui.setting_row("Plugged-in drives", self.sw_usb, "USB drives and sticks, with the space that's left and an Eject button. Gone again when you "
+                                    "unplug them."),
+                     ui.setting_row("Phone Keys reminder", self.sw_keys, "Your phone can be this PC's keyboard and touchpad. Says if it's connected. Only if you have "
+                                    "the add-on.")))
+
+        self.sw_ask, self.sw_watch = self._keep("home_ask", after=again), self._keep("home_watch", after=again)
+        add(ui.group("Further down",
+                     ui.setting_row("“What do you need?”", self.sw_ask, "Common problems, in plain words. One line once you have pinned something yourself."),
+                     ui.setting_row("Movies and shows", self.sw_watch, "Posters and TV channels from your Kodi library, on Home and on the Media tab. Only there if you "
+                                    "have one. They're already on this PC, so nothing goes online.")))
+
+    def _make_list(self, add):
+        rooms = lambda: self.app.win.show_rooms()  # noqa: E731
+        self.sw_media, self.sw_lab = self._keep("tab_media", after=rooms), self._keep("tab_lab", after=rooms)
+        self.sw_tv = ui.switch(tv.tab_on(), lambda v: self._tab("tab_tv", v))
+        self.sw_asktab = ui.switch(claudecode.tab_on(), lambda v: self._tab("tab_ask", v))
+        add(ui.group("Tabs next to Home",
+                     ui.setting_row("Media tab", self.sw_media, "What's playing, big, with your albums, your movies and shows, and what you have to watch with."),
+                     ui.setting_row("TV tab", self.sw_tv, "An old TV with channels made of your own shows and movies. Shows up by itself if you have a Kodi library."),
+                     ui.setting_row("Lab tab", self.sw_lab, "The gear you plug in, the nerdier pages, and what this PC is made of."),
+                     ui.setting_row("Ask tab", self.sw_asktab, "Ask Claude about your PC. It runs Claude Code, Anthropic's program, which you install and sign in to "
+                                    "yourself. Shows up by itself if you have it.")))
+
+        edit = ui.setting_row("Your own order", ui.hbox(ui.button("Reset…", self.reset_side), ui.button("Edit home…", lambda: self.app.win.set_editing(True), "go")),
+                              "Drag pages and categories around, rename them, make new ones, pin the pages you use most and hide the ones you never do.")
+        self.side_info = ui.label("", "dim", "small", wrap=True)
+        edit.get_children()[0].pack_start(self.side_info, False, False, 3)
+        self.sw_list = ui.switch(su.conf_get("side_shown", True), lambda v: self._loading or self.app.win.show_list(v))
+        self.sw_compact = self._keep("side_compact", False, lambda: ui.install_css(1))
+        add(ui.group("Pages", edit,
+                     ui.setting_row("Page list beside pages", self.sw_list, "The rest of the category you're in, one click away. The list button in the title bar "
+                                    "does the same."),
+                     ui.setting_row("Compact page list", self.sw_compact, "Tighter rows.")))
+
+        self.start_page = ui.combo([("home", "Home")], su.conf_get("start_page", "home"), lambda v: self._loading or su.conf_set("start_page", v))
+        add(ui.group("When you open Tech Station", ui.setting_row("Open on", self.start_page, "The first page you see.")))
+
+    def _make_media(self, add):
+        setup = lambda *a, **k: TvSetup(self.app.win, self.app.page("tv"), *a, **k).run()  # noqa: E731
+        add(ui.group("The TV",
+                     ui.setting_row("TV setup", ui.button("Set up…", setup), "Which channels there are, also by network or for one show, and which language it speaks. Also in "
+                                    "the TV's own menu."),
+                     ui.setting_row("TV channels of your own", ui.button("Make one…", lambda: setup(make=True)), "Old horror, short cartoons, whatever you like: by genre, year, "
+                                    "length and more, and by variables you make up yourself, like a mood."),
+                     ui.setting_row("Play this when…", ui.button("Choose…", lambda: setup(when=True)), "An episode or movie of yours gets on the TV when something is in the "
+                                    "news, or on a holiday."),
+                     ui.setting_row("Subtitles on the TV", ui.button("Set up…", lambda: setup("subtitles")), "On or off, your own subtitle files, the language, how big, and "
+                                    "which color.")))
+
+        self.watch_on = ui.combo([("tv", "The TV"), ("kodi", "Kodi")], su.conf_get("watch_on", "tv"), lambda v: su.conf_set("watch_on", v))
+        self.sw_full, self.sw_back = self._keep("watch_full"), self._keep("watch_back")
+        add(ui.group("Movies and shows",
+                     ui.setting_row("Posters play on", self.watch_on, "The TV has its guide and channels a press away. Kodi is sharper on a big screen, and has surround "
+                                    "sound. Click right on a poster for the other one, just that time. Your place goes along."),
+                     ui.setting_row("Movies fill the screen", self.sw_full, "When you start something from its poster. F11 (OPTIONS on a controller) switches the TV "
+                                    "between the two, and the \\ key does it in Kodi."),
+                     ui.setting_row("Come back after a movie", self.sw_back, "When it's over, or you stop it, you're back at its poster. Kodi closes, if Tech Station "
+                                    "opened it.")))
+
+        self.sw_fresh = ui.switch(su.conf_get("lib_fresh", True), self._fresh)
+        self.fresh, self._asks_fresh = ui.label("", "dim", "small", wrap=True), 0
+        add(ui.group("Your library",
+                     ui.setting_row("Keep Kodi up to date", self.sw_fresh, "What's new, renamed or deleted on your drive, and descriptions you changed (.nfo), get into "
+                                    "Kodi, the posters and the TV guide. A Kodi you don't see does it, and looks up new titles online the way you set it up there."),
+                     ui.hbox(self.fresh, ui.button("Look now", self._fresh_now), expand_first=True)))
+
+    def _make_start(self, add):
+        self.sw_login = ui.switch(autostart_on(), lambda v: self._loading or self._set_login(v))
+        self.sw_tray = ui.switch(su.conf_get("tray", True), lambda v: self.app.set_tray(v))
+        add(ui.group("Startup",
+                     ui.setting_row("Start at login", self.sw_login, "Sits in the tray, ready; the window doesn't pop up."),
+                     ui.setting_row("Keep running in the tray", self.sw_tray, "Closing the window hides it instead of quitting, so hotspot, backups and wardriving keep "
+                                    "going.")))
+        self.sw_every = ui.switch(su.everyday_on(), self._set_everyday)
+        add(ui.group("Password prompts",
+                     ui.setting_row("Don't ask for everyday settings", self.sw_every,
+                                    "Power, graphics mode, memory helpers, drive health, Wi-Fi scans, firewall on and the like just "
+                                    "happen. Any program you run could change those too without asking. It still asks before "
+                                    "erasing drives, reading network traffic or keys, installing things, starting Windows, or "
+                                    "turning protection off."),
+                     about="Tech Station itself never runs as administrator. Only the one change you ask for does."))
+
+    def _make_notify(self, add):
         n = su.conf_get("notify", {}) or {}
         self.sw_nall = ui.switch(n.get("all", True), lambda v: self._notify("all", v))
-        x.pack_start(ui.setting_row("Show notifications", self.sw_nall), False, False, 0)
-        self.n_sw = {}
-        for k, label in NOTIFY_KINDS:
-            s = ui.switch(n.get(k, True), lambda v, k=k: self._notify(k, v))
-            self.n_sw[k] = s
-            x.pack_start(ui.setting_row("    " + label, s), False, False, 0)
-        x.pack_start(ui.hbox(ui.button("Send a test", lambda: self.app.notify(
-            "jays-tech-station-test", "Tech Station", "Notifications work."))), False, False, 0)
-        b.pack_start(c, False, False, 0)
+        test = ui.button("Send a test", lambda: self.app.notify("jays-tech-station-test", "Tech Station", "Notifications work."))
+        add(ui.group(None, ui.setting_row("Show notifications", self.sw_nall), ui.setting_row("See if they work", test)))
+        self.n_sw = {k: ui.switch(n.get(k, True), lambda v, k=k: self._notify(k, v)) for k, _label in NOTIFY_KINDS}
+        for s in self.n_sw.values():
+            s.set_sensitive(n.get("all", True))
+        add(ui.group("Tell me about", *(ui.setting_row(label, self.n_sw[k]) for k, label in NOTIFY_KINDS)))
 
-        # ---- data
-        c, x = ui.card("Your data", "Where Tech Station keeps things. Nothing here is uploaded anywhere.")
-        self.data_grid = Gtk.Grid(column_spacing=16, row_spacing=6)
-        x.pack_start(self.data_grid, False, False, 0)
+    def _make_pad(self, add):
+        self.sw_pad = ui.switch(su.conf_get("pad_nav", True), self._pad_nav)
+        self.sw_glide = self._keep("pad_glide")
+        add(ui.group(None,
+                     ui.setting_row("Control Tech Station with it", self.sw_pad, "It only listens while Tech Station is in front, so it never clicks anything while you "
+                                    "play. DS4 Hub's mouse mode waits until you leave."),
+                     ui.setting_row("The ring glides", self.sw_glide, "From button to button, and the page scrolls along. Off: it jumps. Try that if it leaves smudges "
+                                    "behind on an NVIDIA card.")))
+
+    def _make_data(self, add):
+        self.with_secrets = Gtk.CheckButton(label="Include saved tokens (WiGLE etc.) in the copy")
+        self.with_secrets.set_margin_top(4)
+        copy = ui.setting_row("Take your settings along", ui.hbox(ui.button("Load a copy…", self.import_), ui.button("Save a copy…", self.export, "go")),
+                              "Everything you set in Tech Station is one file. Save a copy before a reinstall, or move it to another PC.")
+        copy.get_children()[0].pack_start(self.with_secrets, False, False, 0)
+        add(ui.group("Back up & restore settings", copy,
+                     ui.setting_row("Start over", ui.button("Reset all settings…", self.reset_all, "danger"),
+                                    "Your files (reports, captures, the wardriving database) are kept.")))
         rk = Gtk.FileChooserButton(title="Repair kit folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
         os.makedirs(su.repair_dir(), exist_ok=True)
         rk.set_filename(su.repair_dir())
         rk.connect("file-set", lambda w: (su.conf_set("repair_docs", w.get_filename()), self.refresh()))
-        x.pack_start(ui.setting_row("Repair kit folder", rk, "Where job reports, rescues, wipe certificates and "
-                                                             "client diagnostics go."), False, False, 0)
-        x.pack_start(ui.label("Saved logins and tokens", "b"), False, False, 4)
-        self.secret_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        x.pack_start(self.secret_box, False, False, 0)
-        b.pack_start(c, False, False, 0)
+        add(ui.group("Repair kit", ui.setting_row("Repair kit folder", rk, "Where job reports, rescues, wipe certificates and client diagnostics go.")))
+        self.secret_box = ui.cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "card", "rows")
+        add(ui.vbox(ui.label("Saved logins and tokens", "h"), self.secret_box))
+        self.data_box = ui.cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "card", "rows")
+        add(ui.vbox(ui.label("Where it all is", "h"), self.data_box))
 
-        # ---- backup / restore
-        c, x = ui.card("Back up & restore settings", "Everything you set in Tech Station is one file. Save a copy "
-                                                     "before a reinstall, or move it to another PC.")
-        self.with_secrets = Gtk.CheckButton(label="Include saved tokens (WiGLE etc.) in the copy")
-        x.pack_start(ui.hbox(ui.button("Save a copy…", self.export, "go"), ui.button("Load a copy…", self.import_),
-                             self.with_secrets), False, False, 0)
-        x.pack_start(ui.hbox(ui.button("Reset all settings…", self.reset_all, "danger"),
-                             ui.label("Your files (reports, captures, the wardriving database) are kept.", "dim",
-                                      "small")), False, False, 0)
-        b.pack_start(c, False, False, 0)
-
-        # ---- add-ons
-        c, x = ui.card("Add-ons", "Extra apps that come with Tech Station. Install them from the Tech Station "
-                                  "folder whenever you like.")
-        self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        x.pack_start(self.addon_box, False, False, 0)
-        b.pack_start(c, False, False, 0)
-
-        # ---- tools
-        c, x = ui.card("Tools Tech Station uses", "Kodi, FFmpeg, ADB, Nmap and the rest: see what you have, install, update, reinstall or remove them, and find "
-                                                  "Kali Linux tools.")
-        self.tools_l = ui.label("", wrap=True)
-        x.pack_start(self.tools_l, False, False, 0)
-        x.pack_start(ui.hbox(ui.button("Manage tools", lambda: self.app.open_page("toolbox"), "go"),
-                             ui.button("Run the installer", lambda: self.run_installer(), tip="Opens a terminal: puts Tech Station and everything it needs in place again"),
-                             ui.button("Restart Tech Station", self.app.restart)), False, False, 0)
-        b.pack_start(c, False, False, 0)
-
-        # ---- about
-        c, x = ui.card("About")
+    def _make_about(self, add):
+        self.upd_l = ui.label("", "b", wrap=True)
+        self.upd_notes = ui.hideable(ui.label("", "small", wrap=True, sel=True))
+        self.upd_go = ui.hideable(ui.button("Update now", self.update_now, "go", tip="Opens a terminal: downloads the new "
+                                                                                     "version and runs its installer"))
+        self.upd_chk = ui.button("Check now", self.check_now)
+        for b in (self.upd_go, self.upd_chk):
+            b.set_valign(Gtk.Align.CENTER)
+        self.sw_upd = ui.switch(updates.auto(), self._set_auto_update)
+        add(ui.group("Updates",
+                     ui.hbox(ui.vbox(self.upd_l, self.upd_notes, gap=4), self.upd_go, self.upd_chk, expand_first=True),
+                     ui.setting_row("Check GitHub automatically", self.sw_upd,
+                                    "Once a day, while Tech Station is running. It tells you, and never installs anything by "
+                                    "itself. GitHub sees your IP address, like any website you open; nothing about you or this "
+                                    "PC is sent.")))
+        self._past_updates(add)
         self.about = ui.label("", "dim", wrap=True, sel=True)
-        x.pack_start(self.about, False, False, 0)
-        x.pack_start(ui.hbox(ui.button("Read the README", self.readme),
-                             ui.button("Open settings folder", lambda: su.run(["xdg-open", su.CONF_DIR], timeout=3))),
-                     False, False, 0)
-        b.pack_start(c, False, False, 0)
+        add(ui.group("About", self.about,
+                     ui.hbox(ui.button("Read the README", self.readme), ui.button("Open settings folder", lambda: su.run(["xdg-open", su.CONF_DIR], timeout=3)))))
+        add(ui.group("If something's off",
+                     ui.setting_row("Run the installer", ui.button("Run it…", self.run_installer),
+                                    "Puts Tech Station and everything it needs in place again. It opens in a terminal, and your settings are kept."),
+                     ui.setting_row("Restart Tech Station", ui.button("Restart", self.app.restart))))
 
     def _pad_nav(self, on):
         su.conf_set("pad_nav", on)
@@ -354,52 +414,62 @@ class SettingsPage(ui.Page):
             su.conf_set(key, on)
             self.app.win.show_rooms()
 
-    def _home(self, key, on):
-        if not self._loading:
-            su.conf_set(key, on)
-            self.app.win.pages["home"].fill()
-
     # ------------------------------------------------------------ refresh
     def refresh(self):
-        win = self.app.win
-        if win is not None and hasattr(win, "pages"):
-            cur = su.conf_get("start_page", "home")
+        """Only the section you're looking at."""
+        look = getattr(self, "_look_at_" + self.tabs.get_visible_child_name(), None)
+        if look and self.app.win is not None and hasattr(self.app.win, "pages"):
             self._loading = True
-            self.sw_list.set_active(su.conf_get("side_shown", True))
-            self.sw_sharp.set_active(su.conf_get("home_sharp", False))  # and for this one
-            self.sw_ask.set_active(su.conf_get("home_ask", True))  # Home has its own button for this one
-            self.start_page.remove_all()
-            self.start_page.append("home", "Home")
-            self.start_page.append("media", "Media")
-            self.start_page.append("tv", "TV")
-            self.start_page.append("lab", "Lab")
-            self.start_page.append("ask", "Ask")
-            self.start_page.append("last", "The page you were on last")
-            for g in layout.load(list(win.pages)):
-                for pid in g["pages"]:
-                    p = win.pages[pid]
-                    parts = getattr(p, "parts", {})
-                    for x in [pid] + [x for x in parts if x != pid]:  # pages with tabs: any tab can be the first thing
-                        self.start_page.append(x, f"{g['name']} › {p.title}" +
-                                               (f" › {p.tabs.child_get_property(parts[x].widget, 'title')}"
-                                                if x in parts else ""))
-            self.start_page.append("settings", "Settings")
-            self.start_page.append("toolbox", "Settings › Tools")
-            self.start_page.set_active_id(cur if cur else "home") or self.start_page.set_active_id("home")
-            self._loading = False
-            self.fill_fresh()
-            groups = layout.load(list(win.pages))
-            hid = layout.hidden()
-            self.side_info.set_text(f"{len(groups)} categories · {sum(len(g['pages']) for g in groups)} pages"
-                                    + (f" · hidden: {', '.join(win.pages[p].title for p in hid if p in win.pages)}"
-                                       if hid else "") + (" · customized" if layout.is_custom() else " · original"))
+            try:
+                look()
+            finally:
+                self._loading = False
+
+    def _look_at_home(self):
+        self.sw_sharp.set_active(su.conf_get("home_sharp", False))  # Home has a button of its own for these two
+        self.sw_ask.set_active(su.conf_get("home_ask", True))
+
+    def _look_at_list(self):
+        win = self.app.win
+        cur = su.conf_get("start_page", "home")
+        self.sw_list.set_active(su.conf_get("side_shown", True))
+        self.start_page.remove_all()
+        for pid, name in (("home", "Home"), ("media", "Media"), ("tv", "TV"), ("lab", "Lab"), ("ask", "Ask"), ("last", "The page you were on last")):
+            self.start_page.append(pid, name)
+        groups = layout.load(list(win.pages))
+        for g in groups:
+            for pid in g["pages"]:
+                p = win.pages[pid]
+                parts = getattr(p, "parts", {})
+                for x in [pid] + [x for x in parts if x != pid]:  # pages with tabs: any tab can be the first thing
+                    self.start_page.append(x, f"{g['name']} › {p.title}" +
+                                           (f" › {p.tabs.child_get_property(parts[x].widget, 'title')}"
+                                            if x in parts else ""))
+        self.start_page.append("settings", "Settings")
+        self.start_page.append("toolbox", "Settings › Tools")
+        self.start_page.set_active_id(cur if cur else "home") or self.start_page.set_active_id("home")
+        hid = layout.hidden()
+        self.side_info.set_text(f"{len(groups)} categories · {sum(len(g['pages']) for g in groups)} pages"
+                                + (f" · hidden: {', '.join(win.pages[p].title for p in hid if p in win.pages)}"
+                                   if hid else "") + (" · customized" if layout.is_custom() else " · original"))
+
+    def _look_at_media(self):
+        self.fill_fresh()
+
+    def _look_at_start(self):
         self.sw_login.set_active(autostart_on())
-        self._show_everyday()
+        self.sw_every.set_active(su.everyday_on())
+
+    def _look_at_data(self):
         self._fill_secrets()
-        self._fill_addons()
-        su.background(lambda: tools.scan(), self._fill_tools)
         su.background(lambda: [(n, p, os.path.exists(p), du(p) if os.path.exists(p) else 0)
                                for n, p in data_places()], self._fill_data)
+
+    def _look_at_toolbox(self):
+        if hasattr(self, "addon_box"):
+            self._fill_addons()
+
+    def _look_at_about(self):
         self._about()
         self.fill_updates()
 
@@ -420,19 +490,19 @@ class SettingsPage(ui.Page):
         self.status(r[1] if isinstance(r, tuple) else str(r))
 
     def _fill_data(self, rows):
-        if isinstance(rows, Exception):
+        if isinstance(rows, Exception) or rows == self._data:
             return
-        for ch in self.data_grid.get_children():
-            self.data_grid.remove(ch)
-        for i, (name, path, ok, size) in enumerate(rows):
-            self.data_grid.attach(ui.label(name, "b"), 0, i, 1, 1)
-            self.data_grid.attach(ui.label(path.replace(su.HOME, "~"), "dim", "small", "mono"), 1, i, 1, 1)
-            self.data_grid.attach(ui.label(su.human(size) if ok else "not yet", "dim", "small"), 2, i, 1, 1)
+        self._data = rows
+        for ch in self.data_box.get_children():
+            ch.destroy()
+        for name, path, ok, size in rows:
             target = path if os.path.isdir(path) else os.path.dirname(path)
             btn = ui.button("Open", lambda t=target: su.run(["xdg-open", t], timeout=3))
             btn.set_sensitive(ok)
-            self.data_grid.attach(btn, 3, i, 1, 1)
-        self.data_grid.show_all()
+            much = ui.label(su.human(size) if ok else "Nothing yet", "dim", "small")
+            row = ui.setting_row(name, ui.hbox(much, btn, gap=12), path.replace(su.HOME, "~"))
+            self.data_box.pack_start(ui.cls(row, "srow"), False, False, 0)
+        self.data_box.show_all()
 
     def _fill_secrets(self):
         for ch in self.secret_box.get_children():
@@ -445,10 +515,9 @@ class SettingsPage(ui.Page):
             if not v:
                 continue
             any_ = True
-            self.secret_box.pack_start(ui.hbox(ui.label(label), ui.button("Forget", lambda k=key: self.forget(k)),
-                                               expand_first=True), False, False, 0)
+            self.secret_box.pack_start(ui.cls(ui.setting_row(label, ui.button("Forget", lambda k=key: self.forget(k))), "srow"), False, False, 0)
         if not any_:
-            self.secret_box.pack_start(ui.label("Nothing saved.", "dim", "small"), False, False, 0)
+            self.secret_box.pack_start(ui.label("Nothing saved.", "dim", "small", "srow"), False, False, 0)
         self.secret_box.show_all()
 
     def _fill_addons(self):
@@ -465,10 +534,10 @@ class SettingsPage(ui.Page):
                  keys_installed()),
                 ("scan-lab", "Scan Lab", "Flags police, surveillance, drone and tracker signals nearby, and shows the "
                                          "planes overhead", embed.scanlab_installed())):
-            row = ui.hbox(ui.label("✔" if ok else "○", "ok" if ok else "dim"),
-                          ui.vbox(ui.label(name, "b"), ui.label(what, "dim", "small", wrap=True), gap=0))
+            row = ui.hbox(ui.label("✔" if ok else "○", "ok" if ok else "dim"), gap=12)
+            row.pack_start(ui.vbox(ui.label(name, "b"), ui.label(what, "dim", "small", wrap=True), gap=0), True, True, 0)
             row.pack_end(ui.button("Reinstall…" if ok else "Install…", lambda k=key: self.run_installer(f"--with {k}")), False, False, 0)
-            self.addon_box.pack_start(row, False, False, 0)
+            self.addon_box.pack_start(ui.cls(row, "srow"), False, False, 0)
         self.addon_box.show_all()
 
     def _fresh(self, on):
@@ -499,15 +568,6 @@ class SettingsPage(ui.Page):
                 self.fill_fresh()
                 return False
             self._asks_fresh = GLib.timeout_add_seconds(2, again)
-
-    def _fill_tools(self, states):
-        if isinstance(states, Exception):
-            return self.tools_l.set_text("Couldn't look at what you have.")
-        have, lost, new = tools.summary(states)
-        said = [f"{have} of {sum(t['id'] in states for t in tools.CATALOG)} installed", *([f"{len(new)} with an update"] if new else []), *([f"missing: {', '.join(lost)}"] if lost else [])]
-        if not os.path.exists(su.HELPER) and not su.FAKE:
-            said.append("the part that runs as administrator is missing too: run the installer")
-        self.tools_l.set_text(" · ".join(said))
 
     def _about(self):
         import techstation
@@ -542,20 +602,20 @@ class SettingsPage(ui.Page):
         self.upd_notes.set_markup(notes)
         self.upd_notes.set_visible(bool(notes))
         self.upd_go.set_visible(bool(new))
+        self.own_list.badge.set_visible(bool(new))
 
-    def _past_updates(self, x):
+    def _past_updates(self, add):
         """What changed in the last 3 updates you got. The newest is open, the others fold out."""
         import techstation
-        had = updates.past(techstation.VERSION)
-        if not had:
-            return
-        x.pack_start(ui.label("Your last updates" if len(had) > 1 else "Your last update", "b"), False, False, 0)
+        had, folds = updates.past(techstation.VERSION), []
         for n, (v, what) in enumerate(had):
             fold = Gtk.Expander(label=f"{v} (you have this one)" if v == techstation.VERSION else v, expanded=n == 0)
             notes = ui.label(updates.markup(what), "small", wrap=True, sel=True, markup=True)
-            notes.set_margin_top(4)
+            notes.set_margin_top(6)
             fold.add(notes)
-            x.pack_start(fold, False, False, 0)
+            folds.append(fold)
+        if folds:
+            add(ui.group("Your last updates" if len(had) > 1 else "Your last update", *folds))
 
     def check_now(self):
         self.upd_chk.set_sensitive(False)

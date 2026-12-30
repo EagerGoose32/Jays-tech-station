@@ -1,7 +1,7 @@
 # Repair kit
 
 Four pages for people who fix computers for others. Everything is stored on your PC, in your repair
-folder (Settings → Repair kit folder; `~/Documents/Repair Kit` by default): `jobs.db`, a folder per job
+folder (Settings → Your data → Repair kit folder; `~/Documents/Repair Kit` by default): `jobs.db`, a folder per job
 (`Jobs/J-0042/`: photos, diagnostics, printed papers), and `jobs.csv` for spreadsheets.
 
 ## A job, start to finish

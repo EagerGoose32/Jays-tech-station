@@ -2,6 +2,15 @@
 
 Tech Station's update check reads this file, so the newest version goes on top and matches `VERSION` in `app/techstation.py`.
 
+## 3.90.0
+- **Settings got a makeover.** It was one very long page. Now there are ten sections in a list on the left, where the page list usually is: Look, Home, Tabs & page list, Media & TV, Startup & passwords, Notifications, Controller, Your data, Tools & add-ons, and Updates & about. Pick one and you only see that
+- What belongs together sits in a small card, with a line between the settings, and a switch is never far from its name any more, also on a wide screen
+- **Every setting is still there**, and yours are kept. Search finds them and opens the right section
+- **Back to…** at the top of the list brings you back to the page you came from. On a controller, L1 and R1 go through the sections
+- The Update button goes straight to what's new, and there's a **New** mark next to Updates & about when there's a version waiting
+- **Tools** is one of the sections, with the add-ons right under what's missing
+- It opens faster: it only looks at your tools, folders and versions when you're in that section
+
 ## 3.89.0
 - **More ways into Settings.** There was only the gear. Now **Settings** is also at the bottom of the page list, where it doesn't scroll away, and under the categories on Home. Or press **Ctrl+,** anywhere
 - **The gear lights up** while you're in Settings. Press it again and you're back on the page you came from

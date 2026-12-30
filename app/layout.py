@@ -23,11 +23,11 @@ TABS = {
     "androiddev": ("Android dev", [("androiddev", "Build & install"), ("devlogs", "Logs & crashes"),
                                    ("devapp", "App inspector"), ("devtools", "Device tools")]),
     "privacy": ("Privacy", [("privacy", "Dashboard"), ("online", "Going online")]),
-    "settings": ("Settings", [("settings", "General"), ("toolbox", "Tools")]),
     "jobs": ("Jobs", [("jobs", "Jobs"), ("customers", "Customers")]),
 }
 INSIDE = {p: spot for spot, (_t, parts) in TABS.items() for p, _l in parts if p != spot}
 INSIDE["channels"] = "network"  # the Wi-Fi page builds its own tabs (embed.py)
+INSIDE["toolbox"] = "settings"  # one of the sections there (pages/settings.py)
 ROOMS = ["home", "media", "tv", "lab", "ask"]  # the tabs in the title bar
 OFF_SIDEBAR = {*ROOMS, "settings"}  # they have buttons in the title bar
 REVISION = 5  # bump when DEFAULT moves pages between categories, and teach _migrate about it

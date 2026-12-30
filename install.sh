@@ -164,7 +164,7 @@ Exec=$APP/techstation.py --tray
 Icon=applications-system
 X-GNOME-Autostart-enabled=$AUTOON
 EOF
-# remember where this folder is (Settings → Add-ons installs from here), and pre-fill settings
+# remember where this folder is (Settings → Tools & add-ons installs from here), and pre-fill settings
 # (through the app's own code, so settings that can't be read or are damaged are never written over)
 /usr/bin/python3 - "$HERE" "$IMPORT" "$HERE/personal-settings.json" <<'PY'
 import json, os, sys
@@ -254,7 +254,7 @@ cat <<'EOF'
 
 Done! Jay's Tech Station is in your app menu, and its icon sits in the tray (click it to open).
   • The first time something needs admin rights you get one password prompt.
-  • Add-ons later: Settings → Add-ons, or  bash install.sh --with ds4-hub
-  • Update: Settings → Updates (it can also check once a day).  Remove:  bash uninstall.sh
+  • Add-ons later: Settings → Tools & add-ons, or  bash install.sh --with ds4-hub
+  • Update: Settings → Updates & about (it can also check once a day).  Remove:  bash uninstall.sh
 EOF
 [[ $KODI == yes ]] || printf '\n\033[1;31m✗ Kodi is missing\033[0m and it could not be installed. Movies, shows and the TV need it.\n  Try:  sudo apt update && sudo apt install kodi    and then run this again.\n'

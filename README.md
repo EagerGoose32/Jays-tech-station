@@ -240,7 +240,7 @@ More on the repair kit: **[docs/repair-kit.md](docs/repair-kit.md)**.
 
 | Page | What it does |
 |---|---|
-| **Settings** (the gear, the bottom of the page list, or Ctrl+,) | **Updates** (check by hand or once a day, see what changed, one button to install), start at login, tray icon, accent color, text size, strong contrast, less movement, notifications, **Edit home** (drag pages around, rename categories, pin and hide), back up / restore settings, add-ons. **Tools**: every outside program Tech Station uses and the security tools (Nmap, Wireshark…), to **install, update, reinstall or remove**, and a **browse Kali Linux tools by category**. |
+| **Settings** (the gear, the bottom of the page list, or Ctrl+,) | Ten sections in a list on the left: **Look** (accent color, text size, strong contrast, less movement, full screen), **Home**, **Tabs & page list** (with **Edit home**: drag pages around, rename categories, pin and hide), **Media & TV**, **Startup & passwords**, **Notifications**, **Controller**, **Your data** (back up / restore settings), **Tools & add-ons** (every outside program Tech Station uses and the security tools, like Nmap and Wireshark, to **install, update, reinstall or remove**, and a **browse Kali Linux tools by category**), and **Updates & about** (check by hand or once a day, see what changed, one button to install). |
 
 Search (Ctrl+K) finds any setting on any page.
 
@@ -266,7 +266,7 @@ You need: a PC running Linux Mint, Ubuntu or similar, and an internet connection
 4. That's it. **Jay's Tech Station** is now in your app menu, and its icon sits in the system tray.
 
 ### Update
-**Settings → Updates**: press **Check now**, or switch on **Check GitHub automatically** (once a day). When there's a new version it shows what changed, and **Update now** installs it. Your settings are kept. What your last 3 updates changed is there too, also without internet.
+**Settings → Updates & about**: press **Check now**, or switch on **Check GitHub automatically** (once a day). When there's a new version it shows what changed, and **Update now** installs it. Your settings are kept. What your last 3 updates changed is there too, also without internet.
 
 Or in a terminal, from the folder you cloned:
 ```bash
@@ -280,7 +280,7 @@ cd ~/jays-tech-station && bash uninstall.sh
 Add `--all` to also delete your settings. Your own files (reports, captures, backups) and saved wallets are never touched.
 
 ### Add-ons
-These are separate little apps that plug into Tech Station's pages. Install any time from **Settings → Add-ons**, or:
+These are separate little apps that plug into Tech Station's pages. Install any time from **Settings → Tools & add-ons**, or:
 
 ```bash
 bash install.sh --with wifi-hub      # swap between built-in Wi-Fi and a USB Wi-Fi adapter, live signal meters
@@ -331,7 +331,7 @@ Supported so far: **UtechSmart Venus (wired)**.
 
 ## What's new
 
-Every version is in **[CHANGELOG.md](CHANGELOG.md)**. When there's a newer one than yours, **Settings → Updates** shows what's in it.
+Every version is in **[CHANGELOG.md](CHANGELOG.md)**. When there's a newer one than yours, **Settings → Updates & about** shows what's in it.
 
 ---
 

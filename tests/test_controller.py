@@ -246,7 +246,7 @@ class Moving(unittest.TestCase):
         self.assertIn("tap Connect", said["alone"])
         self.assertIn("phone Pixel 8 is connected", said["on"])
         with mock.patch.object(keys, "installed", lambda: False):
-            self.assertIn("Add-ons", keys.where_to_type()[1])
+            self.assertIn("add-ons", keys.where_to_type()[1])
 
     def test_back_goes_home(self):
         self.push("✕", "○")
