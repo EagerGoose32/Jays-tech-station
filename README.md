@@ -254,3 +254,36 @@ Requires Linux Mint, Ubuntu, or a similar Debian-based distro with internet acce
 2. Clone the repo:
    ```bash
    git clone [https://github.com/EagerGoose32/Jays-tech-station.git](https://github.com/EagerGoose32/Jays-tech-station.git) ~/jays-tech-station
+If git isn't installed, run sudo apt install git first, or use Code → Download ZIP and extract it to ~/jays-tech-station.
+3. Run the installer:
+cd ~/jays-tech-station && bash install.sh
+Enter your password when prompted so it can install system packages and the privileged helper script. Optional add-ons are prompted during setup and can also be installed later.
+4.Launch Jay's Tech Station from your app menu or system tray.
+
+Update
+​In Settings → Updates & about, click Check now or enable daily Check GitHub automatically. Available updates display their changelog and install via Update now while preserving settings. The last 3 changelogs remain cached offline.
+​From the terminal:
+cd ~/jays-tech-station && git pull && bash install.sh
+Add-ons
+​Install anytime from Settings → Tools & add-ons, or via flags:
+bash install.sh --with wifi-hub      # swap between built-in Wi-Fi and a USB Wi-Fi adapter, live signal meters
+bash install.sh --with ds4-hub       # PlayStation 4 controller: speaker, lights, keybinds, mouse mode
+bash install.sh --with scan-lab      # flag police / surveillance / drone signals nearby, and see the planes overhead
+bash install.sh --with phone-keys    # use your Android phone as a keyboard + touchpad
+
+Phone Keys also requires the Android APK from the Releases page, or built locally from addons/phone-keys/android in Android Studio.
+Add your own mouse or keyboard
+​Keyboards: most RGB boards work via OpenRGB (managed from the Keyboard page). For custom hardware, see docs/keyboards.md and docs/examples/keyboard_driver_template.py, then place your file in ~/.config/jays-tech-station/keyboards/.
+​Mice: drivers are standalone Python files placed in ~/.config/jays-tech-station/mice/ (click Look again on the Mouse page to load):
+​Simple drivers: declare supported capabilities (DPI steps, polling rate, lighting, buttons) and implement read() and apply(). Tech Station generates the UI.
+​Custom drivers: supply your own page widget (see app/mice/venus/ for a clickable diagram example).
+​Check docs/mouse-drivers.md and docs/examples/mouse_driver_template.py. PRs for tested drivers are welcome.
+Contributing
+​The codebase is small, readable Python + GTK 3 with no build step. See CONTRIBUTING.md. Useful first PRs include mouse drivers, clearer UI strings, or fixes for other distributions.
+​License
+​MIT — see LICENSE. The DS4 Hub (addons/ds4-hub/) and Scan Lab (addons/scan-lab/) add-ons are GPL-3.0 (see their respective LICENSE files). Weather channel music is by Kevin MacLeod (CC BY 4.0); see app/music/CREDITS.md.
+​Credits
+​UtechSmart Venus protocol: based on Es00bac's MIT-licensed Venus Pro utility.
+​Scan Lab detection rules and police aircraft list: RF Sentinel (GPL-3.0). Aircraft positions: adsb.fi and adsb.lol.
+​Home icons: Lucide (ISC, parts MIT; see app/icons/LICENSE).
+​Map tiles © OpenStreetMap contributors. Wi-Fi positions: beaconDB and WiGLE.
